@@ -13,6 +13,7 @@
 | Web UI        | Vite, React 19, TanStack Router and Query, Tailwind, shadcn/ui                                    | A static app the server serves; shadcn components are source in the repository, easy for agents to edit.    |
 | CLI           | Effect's `cli` module, calling the API through the SDK                                            | Same schemas and errors as the server; no logic of its own.                                                 |
 | MCP           | Effect's `McpServer` (`effect/ai`), calling the API through the SDK                               | Tools generated from the contract; no logic of its own.                                                     |
+| Monorepo      | Bun workspaces, `bun run --filter`                                                                | Four workspaces need no task runner. Turborepo when builds or CI get slow enough to want its cache.        |
 | Packaging     | One Docker image                                                                                  | Self-hostable; the only dependency is Postgres.                                                             |
 
 ### Alternative considered: oRPC and Zod
