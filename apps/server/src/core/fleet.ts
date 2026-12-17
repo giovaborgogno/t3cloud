@@ -32,6 +32,11 @@ interface Awake {
   activeRun: boolean;
 }
 
+const SANDBOX_USER = "user";
+const AS_SANDBOX_USER_HOME = `if [ "$(id -u)" = 0 ] && id ${SANDBOX_USER} >/dev/null 2>&1; then export HOME=/home/${SANDBOX_USER}; fi;`;
+const giveBackToSandboxUser = (path: string) =>
+  `if [ "$(id -u)" = 0 ] && id ${SANDBOX_USER} >/dev/null 2>&1; then chown -R ${SANDBOX_USER}:${SANDBOX_USER} /home/${SANDBOX_USER} ${shellQuote(path)}; fi`;
+
 export function maskSecrets(text: string, secrets: readonly string[]) {
   let masked = text;
   for (const secret of [...secrets].sort((a, b) => b.length - a.length))
@@ -272,11 +277,12 @@ export class Fleet {
       const env = await this.sandboxEnv(build.organizationId, settings, build.environmentId, secrets);
       await provider.writeFile(account, ref, `${root}/env`, envFile(env));
       await provider.writeFile(account, ref, `${root}/git-credential`, GIT_CREDENTIAL_SCRIPT);
-      const run = async (label: string, command: string, timeoutMs?: number) => {
+      const run = async (label: string, command: string, timeoutMs?: number, asRoot = false) => {
         log(`$ ${label}`);
         const result = await provider.exec(account, ref!, `. ${root}/env && ${command}`, {
           timeoutMs,
           onOutput: log,
+          root: asRoot,
         });
         if (result.exitCode !== 0) throw new SandboxCommandFailed(label, result);
         return result.stdout;
@@ -307,7 +313,8 @@ export class Fleet {
       }
       if (settings.setupScript.trim()) {
         await provider.writeFile(account, ref, `${root}/setup.sh`, settings.setupScript);
-        await run("setup script", `cd ${workspace} && bash ${root}/setup.sh`, 30 * 60_000);
+        await run("setup script", `${AS_SANDBOX_USER_HOME} cd ${workspace} && bash ${root}/setup.sh`, 30 * 60_000, true);
+        await run("hand the workspace back", giveBackToSandboxUser(`${root}/build`), undefined, true);
       }
       log("Reading what T3 Code needs from this build");
       const manifest = await this.captureManifest(account, ref, root, settings, workspace);

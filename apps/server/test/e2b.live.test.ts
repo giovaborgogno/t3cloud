@@ -72,7 +72,7 @@ describe.skipIf(!LIVE)("E2B, live", () => {
       name: "spoon",
       repositories: [{ url: "octocat/Spoon-Knife", folder: "spoon" }],
       setupScript:
-        'echo "$GREETING" > spoon/greeting.txt; (curl -s -o /dev/null -m 10 -w "%{http_code}" https://example.com || echo blocked) > spoon/network.txt; (claude --version || echo none) > spoon/tools.txt 2>&1',
+        'echo "$GREETING" > spoon/greeting.txt; (curl -s -o /dev/null -m 10 -w "%{http_code}" https://example.com || echo blocked) > spoon/network.txt; (claude --version || echo none) > spoon/tools.txt 2>&1; apt-get install -y -q jq >/dev/null && id -u > spoon/setup-user.txt',
       variables: [{ name: "GREETING", value: "hola desde spoon", secret: false }],
       network: { mode: "limited", hosts: [], packageManagers: true },
       providers: ["claudeAgent", "opencode"],
@@ -114,6 +114,10 @@ describe.skipIf(!LIVE)("E2B, live", () => {
     expect(launchedSpoon.exit?._tag).toBe("Success");
     const spoonTree = (launchedSpoon.exit!.value as { projection: { thread: { worktreePath: string } } }).projection.thread.worktreePath;
     expect((await readFile(spoonTree, "greeting.txt")).trim()).toBe("hola desde spoon");
+    expect((await readFile(spoonTree, "setup-user.txt")).trim()).toBe("0");
+    const rewrite = await rpc.call("projects.writeFile", { cwd: spoonTree, relativePath: "setup-user.txt", contents: "thread" }, 1, 60_000);
+    expect(rewrite.exit?._tag).toBe("Success");
+    expect(await readFile(spoonTree, "setup-user.txt")).toBe("thread");
     expect(await readFile(spoonTree, "index.html")).toContain("Spoon-Knife");
     expect((await readFile(spoonTree, "network.txt")).trim()).not.toBe("200");
     expect(await readFile(spoonTree, "tools.txt")).not.toContain("none");
