@@ -28,7 +28,7 @@ export async function buildE2bTemplate(
   const template = Template()
     .fromNodeImage("24")
     .aptInstall(["git", "curl", "ca-certificates", "procps", "ripgrep"])
-    .npmInstall([`t3@${t3Version}`, "@anthropic-ai/claude-code", "@openai/codex"], { g: true })
+    .npmInstall([`t3@${t3Version}`, "@anthropic-ai/claude-code", "@openai/codex", "opencode-ai"], { g: true })
     .runCmd("mkdir -p /berth && chmod 777 /berth", { user: "root" });
   return Template.build(template, name, {
     cpuCount: 2,

@@ -69,6 +69,7 @@ async function up() {
     home,
     join(dir, `state-${driver.name}.json`),
     Number(process.env.BERTH_IDLE_MS ?? "300000"),
+    join(dir, "settings-log.json"),
   );
   await sandboxes.boot();
   const hubPort = await freePort();

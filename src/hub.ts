@@ -64,6 +64,11 @@ export function startHub(sandboxes: Sandboxes, port: number, secret: string) {
         out[tag] = (payload: unknown) => {
           if (tag === SHELL) return sandboxes.shell();
           const request = payload as any;
+        if (tag === "server.updateSettings")
+          return Effect.tryPromise({
+            try: () => sandboxes.updateSettings(payload),
+            catch: (error) => error,
+          }).pipe(Effect.orDie);
           if (
             tag === "projects.mutate" &&
             request?.type === "project.create" &&

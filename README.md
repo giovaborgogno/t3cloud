@@ -64,7 +64,13 @@ export CLAUDE_CODE_OAUTH_TOKEN=...
 bun run berth up
 ```
 
-It prints a pairing link. Open it in a browser, or add it as an environment in the T3 Code
+The sandbox template ships Claude Code, Codex and OpenCode. OpenCode's free models need no
+key, which makes them the quickest way to see a turn run: add an OpenCode provider in the
+app's settings and pick one. Settings you change in the app are replayed to every sandbox,
+including sleeping ones when they next wake. After changing what the template installs,
+rebuild it with `bun run berth template`.
+
+`berth up` prints a pairing link. Open it in a browser, or add it as an environment in the T3 Code
 app. Print a new link any time:
 
 ```bash
@@ -119,8 +125,9 @@ The Docker driver runs sandboxes as local containers, for trying berth without a
 
 ## Known limits
 
-- Provider status, models and settings shown in the app come from the hub's machine, not
-  from the sandboxes. Agents inside a sandbox sign in with the variables above.
+- Provider status and the model list shown in the app come from the hub's machine, not from
+  the sandboxes, so install the agent CLIs you want to pick there too. Agents inside a
+  sandbox sign in with the variables above; the app's own sign-in buttons only reach the hub.
 - T3 Code changes fast. A client much newer than `T3_PIN` may call methods the hub does not
   know. `bun run routing:check` reports what changed after you move the pin.
 - A client that reconnects gets a fresh chat list instead of resuming from where it was.

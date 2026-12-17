@@ -44,6 +44,7 @@ interface Stored {
   handle: string;
   workspace: string;
   token: string;
+  settings?: number;
   projects?: any[];
   threads?: Array<{ location: "active" | "archive"; thread: any }>;
 }
@@ -83,6 +84,13 @@ function readStored<A>(entries: unknown[] | undefined, read: (entry: unknown) =>
   return out;
 }
 
+const SETTINGS = "server.updateSettings";
+const settingsJson = Schema.toCodecJson((WsRpcGroup as any).requests.get(SETTINGS).payloadSchema);
+const storedSettings = {
+  write: Schema.encodeUnknownSync(settingsJson as any),
+  read: Schema.decodeUnknownSync(settingsJson as any),
+};
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class Sandboxes {
@@ -95,12 +103,16 @@ export class Sandboxes {
   private sequence = 0;
   private readonly claims = new Map<string, string>();
   private readonly keptAlive = new Map<string, number>();
+  private settingsLog: unknown[] = [];
+  private readonly settingsApplied = new Map<string, number>();
+  private readonly settingsSync = new Map<string, Promise<void>>();
 
   constructor(
     private readonly driver: SandboxDriver,
     private readonly home: HomeServer,
     private readonly statePath: string,
     private readonly idleMs: number,
+    private readonly settingsPath: string,
   ) {}
 
   async boot() {
@@ -110,6 +122,7 @@ export class Sandboxes {
     );
     await this.connect(Sandboxes.HOME);
     const stored: Stored[] = await readFile(this.statePath, "utf8").then(JSON.parse, () => []);
+    this.settingsLog = await readFile(this.settingsPath, "utf8").then(JSON.parse, () => []);
     for (const entry of stored) {
       const sandbox = this.record(
         entry.id,
@@ -120,6 +133,7 @@ export class Sandboxes {
         { ws: "", http: "" },
       );
       sandbox.status = "stopped";
+      this.settingsApplied.set(entry.id, entry.settings ?? 0);
       for (const project of readStored(entry.projects, storedProject.read) as any[])
         sandbox.projects.set(project.id, project);
       for (const known of readStored(entry.threads, (raw: any) => ({
@@ -255,6 +269,36 @@ export class Sandboxes {
     }
   }
 
+  async updateSettings(payload: unknown) {
+    const result = await Effect.runPromise(this.live.get(Sandboxes.HOME)!.client[SETTINGS](payload));
+    this.settingsLog.push(storedSettings.write(payload));
+    await writeFile(this.settingsPath, JSON.stringify(this.settingsLog), { mode: 0o600 });
+    for (const sandbox of this.sandboxes.values())
+      if (sandbox.handle && sandbox.status === "running") void this.syncSettings(sandbox.id);
+    return result;
+  }
+
+  private syncSettings(id: string) {
+    const next = (this.settingsSync.get(id) ?? Promise.resolve()).then(async () => {
+      const client = this.live.get(id)?.client;
+      if (!client) return;
+      let applied = this.settingsApplied.get(id) ?? 0;
+      while (applied < this.settingsLog.length) {
+        const { sparseResult: _sparse, settingsDefaultsDigest: _digest, ...payload } = storedSettings.read(
+          this.settingsLog[applied],
+        ) as any;
+        await Effect.runPromise(client[SETTINGS](payload)).catch((error) =>
+          console.error(`[berth] ${id} refused a settings change: ${String(error).slice(0, 200)}`),
+        );
+        this.settingsApplied.set(id, ++applied);
+      }
+      await this.persist();
+    });
+    const settled = next.catch(console.error);
+    this.settingsSync.set(id, settled);
+    return settled;
+  }
+
   claimThread(threadId: string, id: string) {
     this.claims.set(threadId, id);
   }
@@ -361,6 +405,7 @@ export class Sandboxes {
       ),
     );
     this.live.set(id, { client, scope });
+    if (sandbox.handle) await this.syncSettings(id);
     sandbox.status = "running";
     sandbox.lastActivity = Date.now();
     Effect.runFork(
@@ -484,6 +529,7 @@ export class Sandboxes {
         handle: sandbox.handle!,
         workspace: sandbox.workspace!,
         token: sandbox.token,
+        settings: this.settingsApplied.get(sandbox.id) ?? 0,
         projects: [...sandbox.projects.values()].map((project) => storedProject.write(project)),
         threads: [...sandbox.threads.values()].map((known) => ({
           location: known.location,
