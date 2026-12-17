@@ -1,4 +1,4 @@
-import { Sandbox, Template } from "e2b";
+import { Sandbox, Secret, Template } from "e2b";
 import type { SandboxDriver, SandboxEndpoint, SandboxSpec } from "./types.ts";
 
 const SERVER_PORT = 3773;
@@ -64,45 +64,73 @@ export function e2bDriver(options: E2bOptions): SandboxDriver {
   return {
     name: "e2b",
     create: async (spec: SandboxSpec) => {
-      const sandbox = await Sandbox.create(options.template, {
+      const secrets = spec.secrets ?? [];
+      const env = {
+        ...spec.env,
+        ...Object.fromEntries(secrets.map((secret) => [secret.env, secret.placeholder])),
+      };
+      const rules: Record<string, Array<{ transform: { headers: Record<string, string> } }>> = {};
+      for (const secret of secrets)
+        (rules[secret.host] ??= []).push({
+          transform: { headers: { [secret.header]: `${secret.prefix}${secret.placeholder}` } },
+        });
+      const sandbox = await Sandbox.create(spec.image?.id ?? options.template, {
         timeoutMs: RUN_TIMEOUT_MS,
         lifecycle: { onTimeout: "pause", autoResume: false },
         metadata: { berth: spec.id, berthWorkspace: spec.workspace },
-        envs: options.env,
-      });
+        envs: { ...options.env, ...env },
+        network: {
+          rules,
+          ...(spec.allow
+            ? {
+                allowOut: [...new Set([...spec.allow, ...Object.keys(rules)])],
+                denyOut: ({ allTraffic }: { allTraffic: string }) => [allTraffic],
+              }
+            : {}),
+        },
+      } as any);
       workspaces.set(sandbox.sandboxId, spec.workspace);
+      const root = (workspace: string) => workspace.replace(/\/workspace$/, "");
+      let image: string | undefined;
       try {
-        await sandbox.files.write(ENV_FILE, envFile(spec.env ?? {}));
+        await sandbox.files.write(ENV_FILE, envFile(env));
         const prepared = serve(spec.workspace, spec.repo).split(" && ");
         const start = prepared.pop()!;
-        await sandbox.commands.run(prepared.join(" && "), { envs: options.env });
-        if (spec.setup?.trim()) {
-          await sandbox.files.write(SETUP_FILE, spec.setup);
-          const setup = await sandbox.commands
-            .run(`. ${ENV_FILE} && cd ${spec.workspace} && bash ${SETUP_FILE} >${SETUP_LOG} 2>&1`, {
-              envs: options.env,
-              timeoutMs: SETUP_TIMEOUT_MS,
-            })
-            .then(
-              () => null,
-              (error) => error,
-            );
-          if (setup) {
-            const tail = await sandbox.commands.run(`tail -n 20 ${SETUP_LOG}`).then(
-              (result) => result.stdout,
-              () => "",
-            );
-            throw new Error(`setup script failed:\n${tail || String(setup)}`);
+        if (spec.image) {
+          await sandbox.commands.run(`mv ${root(spec.image.workspace)} ${root(spec.workspace)}`);
+        } else {
+          await sandbox.commands.run(prepared.join(" && "), { envs: options.env });
+          if (spec.setup?.trim()) {
+            await sandbox.files.write(SETUP_FILE, spec.setup);
+            const setup = await sandbox.commands
+              .run(`. ${ENV_FILE} && cd ${spec.workspace} && bash ${SETUP_FILE} >${SETUP_LOG} 2>&1`, {
+                envs: options.env,
+                timeoutMs: SETUP_TIMEOUT_MS,
+              })
+              .then(
+                () => null,
+                (error) => error,
+              );
+            if (setup) {
+              const tail = await sandbox.commands.run(`tail -n 20 ${SETUP_LOG}`).then(
+                (result) => result.stdout,
+                () => "",
+              );
+              throw new Error(`setup script failed:\n${tail || String(setup)}`);
+            }
           }
+          if (spec.capture)
+            image = (await sandbox.createSnapshot({ mode: "filesystem" } as any)).snapshotId;
         }
         await sandbox.commands.run(`. ${ENV_FILE} && cd ${spec.workspace} && ${start}`, {
           envs: options.env,
         });
       } catch (error) {
         await Sandbox.kill(sandbox.sandboxId).catch(() => undefined);
+        if (image) await Sandbox.deleteSnapshot(image).catch(() => undefined);
         throw error;
       }
-      return sandbox.sandboxId;
+      return { handle: sandbox.sandboxId, image };
     },
     start: async (handle) => {
       const sandbox = await Sandbox.connect(handle, { timeoutMs: RUN_TIMEOUT_MS });
@@ -123,5 +151,12 @@ export function e2bDriver(options: E2bOptions): SandboxDriver {
     },
     isRunning: async (handle) => (await Sandbox.getInfo(handle)).state === "running",
     keepAlive: async (handle) => void (await Sandbox.setTimeout(handle, RUN_TIMEOUT_MS)),
+    storeSecret: async (name, value) => {
+      const secret = await Secret.create(name, value, { randomizedPlaceholder: true });
+      if (!secret.placeholder) throw new Error("E2B returned no placeholder for the secret");
+      return { id: secret.secretId, placeholder: secret.placeholder };
+    },
+    forgetSecret: async (id) => void (await (Secret as any).destroy(id)),
+    forgetImage: async (id) => void (await Sandbox.deleteSnapshot(id)),
   };
 }

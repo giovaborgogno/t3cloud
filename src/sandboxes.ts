@@ -13,7 +13,7 @@ import * as Schema from "effect/Schema";
 import { OrchestrationProjectShell } from "../vendor/t3code/packages/contracts/src/orchestrationProject.ts";
 import { OrchestrationV2ThreadShell } from "../vendor/t3code/packages/contracts/src/orchestrationV2.ts";
 import { WsRpcGroup } from "../vendor/t3code/packages/contracts/src/rpc.ts";
-import type { SandboxDriver } from "./drivers/types.ts";
+import type { SandboxDriver, SandboxSecret } from "./drivers/types.ts";
 
 const SHELL = "orchestration.subscribeShell";
 
@@ -39,6 +39,16 @@ export interface Environment {
   repo?: string;
   setup?: string;
   vars?: Record<string, string>;
+  secrets?: SandboxSecret[];
+  allow?: string[];
+  image?: { id: string; workspace: string };
+}
+
+export interface SecretInput {
+  env: string;
+  value: string;
+  host: string;
+  header?: string;
 }
 
 interface Live {
@@ -247,14 +257,55 @@ export class Sandboxes {
 
   async create(
     name: string,
-    options: Environment & { mutation?: Record<string, unknown> } = {},
+    options: {
+      repo?: string;
+      setup?: string;
+      vars?: Record<string, string>;
+      allow?: string[];
+      secrets?: SecretInput[];
+      mutation?: Record<string, unknown>;
+    } = {},
   ) {
-    const { mutation, ...environment } = options;
-    return this.provision(name, environment, null, {
-      projectId: crypto.randomUUID(),
-      title: name,
-      ...mutation,
-    });
+    const environment: Environment = {
+      repo: options.repo,
+      setup: options.setup,
+      vars: options.vars,
+      allow: options.allow?.length ? options.allow : undefined,
+      secrets: [],
+    };
+    try {
+      for (const secret of options.secrets ?? []) {
+        if (!this.driver.storeSecret)
+          throw new Error(`the ${this.driver.name} driver cannot keep secrets out of the sandbox`);
+        if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(secret.env) || !/^[a-z0-9.-]+$/.test(secret.host))
+          throw new Error(`secret ${secret.env} needs a variable name and a plain host`);
+        const stored = await this.driver.storeSecret(
+          `berth-${secret.env.toLowerCase()}-${crypto.randomUUID().slice(0, 8)}`,
+          secret.value,
+        );
+        environment.secrets!.push({
+          env: secret.env,
+          host: secret.host,
+          header: secret.header ?? "Authorization",
+          prefix: secret.header ? "" : "Bearer ",
+          ...stored,
+        });
+      }
+      return await this.provision(name, environment, null, {
+        projectId: crypto.randomUUID(),
+        title: name,
+        ...options.mutation,
+      });
+    } catch (error) {
+      await this.forget(environment);
+      throw error;
+    }
+  }
+
+  private async forget(environment: Environment) {
+    for (const secret of environment.secrets ?? [])
+      await this.driver.forgetSecret?.(secret.id).catch(console.error);
+    if (environment.image) await this.driver.forgetImage?.(environment.image.id).catch(console.error);
   }
 
   async session(projectId: string) {
@@ -281,13 +332,18 @@ export class Sandboxes {
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "sandbox";
     const id = `${slug.slice(0, 24)}-${crypto.randomUUID().slice(0, 6)}`;
     const workspace = `/berth/${id}/workspace`;
-    const handle = await this.driver.create({
+    const { handle, image } = await this.driver.create({
       id,
       workspace,
       repo: environment.repo,
       setup: environment.setup,
       env: environment.vars,
+      secrets: environment.secrets,
+      allow: environment.allow,
+      image: session ? environment.image : undefined,
+      capture: !session,
     });
+    if (image) environment.image = { id: image, workspace };
     const sandbox = this.record(id, name, handle, workspace, "", { ws: "", http: "" }, environment, session);
     sandbox.status = "starting";
     this.sandboxes.set(id, sandbox);
@@ -360,6 +416,7 @@ export class Sandboxes {
       if (other.session === id) await this.remove(other.id).catch(console.error);
     await this.disconnect(id);
     await this.driver.delete(sandbox.handle);
+    if (!sandbox.session) await this.forget(sandbox.environment);
     for (const [threadId, entry] of sandbox.threads)
       this.publish({ kind: "thread.removed", location: entry.location, threadId });
     if (!sandbox.session)

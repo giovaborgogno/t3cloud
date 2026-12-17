@@ -107,7 +107,10 @@ export function startHub(sandboxes: Sandboxes, port: number, secret: string) {
                           }
                         : request.workspaceStrategy,
                   }),
-                );
+                ).catch(async (error) => {
+                  await sandboxes.remove(session.id).catch(console.error);
+                  throw error;
+                });
                 if (launched?.threadId) sandboxes.claimThread(launched.threadId, session.id);
                 return launched;
               },

@@ -13,8 +13,8 @@ async function docker(...args: string[]): Promise<string> {
 export function dockerDriver(image: string, env: Record<string, string> = {}): SandboxDriver {
   return {
     name: "docker",
-    create: (spec: SandboxSpec) =>
-      docker(
+    create: async (spec: SandboxSpec) => ({
+      handle: await docker(
         "run",
         "--detach",
         "--name",
@@ -30,6 +30,7 @@ export function dockerDriver(image: string, env: Record<string, string> = {}): S
         `127.0.0.1::${SERVER_PORT}`,
         image,
       ),
+    }),
     start: async (handle) => void (await docker("start", handle)),
     stop: async (handle) => void (await docker("stop", "--time", "10", handle)),
     delete: async (handle) => void (await docker("rm", "--force", "--volumes", handle)),

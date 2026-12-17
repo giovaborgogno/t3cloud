@@ -28,6 +28,16 @@ function variables() {
   return vars;
 }
 
+function secrets() {
+  return flags("secret").map((spec) => {
+    const [, env, host, header] = /^([A-Za-z_][A-Za-z0-9_]*)@([^:]+)(?::(.+))?$/.exec(spec) ?? [];
+    if (!env || !host) throw new Error(`--secret takes NAME@host or NAME@host:Header, got "${spec}"`);
+    const value = process.env[env];
+    if (!value) throw new Error(`--secret ${env}: set ${env} in this shell first`);
+    return { env, value, host, header };
+  });
+}
+
 function sandboxEnv() {
   const names = (
     process.env.BERTH_SANDBOX_ENV ??
@@ -104,6 +114,8 @@ async function up() {
           repo: body.repo,
           setup: body.setup,
           vars: body.vars,
+          allow: body.allow,
+          secrets: body.secrets,
         });
         return { id: created.id, workspace: created.workspace };
       }
@@ -138,6 +150,8 @@ const commands: Record<string, () => Promise<unknown>> = {
         repo: flag("repo"),
         setup: flag("setup") ? readFileSync(flag("setup")!, "utf8") : undefined,
         vars: variables(),
+        allow: flags("allow"),
+        secrets: secrets(),
       }),
     ),
   sleep: async () => console.table(await admin({ op: "sleep", id: rest[0] })),
@@ -158,6 +172,7 @@ const commands: Record<string, () => Promise<unknown>> = {
         "berth up                          start the hub",
         "berth pair                        print a pairing link for a T3 Code client",
         "berth create <name> [--repo url] [--setup file] [--env NAME=value]...",
+        "             [--secret NAME@host[:Header]]... [--allow host]...",
         "                                  create an environment; each chat gets its own sandbox from it",
         "berth list                        list sandboxes",
         "berth sleep|wake|delete <id>      change one sandbox",
