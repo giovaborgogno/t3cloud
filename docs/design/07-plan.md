@@ -56,6 +56,48 @@ ADR.
 Done when: every item has a finding, and the decisions marked "Proposed" in the
 [README](README.md#decisions) are confirmed or replaced.
 
+### Findings (2026-12-17)
+
+What phases 1 and 2 were built on. Items with no finding here were not run.
+
+- **Hosted app (item 2, Q1).** `app.t3.codes` pairing to `http://localhost:8791` hangs in
+  Chrome: the page waits on Chrome's local network access permission, which no page can
+  answer. The T3 web client served by `t3 serve` on localhost pairs with berth and works
+  end to end. For local use, point people at a local T3 client or the desktop app; a berth
+  on an https host is the path for `app.t3.codes`.
+- **Manifest (item 4).** A build starts T3 inside its sandbox, reads `server.getConfig`,
+  keeps the enabled providers and each repository's branch and head, then stops it. Provider
+  status reflects the build's credentials: without one, codex reports an error, and a turn
+  fails with OpenAI's 401 from inside the sandbox.
+- **Contract (item 5, Q10).** Settled for berth's own operation layer on Effect Schema
+  ([ADR 0002](../decisions/0002-own-operation-layer.md)): one list of operations drives the
+  REST router, the SDK, the CLI, `berth mcp` and the generated OpenAPI.
+- **Auth (item 6, Q9).** Better Auth 1.7.30 with the Drizzle adapter on Drizzle
+  1.0.0-rc.6 and Bun works: email (dev), organizations, API keys, device codes, bearer.
+  Under `NODE_ENV=test` it skips the origin check unless `disableOriginCheck: false` is set
+  explicitly; berth sets it.
+- **Sandbox ingress (item 7, Q4).** Live on E2B: `allowPublicTraffic: false` and
+  `exposeLocalhostPorts: false` work; the gateway reaches T3 with the traffic token. A
+  limited network blocks hosts it does not list (the live test fetches example.com).
+- **Dependencies (item 9).** T3's contracts are vendored under `t3/` at the pin and compile
+  against npm `effect@4.2.0` without T3's patch
+  ([ADR 0003](../decisions/0003-vendor-t3-contracts.md)).
+- **Workspace paths (item 10).** A thread moves the build's workspace to
+  `/berth/t/<thread>/workspace` with `mv` before T3 starts
+  ([ADR 0004](../decisions/0004-move-the-workspace.md)). Git and T3 report that path.
+- **Inventory.** At the pin: 279 methods (138 deny, 62 thread, 37 static, 27 path, 15
+  native) and 74 HTTP routes, 10 allowed. Effect RPC handlers must return decoded values,
+  not JSON ([ADR 0005](../decisions/0005-types-at-the-rpc-boundary.md)).
+- **Client behavior (item 12).** A sleeping thread must not answer git status with "not a
+  repository": T3 then offers to initialize git. The gateway replays the last status it saw
+  and otherwise waits for the thread to wake. Terminal writes must keep their order; the
+  gateway runs them in one lane per connection and thread.
+- **One host (item 14).** One T3 client shows each environment as a project on one host.
+  Its model picker lists codex and Claude; opencode does not appear even when a build
+  offers it. The gateway refuses a launch or command whose model's provider the
+  environment does not offer.
+- **Wake.** A sleeping E2B sandbox wakes and serves a file in about 1.5 s.
+
 ## Phase 1: one person, self-hosted
 
 - The repository layout of [Stack](06-stack.md#repository-layout).
@@ -98,16 +140,16 @@ tests that try.
 
 | #   | Question                                                                                               | Settled by           |
 | --- | ------------------------------------------------------------------------------------------------------ | -------------------- |
-| Q1  | Can `app.t3.codes` reach a berth host (CORS, mixed content), including `http://localhost:<port>`? | Phase 0, item 2 |
+| Q1  | Partly settled: an https host, yes; `http://localhost` hangs on Chrome's local network permission. See Findings. | Phase 0, item 2 |
 | Q2  | Settled: keep the title (encrypted) and metadata; content fields are `null`. See [T3 gateway](03-t3-gateway.md#threads). | Owner |
 | Q3  | Do T3's desktop and phone apps accept any https host as an environment, and `localhost`? | Phase 0, item 2 |
-| Q4  | Do `allowPublicTraffic: false` and `exposeLocalhostPorts: false` work as the E2B SDK says? | Phase 0, item 7 |
+| Q4  | Settled: yes, tested live. | Phase 0, item 7 |
 | Q5  | Are a project's scripts and settings per environment or per member?                                    | Owner, after phase 0 |
 | Q6  | Settled: berth never deletes a sandbox on its own; it holds the thread's history. | Owner |
 | Q7  | How long are build logs kept?                                                                          | Owner                |
 | Q8  | Settled: one host, no wildcard. | Owner |
-| Q9  | Do Better Auth's plugins work with Drizzle 1.0 on Bun (the MCP plugin needs a fetch transport on Bun)? | Phase 0, item 6      |
-| Q10 | Are Effect 4's `HttpApi`, `cli` and `McpServer` mature enough to build every client on?                | Phase 0, item 5      |
+| Q9  | Settled: yes for the plugins berth uses; `berth mcp` is stdio and needs no MCP plugin. | Phase 0, item 6      |
+| Q10 | Settled: berth's own operation layer on Effect Schema; see ADR 0002. | Phase 0, item 5      |
 | Q11 | Which Vercel UI library was meant: UI SDK (headless behaviors, beta) or AI Elements (chat components)? | Owner                |
 | Q12 | The product choices in [Product](01-product.md#product-choices-that-shape-the-data-model).             | Owner                |
 | Q13 | Settled: one host for the whole deployment, environments as projects (D2). | Owner |

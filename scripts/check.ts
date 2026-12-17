@@ -4,6 +4,7 @@ const steps: Array<[string, string[]]> = [
   ["generated reference", ["bun", "scripts/generate.ts", "--check"]],
   ["T3 vendor pin", ["bun", "scripts/t3-vendor.ts", "--check"]],
   ["T3 inventory", ["bun", "scripts/t3-inventory.ts", "--check"]],
+  ["web build", ["bun", "run", "--cwd", "apps/web", "build"]],
   ["tests", ["bun", "test", "./apps/server/test"]],
 ];
 

@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as Ops from "@berth/contract";
 import { BerthError } from "@berth/contract";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
@@ -204,4 +207,24 @@ describe("REST surface", () => {
     expect(await alice.client.call(Ops.threadsList, { environmentId: "123" })).toEqual([]);
     expect((await alice.client.call(Ops.environmentsGet, { id: "123" })).name).toBe("123");
   });
+});
+
+describe("the web UI", () => {
+  test("sign-in methods are public, and UI paths fall back to index.html inside the web root", async () => {
+    const root = mkdtempSync(join(tmpdir(), "berth-web-"));
+    writeFileSync(join(root, "index.html"), "<!doctype html><title>berth ui</title>");
+    writeFileSync(join(root, "app.js"), "console.log(1)");
+    const web = await startHarness({ BERTH_WEB_ROOT: root });
+    try {
+      expect(await (await fetch(`${web.url}/berth/sign-in-methods`)).json()).toEqual({ google: false, github: false, email: true });
+      expect(await (await fetch(`${web.url}/environments/x`)).text()).toContain("berth ui");
+      expect(await (await fetch(`${web.url}/app.js`)).text()).toBe("console.log(1)");
+      const escape = await fetch(`${web.url}/..%2F..%2F..%2Fetc%2Fpasswd`);
+      expect(await escape.text()).not.toContain("root:");
+      expect((await fetch(`${web.url}/api/orchestration/shell`)).headers.get("content-type")).not.toContain("text/html");
+    } finally {
+      await web.close();
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 30_000);
 });

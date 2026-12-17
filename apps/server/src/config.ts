@@ -1,3 +1,7 @@
+import { existsSync } from "node:fs";
+
+const BUILT_WEB = new URL("../../web/dist", import.meta.url).pathname;
+
 export interface Config {
   readonly port: number;
   readonly publicUrl: string;
@@ -39,6 +43,6 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     e2bTemplate: env.BERTH_E2B_TEMPLATE ?? "berth-t3-0-1-16",
     localSandboxBase: env.BERTH_LOCAL_SANDBOX_DIR ?? "/tmp/berth-local-sandboxes",
     t3Version: "0.1.16",
-    webRoot: env.BERTH_WEB_ROOT ?? null,
+    webRoot: env.BERTH_WEB_ROOT ?? (existsSync(BUILT_WEB) ? BUILT_WEB : null),
   };
 }
