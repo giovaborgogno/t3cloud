@@ -1,6 +1,7 @@
 .git
-.run
-node_modules
+.env
+.env.*
+**/node_modules
 vendor
-dev
-*.log
+apps/web/dist
+**/*.log

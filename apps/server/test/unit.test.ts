@@ -4,7 +4,7 @@ import { allowOut, gitHosts } from "../src/core/network.ts";
 import { threadIdFromPath } from "../src/core/fleet.ts";
 import { projectIdFromPath } from "../src/core/projects.ts";
 import { storableShell } from "../src/core/shell.ts";
-import { safePath } from "../src/gateway/rpc.ts";
+import { modelProviders, safePath } from "../src/gateway/rpc.ts";
 import { MasterKeyMissing, Vault } from "../src/vault/vault.ts";
 
 describe("vault", () => {
@@ -74,6 +74,17 @@ describe("paths", () => {
     expect(safePath("relative")).toBe(false);
     expect(safePath("/a/./b")).toBe(false);
     expect(safePath("/a/b")).toBe(true);
+  });
+});
+
+describe("providers", () => {
+  test("every model selection in a payload is found, however deep", () => {
+    const found = modelProviders({
+      modelSelection: { instanceId: "codex", model: "a" },
+      command: { nested: [{ modelSelection: { instanceId: "claudeAgent", model: "b" } }] },
+      other: { modelSelection: null },
+    });
+    expect([...found].sort()).toEqual(["claudeAgent", "codex"]);
   });
 });
 

@@ -278,6 +278,9 @@ describe("threads", () => {
       (candidate) => candidate.title === "app",
     )!;
     const threadId = crypto.randomUUID();
+    const otherProvider = { ...launchPayload(project.id, threadId), modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-4-5" } };
+    const refusedProvider = await rpc.call("orchestration.launchThread", otherProvider, 1, 60_000);
+    expect(failureTag(refusedProvider)).toBe("EnvironmentAuthorizationError");
     const launched = await rpc.call("orchestration.launchThread", launchPayload(project.id, threadId), 1, 60_000);
     expect(launched.exit?._tag).toBe("Success");
     decodes("orchestration.launchThread", launched.exit!.value);
@@ -286,6 +289,14 @@ describe("threads", () => {
 
     const taken = await rpc.call("orchestration.launchThread", launchPayload(project.id, threadId), 1, 60_000);
     expect(failureTag(taken)).toBe("EnvironmentAuthorizationError");
+
+    const switched = await rpc.call("orchestration.dispatchCommand", {
+      type: "thread.model-selection.set",
+      commandId: crypto.randomUUID(),
+      threadId,
+      modelSelection: { instanceId: "opencode", model: "x" },
+    });
+    expect(failureTag(switched)).toBe("EnvironmentAuthorizationError");
 
     const entries = await rpc.call("projects.listEntries", { cwd: worktree });
     expect(entries.exit?._tag).toBe("Success");

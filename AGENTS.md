@@ -1,0 +1,47 @@
+# AGENTS.md
+
+berth gives T3 Code cloud environments: every T3 thread runs in its own E2B sandbox, built
+from an environment (repositories, setup script, variables, network, providers). This file
+is a map. The design, and why it is this way, is in `docs/design/` (start at its README).
+
+## Layout
+
+- `apps/server`: the one deployable. `src/api` is the REST API at `/berth/v1`, `src/auth`
+  is Better Auth at `/berth/auth`, `src/core` holds the use cases, the fleet of sandboxes
+  and builds, `src/gateway` speaks T3's protocol (`/ws`, `/api`, `/oauth`,
+  `/.well-known`) and decides every method by `inventory.json`, `src/sandbox` has the E2B
+  and local providers, `src/vault` the envelope encryption, `src/db` the Drizzle schema.
+- `apps/cli`: the `berth` command and `berth mcp`, both generated from the operations.
+- `apps/web`: the UI (Vite, React, TanStack, shadcn on Base UI), served by the server.
+- `packages/contract`: operations, schemas, errors and the SDK (`BerthClient`). Every
+  client (UI, CLI, MCP, other agents) goes through it.
+- `t3/`: T3 Code's contracts vendored at `T3_PIN`. Never edit; run `bun run t3:vendor`.
+- `docs/reference/`: generated operation catalog and OpenAPI. Never edit; run
+  `bun run generate`.
+
+## Commands
+
+- `bun run setup` once: installs, writes `.env` with a new master key, starts Postgres.
+- `bun run dev`: the server on :8787. `BERTH_SANDBOX=local` runs sandboxes as local
+  processes, so everything except E2B itself works without a key.
+- `bun run check`: types, the no-comments rule, generated files, the T3 pin and inventory,
+  and the tests. Run it before every push.
+- `bun run test` or `cd apps/server && bun test test/<file>`: tests need the compose
+  Postgres on 5433; each run makes and drops its own database.
+- `BERTH_LIVE_E2B=1 bun test test/e2b.live.test.ts` from `apps/server`, with `E2B_API_KEY`
+  set: the live test against E2B. It costs E2B credits.
+- `bun run berth <command>`: the CLI from source.
+
+## Rules
+
+- No comments in berth's own code (`scripts/no-comments.ts` fails the check). Say it in a
+  name, a type or a test; reasons go in commit messages and `docs/decisions/`.
+- Deny by default. A T3 method or route new at a T3 upgrade starts as `deny`
+  (`bun run t3:inventory`); allowing one needs a test in `apps/server/test/gateway.test.ts`.
+- Anything that reads or changes tenant data checks the organization, and the thread's
+  owner where there is one. `apps/server/test/isolation.test.ts` proves two people cannot
+  reach each other's data; extend it with every new operation or method.
+- A new operation goes in `packages/contract/src/operations.ts`, its handler in
+  `apps/server/src/core/usecases.ts`, then `bun run generate`.
+- Secrets are sealed with the organization's key before they reach the database and never
+  come back out of the API.

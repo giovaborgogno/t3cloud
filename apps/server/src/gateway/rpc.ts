@@ -93,11 +93,42 @@ export function safePath(path: string) {
   return path.startsWith("/") && !path.split("/").some((part) => part === ".." || part === ".") && !path.includes("\0");
 }
 
+export function modelProviders(value: unknown, found: Set<string> = new Set(), depth = 0): Set<string> {
+  if (depth > 12 || value === null || typeof value !== "object") return found;
+  if (Array.isArray(value)) {
+    for (const item of value) modelProviders(item, found, depth + 1);
+    return found;
+  }
+  for (const [key, item] of Object.entries(value)) {
+    if (key === "modelSelection" && item && typeof item === "object" && "instanceId" in item)
+      found.add(String((item as { instanceId: unknown }).instanceId));
+    else modelProviders(item, found, depth + 1);
+  }
+  return found;
+}
+
 export class Gateway {
   constructor(
     private readonly svc: Services,
     private readonly fleet: Fleet,
   ) {}
+
+  private async allowedProviders(environmentId: string) {
+    const [row] = await this.svc.db
+      .select({ providers: schema.environment.providers })
+      .from(schema.environment)
+      .where(eq(schema.environment.id, environmentId));
+    return new Set<string>(row?.providers.enabled ?? []);
+  }
+
+  private async providerRefusal(environmentId: string, payload: unknown) {
+    const asked = modelProviders(payload);
+    if (!asked.size) return null;
+    const allowed = await this.allowedProviders(environmentId);
+    const refused = [...asked].filter((provider) => !allowed.has(provider));
+    if (!refused.length) return null;
+    return `berth: this environment does not offer ${refused.join(", ")}. It offers ${[...allowed].join(", ") || "no providers"}; change that in the environment's settings.`;
+  }
 
   async ownThread(session: GatewaySession, threadId: string) {
     const [row] = await this.svc.db
@@ -281,6 +312,8 @@ export class Gateway {
     const projectId = String(payload.projectId ?? "");
     const project = await resolveProject(this.svc, session.organizationId, projectId);
     if (!project) throw denied("berth: that project is not one of your environments.");
+    const refusal = await this.providerRefusal(project.environmentId, payload);
+    if (refusal) throw denied(refusal);
     const existing = await this.svc.db.select({ id: schema.thread.id }).from(schema.thread).where(eq(schema.thread.id, threadId));
     if (existing.length) throw denied("berth: that thread id is taken.");
     const started = await this.fleet
@@ -426,9 +459,13 @@ export class Gateway {
     path?: string,
     passive?: boolean,
   ) {
-    const check = Effect.promise(() => this.ownThread(session, threadId)).pipe(
-      Effect.flatMap((own) => {
+    const check = Effect.promise(async () => {
+      const own = await this.ownThread(session, threadId);
+      return { own, refusal: own ? await this.providerRefusal(own.thread.environmentId, payload) : null };
+    }).pipe(
+      Effect.flatMap(({ own, refusal }) => {
         if (!own) return Effect.fail(denied("berth: that thread is not yours."));
+        if (refusal) return Effect.fail(denied(refusal));
         if (path !== undefined) {
           if (!own.root) return Effect.fail(denied("berth: that thread has no sandbox."));
           const workspace = `${threadRoot(own.root, threadId)}/workspace`;
