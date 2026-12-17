@@ -23,7 +23,7 @@ works. Both call the same core use cases; neither calls the other.
                            │      │ /api/auth  Better Auth                             │
  T3 Code ── HTTPS + WSS ───┴────► │ <env>.berth.example  T3 gateway                    │
                                   │ workers: builds, sleep sweeper, cleanup            │
-                                  │            all of the above call core use cases    │
+                                  │   /mcp calls /api/v1; the rest call core use cases │
                                   └──────┬───────────────────┬─────────────────┬───────┘
                                          │                   │                 │ wss + bearer
                                          ▼                   ▼                 ▼

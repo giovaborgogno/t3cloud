@@ -68,12 +68,13 @@ stops being true, revisit the sections that cite it.
   (`fetchRemoteEnvironmentDescriptor`) and keys each saved connection by the `environmentId`
   it returns. So a host can only carry one identity: whoever calls, one host is one T3
   environment.
-- Provider, model, settings and server-config methods carry no project or thread
-  (`server.getConfig`, `subscribeServerConfig`, `server.getSettings`,
-  `server.updateSettings`, `server.listTextGeneratorModels`, `provider.*`). Whatever they
-  answer applies to every project of the environment.
-- T3 handles a project whose root is not a git repository: it hides the git actions and the
-  branch picker (`isRepo` in `apps/web/src/components/GitActionsControl.tsx`).
+- Provider settings and server config carry no project or thread (`server.getConfig`,
+  `subscribeServerConfig`, `server.getSettings`, `server.updateSettings`, `provider.*`), so
+  they apply to the whole environment. Provider snapshots are also taken per folder:
+  `server.refreshProviders` and `server.getProviderRuntimeModeLimits` carry a path, and the
+  model picker calls `refreshProviders` (`ProviderModelPicker.tsx`).
+- T3 handles a project whose root is not a git repository: in place of the git actions it
+  offers "Initialize Git" (`isRepo` in `apps/web/src/components/GitActionsControl.tsx`).
 - T3's protocol at the pin has 279 RPC methods (`routing/methods.json`): 63 keyed by thread,
   56 by project, 29 by path, 131 with no key.
 - E2B keeps paused sandboxes until they are killed, unless a retention is set, and does not

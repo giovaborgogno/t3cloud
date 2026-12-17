@@ -89,4 +89,4 @@ proven by tests that try.
 | Q10 | Are Effect 4's `HttpApi`, `cli` and `McpServer` mature enough to build every client on?                | Phase 0, item 5      |
 | Q11 | Which Vercel UI library was meant: UI SDK (headless behaviors, beta) or AI Elements (chat components)? | Owner                |
 | Q12 | The product choices in [Product](01-product.md#product-choices-that-shape-the-data-model).             | Owner                |
-| Q13 | One host per organization, with environments as projects, instead of one host per environment? Trades providers per environment for pairing once. See [T3 gateway](03-t3-gateway.md#alternative-under-review-one-host-per-organization-q13). | Owner |
+| Q13 | One host per organization, with environments as projects, instead of one host per environment? Pairing once per device, at the risk of providers per environment (phase 0 checks whether T3's per-folder provider snapshots keep them). See [T3 gateway](03-t3-gateway.md#alternative-under-review-one-host-per-organization-q13). | Owner |
