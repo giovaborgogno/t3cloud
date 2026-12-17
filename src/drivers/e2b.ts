@@ -8,6 +8,12 @@ const ENV_FILE = "/berth/env";
 const SETUP_FILE = "/berth/setup.sh";
 const SETUP_LOG = "/berth/setup.log";
 const SETUP_TIMEOUT_MS = 30 * 60 * 1000;
+const GIT_CREDENTIAL = "/berth/git-credential";
+const GIT_CREDENTIAL_SCRIPT = `#!/bin/sh
+token="\${GITHUB_TOKEN:-$GH_TOKEN}"
+[ "$1" = get ] && [ -n "$token" ] && printf 'username=x-access-token\\npassword=%s\\n' "$token"
+exit 0
+`;
 
 const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 
@@ -22,8 +28,10 @@ const rootOf = (workspace: string) => workspace.replace(/\/workspace$/, "");
 const prepare = (workspace: string, repo?: string | null) =>
   [
     `mkdir -p ${SERVER_HOME} ${rootOf(workspace)}`,
+    `chmod +x ${GIT_CREDENTIAL}`,
+    `git config --global credential.https://github.com.helper ${GIT_CREDENTIAL}`,
     repo
-      ? `{ [ -d ${workspace}/.git ] || git clone ${repo} ${workspace}; }`
+      ? `{ [ -d ${workspace}/.git ] || GIT_TERMINAL_PROMPT=0 git clone -q ${quoted(repo)} ${workspace}; }`
       : `mkdir -p ${workspace}`,
     `cd ${workspace}`,
     "{ [ -d .git ] || git init -q; }",
@@ -108,7 +116,15 @@ export function e2bDriver(options: { template: string; ready?: Promise<unknown> 
             `mv ${rootOf(spec.image.workspace)} ${rootOf(spec.workspace)} && mkdir -p ${SERVER_HOME}`,
           );
         } else {
-          await sandbox.commands.run(`. ${ENV_FILE} && ${prepare(spec.workspace, spec.repo)}`);
+          await sandbox.files.write(GIT_CREDENTIAL, GIT_CREDENTIAL_SCRIPT);
+          await sandbox.commands
+            .run(`. ${ENV_FILE} && ${prepare(spec.workspace, spec.repo)}`)
+            .catch((error) => {
+              const output = String(error?.stderr || error?.stdout || "").trim();
+              throw new Error(
+                `${spec.repo ? `cloning ${spec.repo} failed` : "preparing the workspace failed"}:\n${output || String(error)}`,
+              );
+            });
           if (spec.setup?.trim()) {
             await sandbox.files.write(SETUP_FILE, spec.setup);
             const failed = await sandbox.commands
