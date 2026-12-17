@@ -6,7 +6,7 @@
 | --------------- | ------------------------------------------------------------------------------------------------------------- |
 | Organization    | The tenant. Everyone gets a personal one at sign-up; a team is one with more members. Optional to see.        |
 | Member          | A person in an organization, with a role: owner, admin or member.                                             |
-| Environment     | A recipe for sandboxes: repositories (zero or more), setup script, variables, secrets, network, providers.    |
+| Environment     | A recipe for sandboxes: repositories (zero or more), network, setup script, variables, secrets, providers.    |
 | Build           | One run of an environment's recipe that ends in a snapshot. Threads start from the latest good build.           |
 | Thread          | A conversation with an agent in T3 Code. Each thread has its own sandbox, started from a build.               |
 | Sandbox         | A micro-VM at the sandbox provider (E2B first). It sleeps when idle and keeps its disk.                       |
@@ -75,18 +75,29 @@ from an agent through MCP.
 
 ### Create or edit an environment
 
-One page, one form. Only the name is required:
+One form, only the name is required. Name and repositories sit on top; every other section
+is one row with a one-line summary ("Full internet", "Not set", "3 variables, 1 secret")
+that opens its own panel, so a new environment is a name and a click.
 
-1. Name.
-2. Repositories: zero or more URLs. Each is cloned on its default branch into a folder named
-   after it.
-3. Setup script: bash, runs once per build in the workspace folder, with every repository
-   cloned into it.
-4. Variables: one list. A row marked secret is encrypted and write-only.
-5. Network: full internet by default; "restrict to these hosts" is an option.
-6. Agent providers: which ones the environment offers and their settings.
-7. Save. A build starts. Its status and live log show on the same page; when it ends, new
-   threads use it.
+1. **Name.**
+2. **Repositories**, zero or more. "Add" lists the repositories the GitHub token can read,
+   with search; a pasted git URL works too. Each is cloned on its default branch into a
+   folder named after it.
+3. **Network.** Full internet (default) or Limited: one host per line, `*.example.com` for
+   subdomains, and an "Allow package managers" box (on) that adds npm, PyPI and the other
+   common registries. Limited always lets through what berth itself needs: the enabled
+   providers' APIs and the repositories' git host. There is no "no internet" option,
+   because an agent with no route to its model can't work.
+4. **Setup script.** Bash, up to 64 KB, typed or uploaded. The panel says when it runs (once
+   per build, in the folder that holds the repositories), that its result is kept for every
+   new thread, and that it can read the variables and secrets.
+5. **Variables.** A text box in `.env` format, so a `.env` file can be pasted as is. Values
+   are visible to anyone who can open the environment.
+6. **Secrets.** Name and value rows. A value is encrypted, can be replaced, and is never
+   shown again. Pasting `.env` lines here adds one row per line.
+7. **Agent providers**: which ones the environment offers and their settings.
+8. Save. A build starts. Its status and live log show on the environment's page; when it
+   ends, new threads use it.
 
 Editing starts a new build. Threads that already exist keep their sandbox and their disk; only
 new threads use the new build.

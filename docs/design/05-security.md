@@ -83,7 +83,8 @@ With teams (phase 3), roles through Better Auth's access control:
 - No public ingress. Sandboxes are created with `allowPublicTraffic: false`, so every request
   needs E2B's traffic access token as well as the T3 token, and with
   `exposeLocalhostPorts: false`. Only berth holds both tokens. Phase 0 tests it live (Q4).
-- Network: full internet, or the environment's allowlist enforced by the provider.
+- Network: full internet, or Limited: the environment's hosts plus the hosts berth needs
+  (providers' APIs, the repositories' git host), enforced by the provider outside the sandbox.
 - Sandboxes are tagged with berth's ids, so cleanup can find and kill what berth no longer
   knows.
 
