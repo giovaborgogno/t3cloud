@@ -6,7 +6,9 @@
     "setup": "bash scripts/setup.sh",
     "berth": "bun run src/cli.ts",
     "routing": "bun run scripts/routing.ts",
-    "routing:check": "bun run scripts/routing.ts --check"
+    "routing:check": "bun run scripts/routing.ts --check",
+    "skills:install": "npx --yes skills@1.5.21 experimental_install",
+    "skills:update": "npx --yes skills@1.5.21 update --project --yes"
   },
   "dependencies": {
     "drizzle-orm": "1.0.0-rc.6",

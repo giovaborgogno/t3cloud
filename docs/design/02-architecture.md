@@ -36,8 +36,9 @@ works. Both call the same core use cases; neither calls the other.
   `/api/auth` like any other client.
 - **Control-plane API**: the contract (see [Stack](06-stack.md#the-contract)) served as REST
   with an OpenAPI document.
-- **MCP server**: the same operations as MCP tools, over streamable HTTP, authorized with
-  OAuth 2.1.
+- **MCP server**: one tool per operation, over streamable HTTP, authorized with OAuth 2.1.
+  Like the CLI, it is a client of the control-plane API: each tool is one SDK call made with
+  the caller's token, so it adds no logic and no permissions of its own.
 - **Better Auth**: sign-in, organizations, members, invitations, API keys, device codes for
   the CLI, and the OAuth authorization server for MCP clients.
 - **T3 gateway**: answers T3 Code on each environment's hostname. Some calls it answers from

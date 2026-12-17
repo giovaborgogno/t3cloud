@@ -78,7 +78,7 @@ proven by tests that try.
 | #   | Question                                                                                               | Settled by           |
 | --- | ------------------------------------------------------------------------------------------------------ | -------------------- |
 | Q1  | Can `app.t3.codes` reach a berth host (CORS, mixed content), including `http://*.localhost`?           | Phase 0, item 2      |
-| Q2  | Store each chat's thread shell (title, latest message summary) encrypted, or a redacted one? | Owner                |
+| Q2  | Settled: keep the title (encrypted) and metadata; content fields are `null`. See [T3 gateway](03-t3-gateway.md#chats). | Owner |
 | Q3  | Do T3's desktop and phone apps accept any https host as an environment, and `*.localhost`?             | Phase 0, item 2      |
 | Q4  | Can E2B restrict a sandbox's public port beyond the T3 token?                                          | Phase 0, item 7      |
 | Q5  | Are a project's scripts and settings per environment or per member?                                    | Owner, after phase 0 |
@@ -89,3 +89,4 @@ proven by tests that try.
 | Q10 | Are Effect 4's `HttpApi`, `cli` and `McpServer` mature enough to build every client on?                | Phase 0, item 5      |
 | Q11 | Which Vercel UI library was meant: UI SDK (headless behaviors, beta) or AI Elements (chat components)? | Owner                |
 | Q12 | The product choices in [Product](01-product.md#product-choices-that-shape-the-data-model).             | Owner                |
+| Q13 | One host per organization, with environments as projects, instead of one host per environment? Trades providers per environment for pairing once. See [T3 gateway](03-t3-gateway.md#alternative-under-review-one-host-per-organization-q13). | Owner |
