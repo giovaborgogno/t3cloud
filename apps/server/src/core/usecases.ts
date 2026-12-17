@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gt, inArray, isNull } from "drizzle-orm";
-import { BerthError, type InputOf } from "@berth/contract";
+import { BerthError, limitsFor, sizeProblem, type InputOf, type SandboxLimitsValue } from "@berth/contract";
 import type * as Ops from "@berth/contract";
 import { createHash, randomBytes } from "node:crypto";
 import * as schema from "../db/schema.ts";
@@ -105,8 +105,35 @@ export class UseCases {
     return {
       user: { id: user!.id, email: user!.email, name: user!.name },
       organization: { id: organization!.id, name: organization!.name },
-      sandboxAccount: { provider: "e2b" as const, configured: Boolean(sandboxAccount) || fromDeployment, fromDeployment },
+      sandboxAccount: {
+        provider: "e2b" as const,
+        configured: Boolean(sandboxAccount) || fromDeployment,
+        fromDeployment,
+        limits: await this.sandboxLimits(actor.organizationId),
+      },
     };
+  }
+
+  private async sandboxLimits(organizationId: string): Promise<SandboxLimitsValue> {
+    const [row] = await this.svc.db.select().from(schema.sandboxPlan).where(eq(schema.sandboxPlan.organizationId, organizationId));
+    if (!row) return limitsFor("hobby");
+    return { plan: row.plan, cpus: row.cpus, memoryGb: row.memoryGb, diskGb: row.diskGb };
+  }
+
+  async setSandboxPlan(actor: Actor, input: In<typeof Ops.accountSetSandboxPlan>) {
+    const limits = limitsFor(input.plan, { cpus: input.cpus ?? 8, memoryGb: input.memoryGb ?? 8 });
+    const values = { plan: limits.plan, cpus: limits.cpus, memoryGb: limits.memoryGb, diskGb: limits.diskGb };
+    await this.svc.db
+      .insert(schema.sandboxPlan)
+      .values({ organizationId: actor.organizationId, ...values })
+      .onConflictDoUpdate({ target: schema.sandboxPlan.organizationId, set: { ...values, updatedAt: new Date() } });
+    return { ok: true as const };
+  }
+
+  private async checkSize(organizationId: string, resources: { cpus: number; memoryGb: number; diskGb: number } | undefined) {
+    if (!resources) return;
+    const refusal = sizeProblem(await this.sandboxLimits(organizationId), resources);
+    if (refusal) throw new BerthError("invalid_input", refusal);
   }
 
   async setSandboxKey(actor: Actor, input: In<typeof Ops.accountSetSandboxKey>) {
@@ -329,6 +356,7 @@ export class UseCases {
   async environmentsCreate(actor: Actor, input: In<typeof Ops.environmentsCreate>) {
     const repositories = this.checkRepositories(input.repositories ?? []);
     this.checkVariables(input.variables ?? [], true);
+    await this.checkSize(actor.organizationId, input.resources);
     const [taken] = await this.svc.db
       .select({ id: schema.environment.id })
       .from(schema.environment)
@@ -359,6 +387,7 @@ export class UseCases {
 
   async environmentsUpdate(actor: Actor, input: In<typeof Ops.environmentsUpdate>) {
     const environment = await this.environmentRow(actor, input.id);
+    await this.checkSize(actor.organizationId, input.resources);
     if (input.name && input.name !== environment.name) {
       const [taken] = await this.svc.db
         .select({ id: schema.environment.id })

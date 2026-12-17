@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { SandboxLimits } from "./sizes.ts";
 
 const pattern = (regex: RegExp, message: string) =>
   Schema.String.check(Schema.isPattern(regex, { message }));
@@ -114,7 +115,7 @@ export const Resources = Schema.Struct({
   diskGb: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })),
 }).annotate({
   description:
-    "What each sandbox of the environment gets: vCPUs, memory and free disk. E2B limits these per team (8 vCPUs, 8 GB and 25 GB of free disk unless E2B support raises them); a build asking for more fails with E2B's reason.",
+    "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on the organization's E2B plan (account.get lists its limits); a size the plan does not offer is refused.",
 });
 
 export const DEFAULT_RESOURCES = { cpus: 2, memoryGb: 4, diskGb: 10 } as const;
@@ -180,6 +181,7 @@ export const Account = Schema.Struct({
     provider: Schema.Literal("e2b"),
     configured: Schema.Boolean,
     fromDeployment: Schema.Boolean,
+    limits: SandboxLimits,
   }),
 });
 

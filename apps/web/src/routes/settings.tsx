@@ -1,6 +1,9 @@
 import {
   accountGet,
   accountSetSandboxKey,
+  accountSetSandboxPlan,
+  RAISED_CPU_CHOICES,
+  RAISED_MEMORY_CHOICES,
   apiKeysCreate,
   apiKeysDelete,
   apiKeysList,
@@ -18,6 +21,7 @@ import { CopyField } from "../components/ui/copy.tsx";
 import { Dialog } from "../components/ui/dialog.tsx";
 import { Field } from "../components/ui/field.tsx";
 import { Input } from "../components/ui/input.tsx";
+import { Segmented } from "../components/ui/segmented.tsx";
 import { Empty, ErrorState, Loading } from "../components/ui/states.tsx";
 import { Badge, Status } from "../components/ui/status.tsx";
 import { useOp, useOpMutation } from "../lib/api.ts";
@@ -119,7 +123,69 @@ function SandboxAccount() {
           {saved ? <Status tone="success">Saved. New builds and threads use this account.</Status> : null}
         </form>
       )}
+      {sandbox ? <SandboxPlan limits={sandbox.limits} /> : null}
     </Card>
+  );
+}
+
+const planOptions = [
+  { value: "hobby", label: "Hobby" },
+  { value: "pro", label: "Pro" },
+  { value: "raised", label: "Pro, raised limits" },
+] as const;
+
+function SandboxPlan({ limits }: { readonly limits: { plan: "hobby" | "pro" | "raised"; cpus: number; memoryGb: number; diskGb: number } }) {
+  const save = useOpMutation(accountSetSandboxPlan, { invalidates: [accountGet] });
+  const raised = {
+    cpus: (RAISED_CPU_CHOICES as readonly number[]).includes(limits.cpus) ? (limits.cpus as (typeof RAISED_CPU_CHOICES)[number]) : 8,
+    memoryGb: (RAISED_MEMORY_CHOICES as readonly number[]).includes(limits.memoryGb)
+      ? (limits.memoryGb as (typeof RAISED_MEMORY_CHOICES)[number])
+      : 8,
+  };
+  return (
+    <div className="grid gap-3 border-t px-4 py-4">
+      <Field
+        label="E2B plan"
+        hint={
+          <>
+            Decides the sandbox sizes environments can pick: up to {limits.cpus} vCPUs, {limits.memoryGb} GB of memory and {limits.diskGb} GB
+            of disk now. More than 8 vCPUs or 8 GB needs E2B Pro and a request to support@e2b.dev; see{" "}
+            <a href="https://e2b.dev/pricing" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
+              e2b.dev/pricing
+            </a>
+            .
+          </>
+        }
+      >
+        <Segmented
+          label="E2B plan"
+          options={planOptions}
+          value={limits.plan}
+          onChange={(plan) => save.mutate(plan === "raised" ? { plan, ...raised } : { plan })}
+        />
+      </Field>
+      {limits.plan === "raised" ? (
+        <div className="flex flex-wrap gap-6">
+          <Field label="vCPUs E2B granted">
+            <Segmented
+              label="vCPUs E2B granted"
+              options={RAISED_CPU_CHOICES.map((value) => ({ value, label: String(value) }))}
+              value={raised.cpus}
+              onChange={(cpus) => save.mutate({ plan: "raised", cpus, memoryGb: raised.memoryGb })}
+            />
+          </Field>
+          <Field label="Memory E2B granted">
+            <Segmented
+              label="Memory E2B granted"
+              options={RAISED_MEMORY_CHOICES.map((value) => ({ value, label: `${value} GB` }))}
+              value={raised.memoryGb}
+              onChange={(memoryGb) => save.mutate({ plan: "raised", cpus: raised.cpus, memoryGb })}
+            />
+          </Field>
+        </div>
+      ) : null}
+      {save.error ? <ErrorState error={save.error} /> : null}
+    </div>
   );
 }
 

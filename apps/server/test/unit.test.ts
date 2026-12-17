@@ -3,6 +3,7 @@ import { operations, pathParams } from "@berth/contract";
 import { allowOut, gitHosts } from "../src/core/network.ts";
 import { maskSecrets, threadIdFromPath } from "../src/core/fleet.ts";
 import { templateName } from "../src/sandbox/e2b.ts";
+import { cpuChoices, diskChoices, limitsFor, memoryChoices, sizeProblem } from "@berth/contract";
 import { projectIdFromPath } from "../src/core/projects.ts";
 import { storableShell } from "../src/core/shell.ts";
 import { modelProviders, normalizedPath, safePath } from "../src/gateway/rpc.ts";
@@ -87,6 +88,22 @@ describe("sandbox size", () => {
     expect(small).not.toBe(large);
     expect(small).not.toBe("berth-t3-0-1-16");
     expect(large).toMatch(/^berth-t3-0-1-16-.*8cpu-8gb-25gbdisk$/);
+  });
+
+  test("the size choices follow the E2B plan, and memory follows the vCPUs", () => {
+    const hobby = limitsFor("hobby");
+    expect(cpuChoices(hobby)).toEqual([1, 2, 4, 8]);
+    expect(memoryChoices(hobby, 1)).toEqual([1, 2, 4]);
+    expect(memoryChoices(hobby, 8)).toEqual([4, 8]);
+    expect(diskChoices(hobby)).toEqual([5, 10, 20, 25]);
+    expect(diskChoices(limitsFor("pro"))).toEqual([5, 10, 20, 25, 50]);
+    const raised = limitsFor("raised", { cpus: 16, memoryGb: 32 });
+    expect(cpuChoices(raised)).toEqual([1, 2, 4, 8, 16]);
+    expect(memoryChoices(raised, 16)).toEqual([8, 16, 32]);
+    expect(sizeProblem(hobby, { cpus: 2, memoryGb: 4, diskGb: 10 })).toBeNull();
+    expect(sizeProblem(hobby, { cpus: 8, memoryGb: 16, diskGb: 10 })).toContain("16 GB");
+    expect(sizeProblem(hobby, { cpus: 3, memoryGb: 4, diskGb: 10 })).toContain("3 vCPUs");
+    expect(sizeProblem(hobby, { cpus: 2, memoryGb: 4, diskGb: 50 })).toContain("50 GB");
   });
 });
 

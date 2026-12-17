@@ -79,6 +79,22 @@ describe("environments", () => {
     await alice.client.call(Ops.environmentsDelete, { id: plain.id });
   }, 60_000);
 
+  test("sizes the organization's E2B plan does not offer are refused, until the plan says otherwise", async () => {
+    expect((await alice.client.call(Ops.accountGet, {})).sandboxAccount.limits).toEqual({ plan: "hobby", cpus: 8, memoryGb: 8, diskGb: 25 });
+    const big = { cpus: 16, memoryGb: 32, diskGb: 50 };
+    const refused = await failure(alice.client.call(Ops.environmentsCreate, { name: "huge", resources: big }));
+    expect(refused.code).toBe("invalid_input");
+    expect(refused.message).toContain("16 vCPUs");
+    await alice.client.call(Ops.accountSetSandboxPlan, { plan: "raised", cpus: 16, memoryGb: 32 });
+    expect((await alice.client.call(Ops.accountGet, {})).sandboxAccount.limits).toEqual({ plan: "raised", cpus: 16, memoryGb: 32, diskGb: 50 });
+    const huge = await alice.client.call(Ops.environmentsCreate, { name: "huge", resources: big });
+    expect(huge.resources).toEqual(big);
+    await harness.berth.fleet.waitForBuild(huge.build!.id);
+    await alice.client.call(Ops.environmentsDelete, { id: huge.id });
+    await alice.client.call(Ops.accountSetSandboxPlan, { plan: "hobby" });
+    expect((await failure(alice.client.call(Ops.environmentsUpdate, { id: "scratch", resources: big }))).code).toBe("invalid_input");
+  }, 60_000);
+
   test("unknown fields are refused rather than ignored", async () => {
     const response = await fetch(`${harness.url}/berth/v1/environments`, {
       method: "POST",

@@ -4,3 +4,4 @@ export * from "./operation.ts";
 export * from "./operations.ts";
 export * from "./schemas.ts";
 export * from "./openapi.ts";
+export * from "./sizes.ts";

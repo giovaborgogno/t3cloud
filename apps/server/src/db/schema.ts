@@ -69,6 +69,15 @@ export const sandboxAccount = pgTable("sandbox_account", {
   updatedAt: updatedAt(),
 });
 
+export const sandboxPlan = pgTable("sandbox_plan", {
+  organizationId: organizationId().primaryKey(),
+  plan: text("plan").$type<"hobby" | "pro" | "raised">().notNull(),
+  cpus: integer("cpus").notNull(),
+  memoryGb: integer("memory_gb").notNull(),
+  diskGb: integer("disk_gb").notNull(),
+  updatedAt: updatedAt(),
+});
+
 export const credential = pgTable(
   "credential",
   {

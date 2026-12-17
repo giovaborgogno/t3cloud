@@ -100,10 +100,12 @@ that opens its own panel, so a new environment is a name and a click.
 6. **Agent providers**: which ones the environment offers and their settings. A first
    version; this panel needs a proper design later.
 7. **Sandbox size**: vCPUs, memory and free disk for every thread's sandbox, 2 vCPUs, 4 GB
-   and 10 GB by default. E2B fixes the size in the template, so berth builds one template per
-   size in the person's E2B team, once. E2B caps the size per team (8 vCPUs, 8 GB and 25 GB
-   of free disk unless its support raises them); a build asking for more fails with E2B's
-   reason.
+   and 10 GB by default, picked from the choices the organization's E2B plan allows: vCPUs
+   first, then the memory that goes with them, then disk. The plan is set in Settings: Hobby
+   (8 vCPUs, 8 GB, 25 GB), Pro (8 vCPUs, 8 GB, 50 GB) or Pro with the limits E2B support
+   raised. E2B's API key cannot read the team's limits, so the person says which plan it is.
+   E2B fixes the size in the template, so berth builds one template per size in the person's
+   E2B team, once.
 8. Save. A build starts. Its status and live log show on the environment's page; when it
    ends, new threads use it.
 

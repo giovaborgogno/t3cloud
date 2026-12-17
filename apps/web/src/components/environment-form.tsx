@@ -1,5 +1,17 @@
 import { Collapsible } from "@base-ui/react/collapsible";
-import { environmentsCreate, environmentsUpdate, ProviderKinds, repositoriesAvailable } from "@berth/contract";
+import {
+  accountGet,
+  cpuChoices,
+  diskChoices,
+  environmentsCreate,
+  environmentsUpdate,
+  limitsFor,
+  memoryChoices,
+  ProviderKinds,
+  repositoriesAvailable,
+  sizeProblem,
+} from "@berth/contract";
+import { Link } from "@tanstack/react-router";
 import { ChevronRight, Lock, Plus, X } from "lucide-react";
 import { useId, useMemo, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
 import { useOp } from "../lib/api.ts";
@@ -22,6 +34,7 @@ import { Button } from "./ui/button.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 import { Field, FieldError } from "./ui/field.tsx";
 import { Input, Textarea } from "./ui/input.tsx";
+import { Segmented } from "./ui/segmented.tsx";
 import { ErrorState } from "./ui/states.tsx";
 import { Switch } from "./ui/switch.tsx";
 
@@ -60,7 +73,6 @@ export function EnvironmentForm({
       else if (problems.setupScript) setOpen("setupScript");
       else if (Object.keys(problems.variables).length) setOpen("variables");
       else if (problems.providers) setOpen("providers");
-      else if (problems.resources) setOpen("resources");
       return;
     }
     const contractProblem = environmentId
@@ -140,9 +152,9 @@ export function EnvironmentForm({
           summary={summary.resources}
           open={open === "resources"}
           onOpenChange={toggle("resources")}
-          invalid={Boolean(shown?.resources)}
+          invalid={false}
         >
-          <ResourcesPanel draft={draft} error={shown?.resources ?? null} onChange={(resources) => setDraft({ ...draft, resources })} />
+          <ResourcesPanel draft={draft} onChange={(resources) => setDraft({ ...draft, resources })} />
         </Row>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3 border-t px-4 py-3">
@@ -574,44 +586,57 @@ function ProvidersPanel({
   );
 }
 
-const resourceFields = [
-  { key: "cpus", label: "vCPUs" },
-  { key: "memoryGb", label: "Memory (GB)" },
-  { key: "diskGb", label: "Free disk (GB)" },
-] as const;
-
-function ResourcesPanel({
-  draft,
-  error,
-  onChange,
-}: {
-  readonly draft: Draft;
-  readonly error: string | null;
-  readonly onChange: (resources: Draft["resources"]) => void;
-}) {
+function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly onChange: (resources: Draft["resources"]) => void }) {
+  const account = useOp(accountGet, {}, { staleTime: 60_000 });
+  const limits = account.data?.sandboxAccount.limits ?? limitsFor("hobby");
+  const { cpus, memoryGb, diskGb } = draft.resources;
+  const withCurrent = (choices: readonly number[], current: number) =>
+    choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b);
+  const pickCpus = (next: number) => {
+    const fitting = memoryChoices(limits, next);
+    const memory = fitting.includes(memoryGb)
+      ? memoryGb
+      : fitting.reduce((best, option) => (Math.abs(option - memoryGb) < Math.abs(best - memoryGb) ? option : best));
+    onChange({ ...draft.resources, cpus: next, memoryGb: memory });
+  };
+  const refusal = sizeProblem(limits, draft.resources);
+  const planName = { hobby: "Hobby", pro: "Pro", raised: "Pro with raised limits" }[limits.plan];
   return (
-    <div className="grid gap-3">
-      <div className="grid gap-3 sm:grid-cols-3">
-        {resourceFields.map((field) => (
-          <Field key={field.key} label={field.label} htmlFor={`resources-${field.key}`}>
-            <Input
-              id={`resources-${field.key}`}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              value={draft.resources[field.key]}
-              aria-invalid={Boolean(error) || undefined}
-              className="tabular-nums"
-              onChange={(event) => onChange({ ...draft.resources, [field.key]: event.target.value })}
-            />
-          </Field>
-        ))}
-      </div>
-      {error ? (
-        <FieldError>{error}</FieldError>
+    <div className="grid gap-4">
+      <Field label="vCPUs">
+        <Segmented
+          label="vCPUs"
+          options={withCurrent(cpuChoices(limits), cpus).map((value) => ({ value, label: String(value) }))}
+          value={cpus}
+          onChange={pickCpus}
+        />
+      </Field>
+      <Field label="Memory">
+        <Segmented
+          label="Memory"
+          options={withCurrent(memoryChoices(limits, cpus), memoryGb).map((value) => ({ value, label: `${value} GB` }))}
+          value={memoryGb}
+          onChange={(value) => onChange({ ...draft.resources, memoryGb: value })}
+        />
+      </Field>
+      <Field label="Free disk">
+        <Segmented
+          label="Free disk"
+          options={withCurrent(diskChoices(limits), diskGb).map((value) => ({ value, label: `${value} GB` }))}
+          value={diskGb}
+          onChange={(value) => onChange({ ...draft.resources, diskGb: value })}
+        />
+      </Field>
+      {refusal ? (
+        <FieldError>{refusal}</FieldError>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Every thread's sandbox gets this much. E2B caps it per team, usually at 8 vCPUs, 8 GB and 25 GB of free disk. A new size builds its E2B template once.
+          Every thread's sandbox gets this much. The sizes follow your E2B plan, {planName}: up to {limits.cpus} vCPUs, {limits.memoryGb} GB
+          and {limits.diskGb} GB of disk. Change the plan in{" "}
+          <Link to="/settings" className="underline underline-offset-2 hover:text-foreground">
+            Settings
+          </Link>
+          . A new size builds its E2B template once.
         </p>
       )}
     </div>
