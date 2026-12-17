@@ -17,9 +17,9 @@ works. Both call the same core use cases; neither calls the other.
 ```
  browser ───────── HTTPS ──┐      ┌─ berth server (one image) ────────────────────────┐
  CLI, berth mcp ── HTTPS ──┼────► │ web UI (static)                                    │
-                           │      │ /api/v1    control-plane API (REST, OpenAPI)       │
-                           │      │ /api/auth  Better Auth                             │
- T3 Code ── HTTPS + WSS ───┴────► │ <env>.berth.example  T3 gateway                    │
+                           │      │ /berth/v1    control-plane API (REST, OpenAPI)     │
+                           │      │ /berth/auth  Better Auth                           │
+ T3 Code ── HTTPS + WSS ───┴────► │ T3 gateway, same host                              │
                                   │ workers: builds, sleep sweeper, cleanup            │
                                   │            all of the above call core use cases    │
                                   └──────┬───────────────────┬─────────────────┬───────┘
@@ -30,8 +30,8 @@ works. Both call the same core use cases; neither calls the other.
                                                                            agent, /workspace
 ```
 
-- **Web UI**: a static single-page app served by the server. It calls `/api/v1` and
-  `/api/auth` like any other client.
+- **Web UI**: a static single-page app served by the server. It calls `/berth/v1` and
+  `/berth/auth` like any other client.
 - **Control-plane API**: the contract (see [Stack](06-stack.md#the-contract)) served as REST
   with an OpenAPI document.
 - **MCP server**: `berth mcp`, inside the CLI, over stdio. One tool per operation, each one
@@ -40,7 +40,7 @@ works. Both call the same core use cases; neither calls the other.
   inside the server, it will call the core use cases like the REST handlers.
 - **Better Auth**: sign-in, organizations, members, invitations, API keys, device codes for
   the CLI, and the OAuth authorization server for MCP clients.
-- **T3 gateway**: answers T3 Code on each environment's hostname. Some calls it answers from
+- **T3 gateway**: answers T3 Code on berth's one host. Some calls it answers from
   Postgres; calls that belong to a thread go to that thread's sandbox; the rest are refused.
   See [T3 gateway](03-t3-gateway.md).
 - **Core**: use cases (create environment, start build, connect, start thread, wake, sleep,
@@ -56,8 +56,8 @@ works. Both call the same core use cases; neither calls the other.
 All connections start at the T3 app or at the server. Sandboxes never call the server.
 
 1. **T3 Code → gateway.** HTTPS for auth, the descriptor and uploads; a WebSocket for RPC.
-   The hostname tells the gateway which environment; the bearer session tells it which
-   member.
+   The bearer session tells the gateway which person and organization; the project or
+   thread in each call tells it which environment.
 2. **Server → sandbox.** The server holds one WebSocket to the T3 server inside every awake
    sandbox (`wss://3773-<sandbox>.e2b.app/ws`), whether or not a T3 app is connected. It
    authenticates with a bearer token minted inside the sandbox and E2B's traffic access
@@ -67,8 +67,8 @@ All connections start at the T3 app or at the server. Sandboxes never call the s
    server restart, the server reads the full shell again.
 3. **Server → sandbox provider.** The provider's API, with the organization's key: create,
    pause, resume, kill, run commands, snapshot, set network rules.
-4. **Sandbox → internet.** Through the provider's egress. The allowlist and the injection of
-   outbound secrets happen there, outside the sandbox.
+4. **Sandbox → internet.** Through the provider's egress, which enforces the environment's
+   allowlist outside the sandbox.
 
 Consequences:
 
@@ -112,8 +112,13 @@ Consequences:
   the master key.
 - The gateway holds long-lived WebSockets, so the server runs as a long-lived process, not as
   serverless functions.
-- Each environment has a hostname under a wildcard: `*.berth.example` needs wildcard DNS and
-  a wildcard TLS certificate. Locally, `*.localhost` resolves to the machine without setup.
+- One host serves everything: the UI, the API and T3 Code. No wildcard DNS or certificate;
+  locally it is `localhost:<port>`. Any host that runs a long-lived container works (Render,
+  Fly, a VPS).
+- Paths are split so they never collide. Every path T3's contracts use (`/api`, `/oauth`,
+  `/.well-known`, `/health`, `/v1`, `/v2`) belongs to the gateway, even when the gateway
+  denies it. berth's own API and auth live under `/berth`, and the UI owns every other
+  path. A test checks the split against the generated inventory.
 - Postgres is the only stateful dependency. Nothing on the server's disk needs to survive a
   restart.
 - The server refuses to start without a master key.

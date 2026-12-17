@@ -18,7 +18,7 @@ ADR.
    screen, new thread, open thread, settings. This is the input for the inventory's policies and
    the manifest.
 2. **Hosted app reachability.** Whether `app.t3.codes` can reach a berth host (CORS, cookies,
-   and `http://*.localhost` for local use). (Q1, Q3)
+   and `http://localhost:<port>` for local use). (Q1, Q3)
 3. **Version skew.** Point a newer T3 app at a gateway pinned to an older version; record what
    breaks and what the client shows.
 4. **Manifest capture.** From a build sandbox's T3 server, read the provider list, models,
@@ -32,7 +32,8 @@ ADR.
 7. **Sandbox ingress.** Create a sandbox with `allowPublicTraffic: false` and
    `exposeLocalhostPorts: false`; check that the gateway reaches T3 with the traffic token
    and that nothing else can. (Q4)
-8. **Hosting.** Wildcard DNS and TLS on the intended host (Render or another). (Q8)
+8. **Hosting.** The image on the intended host (Render or another), with T3's WebSocket
+   staying open through its proxy.
 9. **Dependencies.** Build T3's contracts and its Effect into berth without v1's symlinks,
    and find out whether T3's patch to Effect matters.
 10. **Workspace paths.** Rename, symlink or bind mount the snapshot's workspace under a
@@ -48,8 +49,9 @@ ADR.
     works before the sandbox exists (`attachments.createUploadUrl` has no thread).
 13. **T3 upgrade on wake.** Replace `t3` in a sleeping sandbox and check the thread's history
     survives.
-14. **Q13.** Pair one T3 app to one host with two environments as projects, and check whether
-    the model picker follows per-folder provider answers.
+14. **One host.** Pair one T3 app to one host with two environments as projects. Check that
+    the model picker follows per-folder provider answers (D7) and what the client does when
+    it pairs a host it already knows.
 
 Done when: every item has a finding, and the decisions marked "Proposed" in the
 [README](README.md#decisions) are confirmed or replaced.
@@ -96,16 +98,16 @@ tests that try.
 
 | #   | Question                                                                                               | Settled by           |
 | --- | ------------------------------------------------------------------------------------------------------ | -------------------- |
-| Q1  | Can `app.t3.codes` reach a berth host (CORS, mixed content), including `http://*.localhost`?           | Phase 0, item 2      |
+| Q1  | Can `app.t3.codes` reach a berth host (CORS, mixed content), including `http://localhost:<port>`? | Phase 0, item 2 |
 | Q2  | Settled: keep the title (encrypted) and metadata; content fields are `null`. See [T3 gateway](03-t3-gateway.md#threads). | Owner |
-| Q3  | Do T3's desktop and phone apps accept any https host as an environment, and `*.localhost`?             | Phase 0, item 2      |
+| Q3  | Do T3's desktop and phone apps accept any https host as an environment, and `localhost`? | Phase 0, item 2 |
 | Q4  | Do `allowPublicTraffic: false` and `exposeLocalhostPorts: false` work as the E2B SDK says? | Phase 0, item 7 |
 | Q5  | Are a project's scripts and settings per environment or per member?                                    | Owner, after phase 0 |
 | Q6  | Settled: berth never deletes a sandbox on its own; it holds the thread's history. | Owner |
 | Q7  | How long are build logs kept?                                                                          | Owner                |
-| Q8  | Does the hosting choice support wildcard domains with TLS?                                             | Phase 0, item 8      |
+| Q8  | Settled: one host, no wildcard. | Owner |
 | Q9  | Do Better Auth's plugins work with Drizzle 1.0 on Bun (the MCP plugin needs a fetch transport on Bun)? | Phase 0, item 6      |
 | Q10 | Are Effect 4's `HttpApi`, `cli` and `McpServer` mature enough to build every client on?                | Phase 0, item 5      |
 | Q11 | Which Vercel UI library was meant: UI SDK (headless behaviors, beta) or AI Elements (chat components)? | Owner                |
 | Q12 | The product choices in [Product](01-product.md#product-choices-that-shape-the-data-model).             | Owner                |
-| Q13 | One host per organization, with environments as projects, instead of one host per environment? Pairing once per device, at the risk of providers per environment (phase 0 checks whether T3's per-folder provider snapshots keep them). See [T3 gateway](03-t3-gateway.md#alternative-under-review-one-host-per-organization-q13). | Owner |
+| Q13 | Settled: one host for the whole deployment, environments as projects (D2). | Owner |

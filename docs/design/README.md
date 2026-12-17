@@ -12,12 +12,16 @@ web UI, the CLI, the REST API and the MCP server.
 
 ## Keep it simple
 
-The first rule of this design, above every other:
+The first rule of this design, above every other. It means doing what is needed well, not
+doing less than is needed:
 
-- Build the smallest thing that works, and add a part only when a real need shows up.
+- Build what someone needs now. Nothing nobody asked for, and nothing for a later that may
+  not come: no teams, invitations or roles while every organization has one person.
+- Keep the UX simple. Show people what they care about (their environments, their threads,
+  whether things work) and hide the machinery (builds, sandboxes, organizations) until it
+  matters to them.
 - Prefer one way to do a thing over options. A default beats a setting.
-- Delete before adding: if a feature can be removed without losing a real use, remove it.
-- If two designs work, choose the one with fewer moving parts, tables and words.
+- If two designs work, choose the one with fewer moving parts.
 
 ## Read in this order
 
@@ -35,12 +39,12 @@ The first rule of this design, above every other:
 | #   | Decision                                                                                                   | Status   |
 | --- | ---------------------------------------------------------------------------------------------------------- | -------- |
 | D1  | The server never runs T3 Code and never executes user code. Code runs only in sandboxes.                   | Decided  |
-| D2  | One berth environment is one T3 environment, with its own pairing link and its own hostname.               | Under review: one host per organization instead (Q13) |
-| D3  | An environment has zero or more repositories. Each repository is a T3 project; with none, one.             | Proposed |
+| D2  | berth serves T3 Code on one host for the whole deployment. Each person pairs once per device; environments appear as T3 projects. | Decided |
+| D3  | An environment has zero or more repositories. Each repository is a T3 project labeled with its environment; with none, one project. | Proposed |
 | D4  | No thread history on the server: only a minimal index of threads. History lives in the sandbox.                | Decided  |
 | D5  | Unknown or unclassified T3 methods are refused (deny by default).                                          | Decided  |
 | D6  | Organization is the tenant (Better Auth organizations), one Postgres database, a key per tenant. Everyone gets a personal organization; teams are optional and hidden until used. | Decided  |
-| D7  | Agent providers are configured per environment.                                                            | Decided  |
+| D7  | Agent providers are configured per environment (phase 0 checks T3 follows per-folder provider answers on one host). | Decided |
 | D8  | One contract (Effect Schema + Effect HttpApi) defines the REST API. The web UI, the CLI and the MCP server are clients of that API through one SDK. | Decided  |
 | D9  | Bring your own E2B key first; berth-managed sandboxes and billing later.                                   | Proposed |
 | D10 | One deployable (a Docker image) that a person can self-host.                                               | Decided  |
@@ -57,7 +61,8 @@ stops being true, revisit the sections that cite it.
 
 - The T3 client identifies a remote environment by its origin. `environmentEndpointUrl` in
   `packages/client-runtime/src/environment/endpoint.ts` replaces the URL's path, so
-  `https://host/e/<id>` and `https://host` are the same environment. Hence D2's hostname.
+  `https://host/e/<id>` and `https://host` are the same environment, and a host is the
+  unit of identity.
 - Every T3 server answers `GET /.well-known/t3/environment` with an `environmentId`, a label
   and its server version. The client refuses to reuse saved credentials when the id changes.
 - The T3 client keeps a per-environment cache in IndexedDB

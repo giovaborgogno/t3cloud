@@ -9,7 +9,7 @@
 | Contract      | Effect Schema + `HttpApi`                                                                         | One definition gives the REST API, its OpenAPI document and the typed SDK every client uses (below).        |
 | Database      | Postgres, Drizzle 1.0 (RC today)                                                                  | v1 already uses it; migrations in the repository.                                                           |
 | Auth          | Better Auth with the organization, API key and device authorization plugins, Drizzle adapter         | Open source and runs inside berth, so self-hosting needs no third-party account (Clerk would).              |
-| Sandboxes     | E2B, behind a provider interface                                                                  | Pause and resume with disk, snapshots, egress rules with header injection. Others can follow.               |
+| Sandboxes     | E2B, behind a provider interface                                                                  | Pause and resume with disk, snapshots, egress allowlists. Others can follow.                            |
 | Web UI        | Vite, React 19, TanStack Router and Query, Tailwind, shadcn/ui                                    | A static app the server serves; shadcn components are source in the repository, easy for agents to edit.    |
 | CLI           | Effect's `cli` module, calling the API through the SDK                                            | Same schemas and errors as the server; no logic of its own.                                                 |
 | MCP           | Effect's `McpServer` (`effect/ai`), calling the API through the SDK                               | Tools generated from the contract; no logic of its own.                                                     |
@@ -156,8 +156,8 @@ Teams add members and invitations; an audit log comes when a team asks for it.
 
 ## Web UI
 
-- A static build served by the server at the root domain; it calls `/api/v1` and
-  `/api/auth` with the session cookie.
+- A static build served by the server on the same host; it calls `/berth/v1` and
+  `/berth/auth` with the session cookie.
 - Server state through TanStack Query over the sdk; forms validated with the contract's
   schemas, so the UI and the API agree on every rule.
 - Live state (build logs, sandbox states) by polling with TanStack Query.

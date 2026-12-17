@@ -38,17 +38,20 @@ the symptoms: nothing on the server executes user input.
 
 ## Authorization
 
-Roles: owner, admin, member, through Better Auth's access control. Each operation in the
-contract names its permission; the core checks it before doing anything.
+Until teams exist, each organization has one person, its owner, who may do everything in
+it. Every operation in the contract still names the permission it needs and the core checks
+it, so adding roles later changes a table, not the code paths.
 
-| Permission                                    | owner | admin | member                         |
-| --------------------------------------------- | ----- | ----- | ------------------------------ |
-| Manage organization, sandbox account, billing | ✓     |       |                                |
-| Manage members, API keys                      | ✓     | ✓     |                                |
-| Create and edit environments                  | ✓     | ✓     |                                |
-| Manage shared credentials                     | ✓     | ✓     |                                |
-| Personal credentials, connect, thread           | ✓     | ✓     | ✓                              |
-| See all sandboxes (not thread content)          | ✓     | ✓     | own only                       |
+With teams (phase 3), roles through Better Auth's access control:
+
+| Permission                                    | owner | admin | member    |
+| --------------------------------------------- | ----- | ----- | --------- |
+| Manage organization, sandbox account, billing | ✓     |       |           |
+| Manage members, API keys                      | ✓     | ✓     |           |
+| Create and edit environments                  | ✓     | ✓     |           |
+| Manage shared credentials                     | ✓     | ✓     |           |
+| Personal credentials, connect, threads        | ✓     | ✓     | ✓         |
+| See all sandboxes (not thread content)        | ✓     | ✓     | own only  |
 
 ## Secrets
 
@@ -56,28 +59,23 @@ contract names its permission; the core checks it before doing anything.
   wraps one data key per organization; each organization's values are encrypted with its
   data key (AES-256-GCM, as in v1's vault). Rotating an organization's key re-wraps or
   re-encrypts only that organization.
-- **Delivery.**
-  - `inside`: written to the sandbox's environment file at start. The agent can read it.
-    Never written into a snapshot: builds remove it before the snapshot, threads get it at start.
-  - `outbound`: the sandbox gets a placeholder; the provider's egress replaces the header on
-    requests to the listed hosts (E2B network rules). The real value never enters the sandbox.
-- **Git.** A credential helper in the template hands `GITHUB_TOKEN` to git for github.com, in
-  either delivery mode (already in v1).
-- **Changing where a secret goes needs its value again.** Changing a secret's delivery mode
-  or its hosts asks for the value again. Otherwise, pointing it at a new host would hand the
-  value to whoever made the change.
+- **Delivery.** Secrets are written to the sandbox's environment file when a thread starts,
+  so the agent can read them. Builds remove the file before the snapshot. (Injecting a
+  secret on the way out, so it never enters the sandbox, is possible with E2B's network
+  rules; v1 has it. v2 leaves it out until someone needs it.)
+- **Git.** A credential helper in the template hands `GITHUB_TOKEN` to git for github.com
+  (already in v1).
 - **Never logged.** Logs carry secret names, never values. Masking known values in build
   logs is best effort.
-- **What a build sees, everyone sees.** A setup script can copy a secret anywhere on disk,
-  and the snapshot keeps it. So builds get only the organization's shared secrets, never
-  personal ones. Snapshots are filesystem-only, as in v1, so process memory is not kept.
-- **Whoever can edit an environment controls what runs in its threads**, and so can reach the
-  personal credentials of the people who use it. Only owners and admins edit environments.
-- **Whoever holds the E2B key can read every sandbox.** Private threads protect members from
+- **What a build sees stays in the snapshot.** A setup script can copy a secret anywhere on
+  disk, and the snapshot keeps it. Snapshots are filesystem-only, as in v1, so process
+  memory is not kept. This starts to matter with teams (below).
+- **Whoever holds the E2B key can read every sandbox.** With teams, private threads protect members from
   each other, not from the organization's owner or the deployment's operator.
-- **A personal organization owns its credentials.** With one member, there is no split
-  between personal and shared credentials: everything is the organization's, so a first
-  build can clone a private repository. The split appears when a second member joins.
+- **When teams come** (phase 3): builds use only shared credentials, since every member
+  can read a snapshot; personal credentials reach a thread at its start; and whoever can
+  edit an environment controls what runs in its threads, so can reach the credentials of
+  the people who use it. Until then every credential is the person's own.
 
 ## Sandboxes
 
@@ -95,9 +93,9 @@ contract names its permission; the core checks it before doing anything.
 | ------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | A member reaches the server's machine through T3 | No T3 server and no execution on the server; unknown calls are denied.                 |
 | A member reads another organization's data       | Organization from the credential; repositories scope every query.                      |
-| A member reads another member's thread             | If threads are private (product choice 2), the gateway checks ownership on every thread call. |
-| A leaked pairing link                            | One-time, short-lived, bound to the member and environment; revocable connections.     |
-| A malicious setup script or agent                | Runs in its own VM with its environment's secrets and its starter's credentials; outbound secrets stay outside; what it sends the gateway is decoded and checked. |
+| A member reads another member's thread (teams)     | Threads are private to their starter; the gateway checks ownership on every thread call. |
+| A leaked pairing link                            | One-time, short-lived, bound to the person and organization; revocable connections.    |
+| A malicious setup script or agent                | Runs in its own VM with its environment's secrets and its owner's credentials; what it sends the gateway is decoded and checked. |
 | A member changes what runs in others' threads    | `server.updateSettings` from T3 is refused; only environment editors change provider settings in berth. |
 | Strangers sign up on a self-hosted berth         | Sign-up is closed by default: first account is the owner, then an email allowlist.     |
 | Abuse of berth-paid sandboxes (mining, spam)     | Not possible while organizations bring their own key (D9); quotas when berth pays.     |

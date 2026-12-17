@@ -5,66 +5,32 @@ It speaks T3's protocol using T3's own contracts (`@t3tools/contracts`, Effect S
 the commit in `T3_PIN`), answers what it can from Postgres, forwards a thread's calls to that
 thread's sandbox, and refuses everything else.
 
-## Hostnames and identity
+## One host
 
-- Each environment gets a hostname: `<environment-slug>.<berth-domain>`, for example
-  `acme-api-7f3k.berth.example`. A path prefix does not work: the T3 client rewrites the
-  path of every URL it builds (`environmentEndpointUrl`).
-- `GET /.well-known/t3/environment` returns the environment's id (stable for its life), its
-  name as the label, and the pinned T3 version as the server version.
-- Renaming an environment changes the label, not the hostname or the id. Deleting it ends
-  every connection to it.
+berth serves T3 Code on one host for the whole deployment: `berth.example`, or
+`localhost:<port>` on a laptop. No subdomains, no wildcard DNS or certificate.
 
-### Alternative under review: one host per organization (Q13)
-
-The owner asked whether one URL could serve everything: each person pairs once, has a
-default environment, and every other environment shows up as a project. What T3 allows:
-
-- **The unit is the host, not the person.** The descriptor is fetched without credentials,
-  so a host has one `environmentId` for every caller. "One URL per user" therefore means one
-  hostname per user. The useful version is one hostname per organization
-  (`acme.berth.example`), or a single hostname when a self-hosted berth has one
-  organization. Each member's bearer still decides what they see.
-- **What it buys:**
-  - Pairing happens once per device, not once per environment.
-  - A new environment appears in T3 Code as a new project with no new link.
-  - A self-hosted berth with one organization needs one hostname. It needs no wildcard DNS
-    or certificate, so it fits a PaaS such as Render (v1 has a `render.yaml`).
-- **What it costs:**
-  - **Providers per environment (D7) get harder.**
-    - Provider settings (enabled providers, their options, environment variables) are
-      host-wide in T3, so with one host they are per member or per organization.
-    - T3 does take provider snapshots per folder: `server.refreshProviders` and
-      `server.getProviderRuntimeModeLimits` carry a path, and the model picker refreshes
-      them. The gateway could answer each project's folder with only its environment's
-      providers and models.
-    - Whether the picker and the composer follow that per-folder answer, rather than the
-      host-wide config, is a phase 0 check.
-    - If they do, D7 survives in practice. If not, an environment can only refuse a thread on
-      a provider it does not allow, after the picker has offered it.
-  - **Repositories are unaffected.** An environment can still show one project per
-    repository (D3), each labeled with its environment. Alternatively, an environment can be
-    a single project whose root holds every repository. That root is not a git repository,
-    so T3 offers "Initialize Git" in place of the git actions. That is a choice, not
-    something one host forces.
-  - **Multi-org on one device needs one host per organization.** That is the reason for
-    "per organization" above, and the hosted service still needs a wildcard.
-  - **Projects come from berth.** T3's "add project" (a local path) has no meaning in it and
-    is refused. People create environments in berth's UI, CLI, API or MCP.
-- **Simplest variant: one host for the whole deployment.** Nothing requires one host per
-  organization except a device that wants two organizations at once. Different people on
-  different devices share the host's `environmentId` harmlessly, because each device only
-  holds its own connection and the bearer decides the person and the organization. The
-  pairing picks the organization; using another one on the same device means pairing again
-  (phase 0 checks what the client does when it pairs a host it already knows). Teams come
-  in phase 3, so this costs nothing until then, and it removes the wildcard everywhere,
-  hosted service included.
-- **Recommendation:** adopt it, with one host for the whole deployment, if phase 0 shows
-  per-folder providers work, or if per-member
-  providers are acceptable. It is simpler for
-  everyone who connects, and it removes the wildcard from self-hosting. Keep D2 if providers
-  per environment matter more, for example one environment on Claude and another on Codex
-  with different settings.
+- **Why one host works.** The T3 client identifies an environment by its host: it drops any
+  path (`environmentEndpointUrl`) and fetches the descriptor without credentials. So the
+  whole deployment is one T3 environment, with one `environmentId`. That is harmless: each
+  device holds only its own connection, and its bearer says which person and organization
+  it is.
+- **The descriptor** returns the deployment's id, its name as the label, and the pinned T3
+  version as the server version.
+- **Pair once per device.** A new environment shows up in T3 Code as new projects, with no
+  new link.
+- **One organization per device at a time.** Pairing picks the organization; using another
+  one on the same device means pairing again (phase 0 checks what the client does when it
+  pairs a host it already knows). This only matters once teams exist.
+- **Projects come from berth.** Each repository of an environment is a project, labeled
+  with its environment (`acme-api / web`); an environment with none has one project. T3's
+  "add project" (a local folder) is refused: environments are created in berth.
+- **Providers per environment (D7).** T3's provider settings are host-wide, but T3 also asks
+  for provider snapshots per folder (`server.refreshProviders` and
+  `server.getProviderRuntimeModeLimits` carry a path, and the model picker calls them). The
+  gateway answers each project's folder with its environment's providers and models. Phase
+  0 checks that the picker follows that answer. If it does not, providers are per person,
+  and a thread on a provider its environment does not offer is refused when it starts.
 
 ## Auth
 
@@ -74,15 +40,15 @@ phase 0.
 
 | Route                                         | What berth does                                                                                                     |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `/api/auth/pairing-token`, pairing links | A member asks berth (UI, CLI, API, MCP) to connect; berth mints a one-time pairing token for (member, environment). |
+| `/api/auth/pairing-token`, pairing links | A person asks berth (UI, CLI, API, MCP) to connect; berth mints a one-time pairing token for (person, organization). |
 | `/oauth/token`                           | Exchanges a pairing token or a refresh token for a bearer session.                                                  |
 | `/api/auth/session`                       | Reports the session's scopes.                                                                                       |
 | `/api/auth/websocket-ticket[/rpc]`       | Issues the short-lived ticket the client uses to open the RPC WebSocket.                                            |
 | `/api/auth/clients/revoke`               | Revokes a connection; also available from berth's UI.                                                               |
 
-A bearer session maps to exactly one member and one environment. Every call the gateway
-handles is checked against them: the member must still belong to the organization, the
-environment must still exist, and thread calls must target a thread the member may use.
+A bearer session maps to exactly one person and one organization. Every call the gateway
+handles is checked against them: the person must still belong to the organization, and
+project and thread calls must target an environment and a thread of that organization.
 
 The exact request and response shapes come from T3's contracts and its server at the pin.
 Phase 0 reads them and records them in the gateway's inventory (below).
