@@ -132,9 +132,14 @@ git clone https://github.com/giovaborgogno/berth && cd berth
 bun run setup
 ```
 
+Make the master key once and keep it with the other settings in `.env`, which Bun reads on
+each start. A different key on a later start cannot read the secrets saved with the first one.
+
 ```bash
-export DATABASE_URL=postgres://... E2B_API_KEY=... BERTH_MASTER_KEY="$(bun run berth keygen)"
+echo "BERTH_MASTER_KEY=$(bun run berth keygen)" > .env
 ```
+
+Then add `DATABASE_URL` and `E2B_API_KEY` to `.env`.
 
 ```bash
 bun run berth up
