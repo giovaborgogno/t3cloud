@@ -47,6 +47,11 @@ function staticFile(webRoot: string, path: string) {
   return join(webRoot, "index.html");
 }
 
+export function isLoopback(url: string) {
+  const host = new URL(url).hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
+}
+
 function localBinPath() {
   const t3 = Bun.resolveSync("t3/package.json", import.meta.dir);
   const bin = join(dirname(t3), "..", ".bin");
@@ -55,6 +60,10 @@ function localBinPath() {
 }
 
 export async function createBerth(config: Config): Promise<Berth> {
+  if (config.sandboxProvider === "local" && !isLoopback(config.publicUrl))
+    throw new Error(
+      "BERTH_SANDBOX=local runs every setup script and terminal on this machine, so it only starts when BERTH_URL is localhost.",
+    );
   const vault = new Vault(config.masterKey);
   const db = openDatabase(config.databaseUrl);
   await migrateDatabase(db);
@@ -76,6 +85,8 @@ export async function createBerth(config: Config): Promise<Berth> {
 
   const fetch = async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname;
+    if (path.startsWith("/berth/auth/organization/"))
+      return Response.json({ error: { code: "forbidden", message: "berth manages organizations itself.", retryable: false } }, { status: 403 });
     if (path.startsWith("/berth/auth/") || path === "/berth/auth") return auth.handler(request);
     if (path.startsWith("/berth/v1/")) return api(request, path.slice("/berth/v1".length));
     if (isT3Path(path)) return t3.handle(request, path);

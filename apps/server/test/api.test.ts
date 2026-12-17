@@ -75,7 +75,7 @@ describe("environments", () => {
 
   test("a build runs the setup script, logs it and keeps no env file", async () => {
     const environment = await readyEnvironment(alice, "web", {
-      setupScript: 'echo "hello from setup $GREETING" && test -n "$SECRET_VALUE" && echo marker > made-by-setup.txt',
+      setupScript: 'echo "hello from setup $GREETING" && echo "leaking $SECRET_VALUE" && echo marker > made-by-setup.txt',
       variables: [
         { name: "GREETING", value: "world", secret: false },
         { name: "SECRET_VALUE", value: "do-not-log", secret: true },
@@ -88,6 +88,7 @@ describe("environments", () => {
     const text = logs.lines.map((line) => line.text).join("\n");
     expect(text).toContain("hello from setup world");
     expect(text).not.toContain("do-not-log");
+    expect(text).toContain("leaking ••••••");
     const later = await alice.client.call(Ops.buildsLogs, { id: build.id, after: logs.cursor });
     expect(later.lines).toEqual([]);
   }, 60_000);

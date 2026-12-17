@@ -345,7 +345,17 @@ describe("threads", () => {
     expect(woke.exit?._tag).toBe("Success");
     expect((await alice.client.call(Ops.threadsGet, { id: threadId })).sandbox?.state).toBe("awake");
 
+    for (let slashes = 1; slashes <= 40; slashes++) await rpc.call("vcs.refreshBranch", { cwd: worktree + "/".repeat(slashes) });
+    expect(harness.berth.gateway.rememberedCount()).toBeLessThanOrEqual(32);
+
+    await alice.client.call(Ops.threadsSleep, { id: threadId });
+    const waiting = [0, 1, 2, 3, 4].map(() => rpc.call("subscribeVcsBranch", { cwd: worktree }, 5, 300).catch(() => null));
+    await Promise.all(waiting);
+    await Bun.sleep(100);
+    expect(harness.berth.fleet.waitingOn(threadId)).toBe(0);
+
     await alice.client.call(Ops.threadsDelete, { id: threadId });
+    expect(harness.berth.gateway.rememberedCount()).toBe(0);
     expect(await alice.client.call(Ops.threadsList, {})).toEqual([]);
     const gone = await rpc.call("projects.listEntries", { cwd: worktree });
     expect(failureTag(gone)).toBe("EnvironmentAuthorizationError");

@@ -275,3 +275,48 @@ describe("closed sign-up", () => {
     }
   }, 60_000);
 });
+
+describe("from the review", () => {
+  test("another site cannot drive the API with someone's cookie", async () => {
+    const attempt = (headers: Record<string, string>) =>
+      fetch(`${harness.url}/berth/v1/credentials`, {
+        method: "POST",
+        headers: { cookie: alice.cookie, ...headers },
+        body: JSON.stringify({ name: "GITHUB_TOKEN", value: "planted" }),
+      });
+    expect((await attempt({ "content-type": "text/plain", origin: "https://evil.example" })).status).toBe(403);
+    expect((await attempt({ "content-type": "application/json", origin: "https://evil.example" })).status).toBe(403);
+    expect((await attempt({ "content-type": "text/plain" })).status).toBe(403);
+    expect((await attempt({ "content-type": "text/plain", origin: harness.url })).status).toBe(400);
+    expect((await attempt({ "content-type": "application/json", origin: harness.url })).status).toBe(200);
+    await alice.client.call(Ops.credentialsDelete, { name: "GITHUB_TOKEN" });
+  });
+
+  test("Better Auth's organization endpoints are closed", async () => {
+    for (const path of ["invite-member", "accept-invitation", "remove-member", "create", "update-member-role", "list"]) {
+      const response = await fetch(`${harness.url}/berth/auth/organization/${path}`, {
+        method: "POST",
+        headers: { cookie: alice.cookie, origin: harness.url, "content-type": "application/json" },
+        body: JSON.stringify({ email: "bob@example.com", role: "member", organizationId: aliceOrganization }),
+      });
+      expect({ path, status: response.status }).toEqual({ path, status: 403 });
+    }
+  });
+
+  test("a member removed from an organization loses an open T3 socket's access", async () => {
+    const { SQL } = await import("bun");
+    const carol = await harness.signUp("carol@example.com");
+    const carolRpc = await openRpc(harness, (await pair(harness, carol)).token);
+    const before = await carolRpc.call("server.getConfig", {});
+    expect(before.exit?._tag).toBe("Success");
+    const sql = new SQL(harness.config.databaseUrl);
+    await sql`delete from member where user_id = ${carol.userId}`;
+    await sql.close();
+    await Bun.sleep(16_000);
+    expect(failureTag(await carolRpc.call("server.getConfig", {}))).toBe("EnvironmentAuthorizationError");
+    expect(failureTag(await carolRpc.call("orchestration.launchThread", launchPayload(aliceProject), 1, 30_000))).toBe(
+      "EnvironmentAuthorizationError",
+    );
+    carolRpc.close();
+  }, 60_000);
+});

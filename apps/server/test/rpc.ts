@@ -54,6 +54,7 @@ export class RawRpc {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
+        if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify({ _tag: "Interrupt", requestId: id }));
         reject(new Error(`${tag} timed out`));
       }, timeoutMs);
       this.pending.set(id, {

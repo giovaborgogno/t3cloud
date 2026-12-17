@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { operations, pathParams } from "@berth/contract";
 import { allowOut, gitHosts } from "../src/core/network.ts";
-import { threadIdFromPath } from "../src/core/fleet.ts";
+import { maskSecrets, threadIdFromPath } from "../src/core/fleet.ts";
 import { projectIdFromPath } from "../src/core/projects.ts";
 import { storableShell } from "../src/core/shell.ts";
-import { modelProviders, safePath } from "../src/gateway/rpc.ts";
+import { modelProviders, normalizedPath, safePath } from "../src/gateway/rpc.ts";
+import { createBerth, isLoopback } from "../src/server.ts";
+import { readConfig } from "../src/config.ts";
 import { MasterKeyMissing, Vault } from "../src/vault/vault.ts";
 
 describe("vault", () => {
@@ -74,6 +76,31 @@ describe("paths", () => {
     expect(safePath("relative")).toBe(false);
     expect(safePath("/a/./b")).toBe(false);
     expect(safePath("/a/b")).toBe(true);
+  });
+});
+
+describe("from the review", () => {
+  test("build logs never show a secret", () => {
+    expect(maskSecrets("token=abcd1234 and abcd1234!", ["abcd1234"])).toBe("token=•••••• and ••••••!");
+    expect(maskSecrets("short ab stays", ["ab"])).toBe("short ab stays");
+    expect(maskSecrets("longer-secret", ["longer", "longer-secret"])).toBe("••••••");
+  });
+
+  test("paths are normalized before they are remembered", () => {
+    expect(normalizedPath("/berth//t///x/")).toBe("/berth/t/x");
+    expect(normalizedPath("/")).toBe("/");
+  });
+
+  test("local sandboxes refuse to start on a public URL", async () => {
+    expect(isLoopback("http://localhost:8787")).toBe(true);
+    expect(isLoopback("http://127.0.0.1:1")).toBe(true);
+    expect(isLoopback("https://berth.example.com")).toBe(false);
+    const config = readConfig({
+      BERTH_URL: "https://berth.example.com",
+      BERTH_SANDBOX: "local",
+      BERTH_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
+    });
+    await expect(createBerth(config)).rejects.toThrow(/localhost/);
   });
 });
 

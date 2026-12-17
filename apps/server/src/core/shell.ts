@@ -58,15 +58,18 @@ export function storableShell(shell: Record<string, unknown>) {
 }
 
 export class ShellHub {
-  private sequence = Date.now();
+  private readonly start = Date.now();
+  private readonly sequences = new Map<string, number>();
   private readonly hubs = new Map<string, PubSub.PubSub<ShellItem>>();
 
-  current() {
-    return this.sequence;
+  current(organizationId: string) {
+    return this.sequences.get(organizationId) ?? this.start;
   }
 
-  next() {
-    return ++this.sequence;
+  next(organizationId: string) {
+    const sequence = this.current(organizationId) + 1;
+    this.sequences.set(organizationId, sequence);
+    return sequence;
   }
 
   private hub(organizationId: string) {
@@ -79,7 +82,7 @@ export class ShellHub {
   }
 
   publish(organizationId: string, item: Omit<ShellItem, "sequence">) {
-    const sequence = this.next();
+    const sequence = this.next(organizationId);
     Effect.runSync(PubSub.publish(this.hub(organizationId), { ...item, sequence } as unknown as ShellItem));
     return sequence;
   }

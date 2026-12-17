@@ -32,6 +32,13 @@ interface Awake {
   activeRun: boolean;
 }
 
+export function maskSecrets(text: string, secrets: readonly string[]) {
+  let masked = text;
+  for (const secret of [...secrets].sort((a, b) => b.length - a.length))
+    if (secret.length >= 4) masked = masked.split(secret).join("••••••");
+  return masked;
+}
+
 export function threadRoot(root: string, threadId: string) {
   return `${root}/t/${threadId}`;
 }
@@ -59,7 +66,13 @@ export class Fleet {
   private readonly transitions = new Map<string, Promise<unknown>>();
   private readonly builds = new Map<string, Promise<void>>();
   private timer: ReturnType<typeof setInterval> | null = null;
-  private readonly waiters = new Map<string, Array<(awake: boolean) => void>>();
+  private readonly waiters = new Map<string, Set<(awake: boolean) => void>>();
+  private readonly goneListeners = new Set<(threadId: string) => void>();
+
+  onThreadGone(listener: (threadId: string) => void) {
+    this.goneListeners.add(listener);
+    return () => this.goneListeners.delete(listener);
+  }
 
   constructor(
     private readonly svc: Services,
@@ -103,14 +116,17 @@ export class Fleet {
     );
   }
 
-  private async sandboxEnv(organizationId: string, settings: BuildSettings, environmentId: string) {
+  private async sandboxEnv(organizationId: string, settings: BuildSettings, environmentId: string, secrets: string[] = []) {
     const cipher = await this.svc.keys.cipher(organizationId);
     const values: Record<string, string> = {};
     const credentials = await this.svc.db
       .select()
       .from(schema.credential)
       .where(eq(schema.credential.organizationId, organizationId));
-    for (const credential of credentials) values[credential.name] = cipher.open(credential.value, `credential:${credential.name}`);
+    for (const credential of credentials) {
+      values[credential.name] = cipher.open(credential.value, `credential:${credential.name}`);
+      secrets.push(values[credential.name]!);
+    }
     const variables = await this.svc.db
       .select()
       .from(schema.environmentVariable)
@@ -122,6 +138,7 @@ export class Fleet {
       values[variable.name] = stored.secret
         ? cipher.open(stored.value, `variable:${environmentId}:${variable.name}`)
         : stored.value;
+      if (stored.secret) secrets.push(values[variable.name]!);
     }
     values.BERTH = "1";
     values.GIT_TERMINAL_PROMPT = "0";
@@ -214,8 +231,10 @@ export class Fleet {
     let ref: string | null = null;
     let sandboxId: string | null = null;
     let pending = Promise.resolve();
+    const secrets: string[] = [];
     const log = (text: string) => {
-      pending = pending.then(() => this.log(build.id, text)).catch(() => undefined);
+      const masked = maskSecrets(text, secrets);
+      pending = pending.then(() => this.log(build.id, masked)).catch(() => undefined);
     };
     const finish = async (values: Partial<typeof schema.build.$inferInsert>) => {
       await pending;
@@ -250,7 +269,7 @@ export class Fleet {
       sandboxId = row!.id;
       const root = provider.root(ref);
       const workspace = `${root}/build/workspace`;
-      const env = await this.sandboxEnv(build.organizationId, settings, build.environmentId);
+      const env = await this.sandboxEnv(build.organizationId, settings, build.environmentId, secrets);
       await provider.writeFile(account, ref, `${root}/env`, envFile(env));
       await provider.writeFile(account, ref, `${root}/git-credential`, GIT_CREDENTIAL_SCRIPT);
       const run = async (label: string, command: string, timeoutMs?: number) => {
@@ -414,19 +433,33 @@ export class Fleet {
       this.shells.publish(organizationId, { kind: "project.updated", project });
   }
 
+  whenAwakeOrGone(threadId: string, resolve: (awake: boolean) => void) {
+    if (this.awake.has(threadId)) {
+      resolve(true);
+      return () => undefined;
+    }
+    const set = this.waiters.get(threadId) ?? new Set();
+    set.add(resolve);
+    this.waiters.set(threadId, set);
+    return () => {
+      set.delete(resolve);
+      if (set.size === 0 && this.waiters.get(threadId) === set) this.waiters.delete(threadId);
+    };
+  }
+
   untilAwakeOrGone(threadId: string) {
-    if (this.awake.has(threadId)) return Promise.resolve(true);
-    return new Promise<boolean>((resolve) => {
-      const list = this.waiters.get(threadId) ?? [];
-      list.push(resolve);
-      this.waiters.set(threadId, list);
-    });
+    return new Promise<boolean>((resolve) => void this.whenAwakeOrGone(threadId, resolve));
+  }
+
+  waitingOn(threadId: string) {
+    return this.waiters.get(threadId)?.size ?? 0;
   }
 
   private settle(threadId: string, awake: boolean) {
-    const list = this.waiters.get(threadId);
+    const set = this.waiters.get(threadId);
     this.waiters.delete(threadId);
-    for (const resolve of list ?? []) resolve(awake);
+    for (const resolve of set ?? []) resolve(awake);
+    if (!awake) for (const listener of this.goneListeners) listener(threadId);
   }
 
   isAwake(threadId: string) {

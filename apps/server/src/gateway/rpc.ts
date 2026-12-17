@@ -110,20 +110,59 @@ export function modelProviders(value: unknown, found: Set<string> = new Set(), d
 
 const ORDERED_PREFIXES = ["terminal.", "orchestration.dispatchCommand"];
 
+function awakeOrGone(fleet: Fleet, threadId: string) {
+  return Effect.callback<boolean>((resume) => {
+    const stop = fleet.whenAwakeOrGone(threadId, (awake) => resume(Effect.succeed(awake)));
+    return Effect.sync(stop);
+  });
+}
+
+const MAX_REMEMBERED_PER_THREAD = 32;
+const MAX_REMEMBERED_PATH = 1024;
+const MEMBERSHIP_TTL_MS = 15_000;
+
+export function normalizedPath(path: string) {
+  const collapsed = path.replace(/\/{2,}/g, "/");
+  return collapsed.length > 1 ? collapsed.replace(/\/$/, "") : collapsed;
+}
+
 export function keepsOrder(method: string) {
   return ORDERED_PREFIXES.some((prefix) => method.startsWith(prefix));
 }
 
 export class Gateway {
   private readonly lanes = new WeakMap<object, Map<string, Semaphore.Semaphore>>();
-  private readonly lastSeen = new Map<string, unknown>();
+  private readonly lastSeen = new Map<string, Map<string, unknown>>();
+  private readonly memberships = new WeakMap<object, { checked: number; ok: boolean }>();
 
-  private seenKey(threadId: string, method: string, payload: Record<string, unknown>) {
-    return `${threadId}\u0000${method}\u0000${pathOf(payload) ?? ""}`;
+  private seenKey(session: GatewaySession, method: string, payload: Record<string, unknown>) {
+    const path = normalizedPath(pathOf(payload) ?? "");
+    if (path.length > MAX_REMEMBERED_PATH) return null;
+    return `${session.organizationId}\u0000${session.userId}\u0000${method}\u0000${path}`;
+  }
+
+  private remembered(session: GatewaySession, threadId: string, method: string, payload: Record<string, unknown>) {
+    const key = this.seenKey(session, method, payload);
+    return key === null ? undefined : this.lastSeen.get(threadId)?.get(key);
+  }
+
+  private remember(session: GatewaySession, threadId: string, method: string, payload: Record<string, unknown>, value: unknown) {
+    const key = this.seenKey(session, method, payload);
+    if (key === null) return;
+    let byKey = this.lastSeen.get(threadId);
+    if (!byKey) this.lastSeen.set(threadId, (byKey = new Map()));
+    if (!byKey.has(key) && byKey.size >= MAX_REMEMBERED_PER_THREAD) return;
+    byKey.set(key, value);
   }
 
   forgetThread(threadId: string) {
-    for (const key of this.lastSeen.keys()) if (key.startsWith(`${threadId}\u0000`)) this.lastSeen.delete(key);
+    this.lastSeen.delete(threadId);
+  }
+
+  rememberedCount() {
+    let count = 0;
+    for (const byKey of this.lastSeen.values()) count += byKey.size;
+    return count;
   }
 
   private lane(session: GatewaySession, threadId: string) {
@@ -134,10 +173,24 @@ export class Gateway {
     return lane;
   }
 
+  private async stillMember(session: GatewaySession) {
+    const cached = this.memberships.get(session);
+    if (cached && Date.now() - cached.checked < MEMBERSHIP_TTL_MS) return cached.ok;
+    const [row] = await this.svc.db
+      .select({ id: schema.member.id })
+      .from(schema.member)
+      .where(and(eq(schema.member.organizationId, session.organizationId), eq(schema.member.userId, session.userId)));
+    const ok = Boolean(row);
+    this.memberships.set(session, { checked: Date.now(), ok });
+    return ok;
+  }
+
   constructor(
     private readonly svc: Services,
     private readonly fleet: Fleet,
-  ) {}
+  ) {
+    fleet.onThreadGone((threadId) => this.forgetThread(threadId));
+  }
 
   private async allowedProviders(environmentId: string) {
     const [row] = await this.svc.db
@@ -251,7 +304,7 @@ export class Gateway {
       }));
     return {
       schemaVersion: 2,
-      snapshotSequence: this.fleet.shells.current(),
+      snapshotSequence: this.fleet.shells.current(session.organizationId),
       projects: archived ? [] : projects,
       threads: archived ? [] : threads,
       archivedThreads: archived ? threads : [],
@@ -288,17 +341,24 @@ export class Gateway {
       );
   }
 
-  private forward(threadId: string, method: string, payload: Record<string, unknown>, stream: boolean, remember = false) {
+  private forward(
+    session: GatewaySession,
+    threadId: string,
+    method: string,
+    payload: Record<string, unknown>,
+    stream: boolean,
+    remember = false,
+  ) {
     const fleet = this.fleet;
-    const key = this.seenKey(threadId, method, payload);
     const keep = (value: unknown) =>
       Effect.sync(() => {
         if (!remember) return;
         const event = value as { _tag?: string; local?: unknown; remote?: unknown };
-        const previous = this.lastSeen.get(key) as { _tag?: string } | undefined;
-        if (method !== "subscribeVcsStatus" || event._tag === "snapshot") this.lastSeen.set(key, value);
-        else if (previous?._tag === "snapshot" && event._tag === "localUpdated") this.lastSeen.set(key, { ...previous, local: event.local });
-        else if (previous?._tag === "snapshot" && event._tag === "remoteUpdated") this.lastSeen.set(key, { ...previous, remote: event.remote });
+        const previous = this.remembered(session, threadId, method, payload) as { _tag?: string } | undefined;
+        const store = (next: unknown) => this.remember(session, threadId, method, payload, next);
+        if (method !== "subscribeVcsStatus" || event._tag === "snapshot") store(value);
+        else if (previous?._tag === "snapshot" && event._tag === "localUpdated") store({ ...previous, local: event.local });
+        else if (previous?._tag === "snapshot" && event._tag === "remoteUpdated") store({ ...previous, remote: event.remote });
       });
     if (!stream)
       return Effect.flatMap(
@@ -319,7 +379,7 @@ export class Gateway {
                 Stream.catch((error) => (fleet.isAwake(threadId) ? Stream.fail(error) : Stream.empty)),
               ),
               Stream.unwrap(
-                Effect.promise(() => fleet.untilAwakeOrGone(threadId)).pipe(
+                awakeOrGone(fleet, threadId).pipe(
                   Effect.map((awake) => (awake ? attach() : Stream.empty)),
                 ),
               ),
@@ -344,6 +404,7 @@ export class Gateway {
   }
 
   private async launch(session: GatewaySession, payload: Record<string, unknown>) {
+    if (!(await this.stillMember(session))) throw denied("berth: you are no longer a member of this organization.");
     const threadId = typeof payload.threadId === "string" ? payload.threadId : crypto.randomUUID();
     const projectId = String(payload.projectId ?? "");
     const project = await resolveProject(this.svc, session.organizationId, projectId);
@@ -382,6 +443,21 @@ export class Gateway {
   }
 
   private native(session: GatewaySession, method: string, payload: Record<string, unknown>): unknown {
+    if (method === "orchestration.launchThread") return this.nativeJson(session, method, payload);
+    const stream = METHODS[method]?.stream ?? false;
+    const gate = Effect.promise(() => this.stillMember(session));
+    if (stream)
+      return Stream.unwrap(
+        Effect.map(gate, (ok) =>
+          ok ? (this.nativeAnswer(session, method, payload) as Stream.Stream<unknown, unknown>) : Stream.fail(denied("berth: you are no longer a member of this organization.")),
+        ),
+      );
+    return Effect.flatMap(gate, (ok) =>
+      ok ? (this.nativeAnswer(session, method, payload) as Effect.Effect<unknown, unknown>) : Effect.fail(denied("berth: you are no longer a member of this organization.")),
+    );
+  }
+
+  private nativeAnswer(session: GatewaySession, method: string, payload: Record<string, unknown>): unknown {
     const answer = this.nativeJson(session, method, payload);
     if (method === "orchestration.launchThread") return answer;
     if (Effect.isEffect(answer)) return Effect.map(answer as Effect.Effect<unknown, unknown>, (value) => fromJson(method, value));
@@ -496,14 +572,12 @@ export class Gateway {
     passive?: boolean,
   ) {
     const check = Effect.promise(async () => {
+      if (!(await this.stillMember(session))) return { own: null, refusal: null };
       const own = await this.ownThread(session, threadId);
       return { own, refusal: own ? await this.providerRefusal(own.thread.environmentId, payload) : null };
     }).pipe(
       Effect.flatMap(({ own, refusal }) => {
-        if (!own) {
-          this.forgetThread(threadId);
-          return Effect.fail(denied("berth: that thread is not yours."));
-        }
+        if (!own) return Effect.fail(denied("berth: that thread is not yours."));
         if (refusal) return Effect.fail(denied(refusal));
         if (path !== undefined) {
           if (!own.root) return Effect.fail(denied("berth: that thread has no sandbox."));
@@ -520,28 +594,28 @@ export class Gateway {
       return Stream.unwrap(
         Effect.map(check, (decision) => {
           if (decision === "passive") {
-            const seen = this.lastSeen.get(this.seenKey(threadId, method, payload));
+            const seen = this.remembered(session, threadId, method, payload);
             const later = Stream.unwrap(
-              Effect.promise(() => this.fleet.untilAwakeOrGone(threadId)).pipe(
+              awakeOrGone(this.fleet, threadId).pipe(
                 Effect.map((awake) =>
-                  awake ? (this.forward(threadId, method, payload, true, true) as Stream.Stream<unknown, unknown>) : Stream.never,
+                  awake ? (this.forward(session, threadId, method, payload, true, true) as Stream.Stream<unknown, unknown>) : Stream.never,
                 ),
               ),
             );
             return seen === undefined ? later : Stream.concat(Stream.make(seen), later);
           }
-          return this.forward(threadId, method, payload, true, Boolean(passive)) as Stream.Stream<unknown, unknown>;
+          return this.forward(session, threadId, method, payload, true, Boolean(passive)) as Stream.Stream<unknown, unknown>;
         }),
       );
     const call = Effect.flatMap(check, (decision) => {
       if (decision === "done") return Effect.succeed(null);
       if (decision === "passive") {
-        const key = this.seenKey(threadId, method, payload);
-        if (this.lastSeen.has(key)) return Effect.succeed(this.lastSeen.get(key));
+        const seen = this.remembered(session, threadId, method, payload);
+        if (seen !== undefined) return Effect.succeed(seen);
         const answer = beforeThreadAnswer(method, payload);
         return Effect.sync(() => fromJson(method, answer && "answer" in answer ? answer.answer : null));
       }
-      return this.forward(threadId, method, payload, false, Boolean(passive)) as Effect.Effect<unknown, unknown>;
+      return this.forward(session, threadId, method, payload, false, Boolean(passive)) as Effect.Effect<unknown, unknown>;
     });
     return keepsOrder(method) ? this.lane(session, threadId).withPermits(1)(call) : call;
   }

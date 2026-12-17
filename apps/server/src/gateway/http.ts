@@ -65,6 +65,28 @@ interface Ticket {
   readonly expiresAt: number;
 }
 
+const MAX_OPEN_TICKETS = 20;
+const THREAD_ROUTE_TIMEOUT_MS = 60_000;
+const MAX_THREAD_ROUTE_BYTES = 64 * 1024 * 1024;
+
+async function readCapped(response: Response, limit: number) {
+  const reader = response.body?.getReader();
+  if (!reader) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Bun.concatArrayBuffers(chunks);
+}
+
 export class T3Http {
   private readonly tickets = new Map<string, Ticket>();
   private readonly sockets = new Map<string, Set<() => void>>();
@@ -189,7 +211,12 @@ export class T3Http {
     const session = await this.sessionFromBearer(request);
     if (session === "missing") return authInvalid("missing_credential");
     if (!session) return authInvalid("invalid_credential");
-    for (const [ticket, entry] of this.tickets) if (entry.expiresAt < Date.now()) this.tickets.delete(ticket);
+    let open = 0;
+    for (const [ticket, entry] of this.tickets) {
+      if (entry.expiresAt < Date.now()) this.tickets.delete(ticket);
+      else if (entry.session.connectionId === session.connectionId) open++;
+    }
+    if (open >= MAX_OPEN_TICKETS) return json({ code: "too_many_tickets" }, 429);
     const ticket = newToken("wst_");
     const expiresAt = Date.now() + TICKET_TTL_MS;
     this.tickets.set(ticket, { session, expiresAt });
@@ -213,9 +240,10 @@ export class T3Http {
         "x-t3-orchestration-protocol": "2",
         accept: "application/json",
       },
+      signal: AbortSignal.timeout(THREAD_ROUTE_TIMEOUT_MS),
     });
-    const body = await upstream.arrayBuffer();
-    if (body.byteLength > 64 * 1024 * 1024) return json({ code: "too_large" }, 502);
+    const body = await readCapped(upstream, MAX_THREAD_ROUTE_BYTES);
+    if (body === null) return json({ code: "too_large" }, 502);
     return new Response(body, {
       status: upstream.status,
       headers: { ...CORS, "content-type": upstream.headers.get("content-type") ?? "application/json", "cache-control": "no-store" },

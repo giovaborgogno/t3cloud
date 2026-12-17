@@ -80,6 +80,7 @@ export function makeApi(svc: Services, auth: Auth, usecases: UseCases) {
         const known = routes.some((candidate) => candidate.regex.test(path));
         throw new BerthError(known ? "invalid_input" : "not_found", known ? "Method not allowed." : "No such operation.");
       }
+      if (request.method !== "GET") refuseCrossSite(request, svc.config.publicUrl);
       const actor = await resolveActor(auth, svc.db, request);
       const allowed = ROLE_PERMISSIONS[actor.role] ?? [];
       if (!allowed.includes(route.op.permission))
@@ -127,4 +128,15 @@ export function makeApi(svc: Services, auth: Auth, usecases: UseCases) {
       return errorResponse(error);
     }
   };
+}
+
+export function refuseCrossSite(request: Request, publicUrl: string) {
+  const usesCookie = !request.headers.has("x-api-key") && !request.headers.has("authorization") && request.headers.has("cookie");
+  if (!usesCookie) return;
+  const origin = request.headers.get("origin");
+  const site = request.headers.get("sec-fetch-site");
+  const sameOrigin = origin !== null ? origin === new URL(publicUrl).origin : site === "same-origin";
+  if (!sameOrigin) throw new BerthError("forbidden", "berth refuses requests from other sites.");
+  if (request.method !== "DELETE" && !(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json"))
+    throw new BerthError("invalid_input", "Send JSON with content-type application/json.");
 }
