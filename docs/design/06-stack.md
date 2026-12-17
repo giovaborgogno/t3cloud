@@ -117,8 +117,11 @@ single SDK call:
 ```
 
 - The web UI has no private endpoints.
-- The MCP server is `berth mcp`, over stdio, inside the CLI and with its credential. A
-  hosted `/mcp` with OAuth comes when a remote client needs it.
+- The MCP server is `berth mcp`, over stdio, inside the CLI and with its credential. It
+  runs on the person's machine, which has no database or keys, so it can only call the API.
+  A hosted `/mcp` with OAuth comes when a remote client needs it. It will live in the server
+  and call the core use cases directly, as the REST handlers do; permissions are checked in
+  the core, so both paths enforce the same rules.
 - The CLI command path comes from the operation id (`environments.create` is
   `berth environments create`, with `env` as an alias), so there is one name per thing.
 - One generated catalog of operations (`docs/reference/operations.json`) feeds the OpenAPI

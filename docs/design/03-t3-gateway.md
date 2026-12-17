@@ -51,7 +51,16 @@ default environment, and every other environment shows up as a project. What T3 
     "per organization" above, and the hosted service still needs a wildcard.
   - **Projects come from berth.** T3's "add project" (a local path) has no meaning in it and
     is refused. People create environments in berth's UI, CLI, API or MCP.
-- **Recommendation:** adopt it if phase 0 shows per-folder providers work, or if per-member
+- **Simplest variant: one host for the whole deployment.** Nothing requires one host per
+  organization except a device that wants two organizations at once. Different people on
+  different devices share the host's `environmentId` harmlessly, because each device only
+  holds its own connection and the bearer decides the person and the organization. The
+  pairing picks the organization; using another one on the same device means pairing again
+  (phase 0 checks what the client does when it pairs a host it already knows). Teams come
+  in phase 3, so this costs nothing until then, and it removes the wildcard everywhere,
+  hosted service included.
+- **Recommendation:** adopt it, with one host for the whole deployment, if phase 0 shows
+  per-folder providers work, or if per-member
   providers are acceptable. It is simpler for
   everyone who connects, and it removes the wildcard from self-hosting. Keep D2 if providers
   per environment matter more, for example one environment on Claude and another on Codex

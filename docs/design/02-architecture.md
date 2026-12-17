@@ -36,7 +36,8 @@ works. Both call the same core use cases; neither calls the other.
   with an OpenAPI document.
 - **MCP server**: `berth mcp`, inside the CLI, over stdio. One tool per operation, each one
   SDK call made with the CLI's login or API key, so it adds no logic and no permissions of
-  its own. A hosted `/mcp` with OAuth comes later, when a remote client needs it.
+  its own. A hosted `/mcp` with OAuth comes later, when a remote client needs it; being
+  inside the server, it will call the core use cases like the REST handlers.
 - **Better Auth**: sign-in, organizations, members, invitations, API keys, device codes for
   the CLI, and the OAuth authorization server for MCP clients.
 - **T3 gateway**: answers T3 Code on each environment's hostname. Some calls it answers from
