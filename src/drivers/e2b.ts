@@ -10,8 +10,22 @@ export interface E2bOptions {
   readonly env: Record<string, string>;
 }
 
+const ENV_FILE = "/berth/env";
+const SETUP_FILE = "/berth/setup.sh";
+const SETUP_LOG = "/berth/setup.log";
+const SETUP_TIMEOUT_MS = 30 * 60 * 1000;
+
+const quoted = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+const envFile = (env: Record<string, string>) =>
+  Object.entries(env)
+    .filter(([name]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+    .map(([name, value]) => `export ${name}=${quoted(value)}\n`)
+    .join("");
+
 const serve = (workspace: string, repo?: string) =>
   [
+    `{ [ ! -f ${ENV_FILE} ] || . ${ENV_FILE}; }`,
     `mkdir -p ${SERVER_HOME} ${workspace.replace(/\/workspace$/, "")}`,
     '{ [ -z "$GITHUB_TOKEN" ] || git config --global url."https://x-access-token:$GITHUB_TOKEN@github.com/".insteadOf "https://github.com/"; }',
     repo ? `{ [ -d ${workspace}/.git ] || git clone ${repo} ${workspace}; }` : `mkdir -p ${workspace}`,
@@ -57,7 +71,37 @@ export function e2bDriver(options: E2bOptions): SandboxDriver {
         envs: options.env,
       });
       workspaces.set(sandbox.sandboxId, spec.workspace);
-      await sandbox.commands.run(serve(spec.workspace, spec.repo), { envs: options.env });
+      try {
+        await sandbox.files.write(ENV_FILE, envFile(spec.env ?? {}));
+        const prepared = serve(spec.workspace, spec.repo).split(" && ");
+        const start = prepared.pop()!;
+        await sandbox.commands.run(prepared.join(" && "), { envs: options.env });
+        if (spec.setup?.trim()) {
+          await sandbox.files.write(SETUP_FILE, spec.setup);
+          const setup = await sandbox.commands
+            .run(`. ${ENV_FILE} && cd ${spec.workspace} && bash ${SETUP_FILE} >${SETUP_LOG} 2>&1`, {
+              envs: options.env,
+              timeoutMs: SETUP_TIMEOUT_MS,
+            })
+            .then(
+              () => null,
+              (error) => error,
+            );
+          if (setup) {
+            const tail = await sandbox.commands.run(`tail -n 20 ${SETUP_LOG}`).then(
+              (result) => result.stdout,
+              () => "",
+            );
+            throw new Error(`setup script failed:\n${tail || String(setup)}`);
+          }
+        }
+        await sandbox.commands.run(`. ${ENV_FILE} && cd ${spec.workspace} && ${start}`, {
+          envs: options.env,
+        });
+      } catch (error) {
+        await Sandbox.kill(sandbox.sandboxId).catch(() => undefined);
+        throw error;
+      }
       return sandbox.sandboxId;
     },
     start: async (handle) => {

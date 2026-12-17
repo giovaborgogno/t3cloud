@@ -82,6 +82,38 @@ export function startHub(sandboxes: Sandboxes, port: number, secret: string) {
               catch: (error) => error,
             }).pipe(Effect.orDie);
           }
+          if (
+            tag === "orchestration.launchThread" &&
+            sandboxes.hasEnvironment(request?.projectId) &&
+            !(request.threadId && sandboxes.ownerOfThread(request.threadId))
+          ) {
+            return Effect.tryPromise({
+              try: async () => {
+                const session = await sandboxes.session(request.projectId);
+                if (request.threadId) sandboxes.claimThread(request.threadId, session.id);
+                console.log(`[berth] ${tag} -> new session ${session.id}`);
+                const client = await sandboxes.client(session.id, true);
+                const launched: any = await Effect.runPromise(
+                  client[tag]({
+                    ...request,
+                    workspaceStrategy:
+                      request.workspaceStrategy?.type === "root"
+                        ? {
+                            type: "existing_worktree",
+                            worktreePath: session.workspace,
+                            ...(request.workspaceStrategy.branch
+                              ? { branch: request.workspaceStrategy.branch }
+                              : {}),
+                          }
+                        : request.workspaceStrategy,
+                  }),
+                );
+                if (launched?.threadId) sandboxes.claimThread(launched.threadId, session.id);
+                return launched;
+              },
+              catch: (error) => error,
+            }).pipe(Effect.orDie);
+          }
           const owner = ownerFor(tag, payload);
           const wake = wakesSandbox(tag, streams);
           if (owner !== Sandboxes.HOME && typeof request?.threadId === "string")

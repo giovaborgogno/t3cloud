@@ -24,6 +24,8 @@ interface Sandbox {
   readonly name: string;
   readonly handle: string | null;
   readonly workspace: string | null;
+  readonly environment: Environment;
+  readonly session: string | null;
   token: string;
   ws: string;
   http: string;
@@ -31,6 +33,12 @@ interface Sandbox {
   lastActivity: number;
   projects: Map<string, any>;
   threads: Map<string, { location: "active" | "archive"; thread: any }>;
+}
+
+export interface Environment {
+  repo?: string;
+  setup?: string;
+  vars?: Record<string, string>;
 }
 
 interface Live {
@@ -44,6 +52,8 @@ interface Stored {
   handle: string;
   workspace: string;
   token: string;
+  environment?: Environment;
+  session?: string | null;
   settings?: number;
   projects?: any[];
   threads?: Array<{ location: "active" | "archive"; thread: any }>;
@@ -118,7 +128,7 @@ export class Sandboxes {
   async boot() {
     this.sandboxes.set(
       Sandboxes.HOME,
-      this.record(Sandboxes.HOME, "home", null, null, this.home.token, this.home),
+      this.record(Sandboxes.HOME, "home", null, null, this.home.token, this.home, {}, null),
     );
     await this.connect(Sandboxes.HOME);
     const stored: Stored[] = await readFile(this.statePath, "utf8").then(JSON.parse, () => []);
@@ -131,6 +141,8 @@ export class Sandboxes {
         entry.workspace,
         entry.token,
         { ws: "", http: "" },
+        entry.environment ?? {},
+        entry.session ?? null,
       );
       sandbox.status = "stopped";
       this.settingsApplied.set(entry.id, entry.settings ?? 0);
@@ -152,6 +164,7 @@ export class Sandboxes {
     return [...this.sandboxes.values()].map((sandbox) => ({
       id: sandbox.id,
       name: sandbox.name,
+      kind: !sandbox.handle ? "hub" : sandbox.session ? "session" : "environment",
       status: sandbox.status,
       projects: sandbox.projects.size,
       threads: sandbox.threads.size,
@@ -168,7 +181,7 @@ export class Sandboxes {
 
   ownerOfProject(projectId: string) {
     for (const sandbox of this.sandboxes.values())
-      if (sandbox.projects.has(projectId)) return sandbox.id;
+      if (!sandbox.session && sandbox.projects.has(projectId)) return sandbox.id;
     const claimed = this.claims.get(projectId);
     return claimed && this.sandboxes.has(claimed) ? claimed : undefined;
   }
@@ -177,6 +190,10 @@ export class Sandboxes {
     for (const sandbox of this.sandboxes.values()) {
       if (sandbox.workspace && (path === sandbox.workspace || path.startsWith(`${sandbox.workspace}/`)))
         return sandbox.id;
+      for (const { thread } of sandbox.threads.values())
+        if (thread.worktreePath && (path === thread.worktreePath || path.startsWith(`${thread.worktreePath}/`)))
+          return sandbox.id;
+      if (sandbox.session) continue;
       for (const project of sandbox.projects.values()) {
         if (path === project.workspaceRoot || path.startsWith(`${project.workspaceRoot}/`))
           return sandbox.id;
@@ -228,14 +245,50 @@ export class Sandboxes {
     );
   }
 
-  async create(name: string, options: { repo?: string; mutation?: Record<string, unknown> } = {}) {
-    if (options.repo && !/^[A-Za-z0-9@:/._~+-]+$/.test(options.repo))
+  async create(
+    name: string,
+    options: Environment & { mutation?: Record<string, unknown> } = {},
+  ) {
+    const { mutation, ...environment } = options;
+    return this.provision(name, environment, null, {
+      projectId: crypto.randomUUID(),
+      title: name,
+      ...mutation,
+    });
+  }
+
+  async session(projectId: string) {
+    const baseId = this.ownerOfProject(projectId);
+    const base = baseId ? this.sandboxes.get(baseId) : undefined;
+    if (!base?.handle) throw new Error(`no environment owns project ${projectId}`);
+    const title = String(base.projects.get(projectId)?.title ?? base.name);
+    return this.provision(`${base.name} session`, base.environment, base.id, { projectId, title });
+  }
+
+  hasEnvironment(projectId: string) {
+    const owner = this.ownerOfProject(projectId);
+    return Boolean(owner && this.sandboxes.get(owner)?.handle);
+  }
+
+  private async provision(
+    name: string,
+    environment: Environment,
+    session: string | null,
+    project: Record<string, unknown>,
+  ) {
+    if (environment.repo && !/^[A-Za-z0-9@:/._~+-]+$/.test(environment.repo))
       throw new Error("repo must be a plain git URL");
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "sandbox";
     const id = `${slug.slice(0, 24)}-${crypto.randomUUID().slice(0, 6)}`;
     const workspace = `/berth/${id}/workspace`;
-    const handle = await this.driver.create({ id, workspace, repo: options.repo });
-    const sandbox = this.record(id, name, handle, workspace, "", { ws: "", http: "" });
+    const handle = await this.driver.create({
+      id,
+      workspace,
+      repo: environment.repo,
+      setup: environment.setup,
+      env: environment.vars,
+    });
+    const sandbox = this.record(id, name, handle, workspace, "", { ws: "", http: "" }, environment, session);
     sandbox.status = "starting";
     this.sandboxes.set(id, sandbox);
     try {
@@ -246,15 +299,12 @@ export class Sandboxes {
       await this.connect(id);
       await this.persist();
       const client = this.live.get(id)!.client;
-      const projectId = String(options.mutation?.projectId ?? crypto.randomUUID());
-      this.claims.set(projectId, id);
+      if (!session) this.claims.set(String(project.projectId), id);
       const result = await Effect.runPromise(
         client["projects.mutate"]({
           type: "project.create",
           commandId: crypto.randomUUID(),
-          projectId,
-          title: name,
-          ...options.mutation,
+          ...project,
           workspaceRoot: workspace,
         }),
       );
@@ -306,12 +356,15 @@ export class Sandboxes {
   async remove(id: string) {
     const sandbox = this.sandboxes.get(id);
     if (!sandbox?.handle) throw new Error(`unknown sandbox ${id}`);
+    for (const other of [...this.sandboxes.values()])
+      if (other.session === id) await this.remove(other.id).catch(console.error);
     await this.disconnect(id);
     await this.driver.delete(sandbox.handle);
     for (const [threadId, entry] of sandbox.threads)
       this.publish({ kind: "thread.removed", location: entry.location, threadId });
-    for (const projectId of sandbox.projects.keys())
-      this.publish({ kind: "project.removed", projectId });
+    if (!sandbox.session)
+      for (const projectId of sandbox.projects.keys())
+        this.publish({ kind: "project.removed", projectId });
     this.sandboxes.delete(id);
     await this.persist();
   }
@@ -348,12 +401,16 @@ export class Sandboxes {
     workspace: string | null,
     token: string,
     endpoint: { ws: string; http: string },
+    environment: Environment,
+    session: string | null,
   ): Sandbox {
     return {
       id,
       name,
       handle,
       workspace,
+      environment,
+      session,
       token,
       ws: endpoint.ws,
       http: endpoint.http,
@@ -433,12 +490,23 @@ export class Sandboxes {
         fresh.set(thread.id, { location: "archive", thread });
       for (const project of item.snapshot.projects) {
         sandbox.projects.set(project.id, project);
-        this.publish({ kind: "project.updated", project });
+        if (!sandbox.session) this.publish({ kind: "project.updated", project });
       }
       for (const [threadId, entry] of fresh) {
         sandbox.threads.set(threadId, entry);
         this.publish({ kind: "thread.updated", location: entry.location, thread: entry.thread });
       }
+      return;
+    }
+    if (sandbox.session && item.kind.startsWith("project.")) {
+      if (item.kind === "project.updated") sandbox.projects.set(item.project.id, item.project);
+      return;
+    }
+    if (sandbox.session && item.kind === "thread.removed") {
+      sandbox.threads.delete(item.threadId);
+      this.publish(item);
+      if (sandbox.threads.size === 0)
+        setTimeout(() => void this.remove(sandbox.id).catch(console.error), 2000);
       return;
     }
     if (item.kind === "project.updated") sandbox.projects.set(item.project.id, item.project);
@@ -480,7 +548,9 @@ export class Sandboxes {
         archivedThreads: entries
           .filter((entry) => entry.location === "archive")
           .map((entry) => entry.thread),
-        projects: [...this.sandboxes.values()].flatMap((sandbox) => [...sandbox.projects.values()]),
+        projects: [...this.sandboxes.values()]
+          .filter((sandbox) => !sandbox.session)
+          .flatMap((sandbox) => [...sandbox.projects.values()]),
       },
     };
   }
@@ -529,6 +599,8 @@ export class Sandboxes {
         handle: sandbox.handle!,
         workspace: sandbox.workspace!,
         token: sandbox.token,
+        environment: sandbox.environment,
+        session: sandbox.session,
         settings: this.settingsApplied.get(sandbox.id) ?? 0,
         projects: [...sandbox.projects.values()].map((project) => storedProject.write(project)),
         threads: [...sandbox.threads.values()].map((known) => ({

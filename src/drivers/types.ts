@@ -2,6 +2,8 @@ export interface SandboxSpec {
   readonly id: string;
   readonly workspace: string;
   readonly repo?: string;
+  readonly setup?: string;
+  readonly env?: Record<string, string>;
 }
 
 export interface SandboxEndpoint {

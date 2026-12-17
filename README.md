@@ -77,11 +77,18 @@ app. Print a new link any time:
 bun run berth pair
 ```
 
-Create a sandbox from a repository, or create a project from T3 Code itself:
+Create an environment: a repository, a setup script and variables. It shows up in T3 Code
+as a project, and every new chat in it gets its own fresh sandbox built from that recipe
+(clone, variables, setup script), isolated from the other chats. Deleting a chat deletes
+its sandbox.
 
 ```bash
-bun run berth create my-app --repo https://github.com/you/my-app.git
+bun run berth create my-app --repo https://github.com/you/my-app.git --setup ./setup.sh --env NODE_ENV=development
 ```
+
+`--env` can be repeated. Variables are stored in plain text in `BERTH_DIR` and written
+inside each sandbox, so keep production secrets out of them. A project created from
+T3 Code itself becomes an environment with no repository or setup.
 
 ```bash
 bun run berth list
@@ -131,7 +138,9 @@ The Docker driver runs sandboxes as local containers, for trying berth without a
 - T3 Code changes fast. A client much newer than `T3_PIN` may call methods the hub does not
   know. `bun run routing:check` reports what changed after you move the pin.
 - A client that reconnects gets a fresh chat list instead of resuming from where it was.
-- No snapshots or blueprints yet: a new sandbox starts from the template plus your repository.
+- No snapshots yet: every new chat clones the repository and runs the setup script again.
+- The setup script and variables of an environment cannot be changed after creating it.
+- Per-chat sandboxes are implemented in the E2B driver only.
 
 ## Layout
 

@@ -14,6 +14,20 @@ function flag(name: string) {
   return index === -1 ? undefined : rest[index + 1];
 }
 
+function flags(name: string) {
+  return rest.flatMap((value, index) => (value === `--${name}` ? [rest[index + 1] ?? ""] : []));
+}
+
+function variables() {
+  const vars: Record<string, string> = {};
+  for (const pair of flags("env")) {
+    const at = pair.indexOf("=");
+    if (at < 1) throw new Error(`--env takes NAME=value, got "${pair}"`);
+    vars[pair.slice(0, at)] = pair.slice(at + 1);
+  }
+  return vars;
+}
+
 function sandboxEnv() {
   const names = (
     process.env.BERTH_SANDBOX_ENV ??
@@ -86,7 +100,11 @@ async function up() {
       if (body.op === "list") return sandboxes.list();
       if (body.op === "pair") return createPairing(home.baseDir);
       if (body.op === "create") {
-        const created = await sandboxes.create(String(body.name ?? "sandbox"), { repo: body.repo });
+        const created = await sandboxes.create(String(body.name ?? "sandbox"), {
+          repo: body.repo,
+          setup: body.setup,
+          vars: body.vars,
+        });
         return { id: created.id, workspace: created.workspace };
       }
       if (body.op === "sleep") return sandboxes.suspend(body.id).then(() => sandboxes.list());
@@ -113,7 +131,15 @@ const commands: Record<string, () => Promise<unknown>> = {
   pair: async () => console.log(`${origin()}/pair#token=${await admin({ op: "pair" })}`),
   list: async () => console.table(await admin({ op: "list" })),
   create: async () =>
-    console.log(await admin({ op: "create", name: rest[0] ?? "sandbox", repo: flag("repo") })),
+    console.log(
+      await admin({
+        op: "create",
+        name: rest[0] ?? "sandbox",
+        repo: flag("repo"),
+        setup: flag("setup") ? readFileSync(flag("setup")!, "utf8") : undefined,
+        vars: variables(),
+      }),
+    ),
   sleep: async () => console.table(await admin({ op: "sleep", id: rest[0] })),
   wake: async () => console.table(await admin({ op: "wake", id: rest[0] })),
   delete: async () => console.table(await admin({ op: "delete", id: rest[0] })),
@@ -131,7 +157,8 @@ const commands: Record<string, () => Promise<unknown>> = {
       [
         "berth up                          start the hub",
         "berth pair                        print a pairing link for a T3 Code client",
-        "berth create <name> [--repo url]  create a sandbox, optionally from a git repository",
+        "berth create <name> [--repo url] [--setup file] [--env NAME=value]...",
+        "                                  create an environment; each chat gets its own sandbox from it",
         "berth list                        list sandboxes",
         "berth sleep|wake|delete <id>      change one sandbox",
         "berth template                    build the E2B sandbox template",
