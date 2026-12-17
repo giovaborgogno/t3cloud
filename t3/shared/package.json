@@ -1,0 +1,14 @@
+{
+  "name": "@t3tools/shared",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./socketFrameParts": "./src/socketFrameParts.ts",
+    "./socketHeartbeat": "./src/socketHeartbeat.ts",
+    "./OutputProtocol": "./src/OutputProtocol.ts"
+  },
+  "dependencies": {
+    "@t3tools/contracts": "workspace:*",
+    "effect": "4.2.0"
+  }
+}

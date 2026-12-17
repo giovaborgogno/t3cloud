@@ -1,0 +1,25 @@
+{
+  "name": "@berth/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/main.ts",
+    "start": "bun src/main.ts"
+  },
+  "dependencies": {
+    "@berth/contract": "workspace:*",
+    "@better-auth/api-key": "1.7.30",
+    "@better-auth/drizzle-adapter": "1.7.30",
+    "@effect/platform-bun": "4.2.0",
+    "@t3tools/contracts": "workspace:*",
+    "@t3tools/shared": "workspace:*",
+    "better-auth": "1.7.30",
+    "drizzle-orm": "1.0.0-rc.6",
+    "e2b": "2.68.0",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "drizzle-kit": "1.0.0-rc.6",
+    "t3": "0.1.16"
+  }
+}

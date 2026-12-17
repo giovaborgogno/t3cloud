@@ -1,0 +1,432 @@
+import * as Schema from "effect/Schema";
+import { operation } from "./operation.ts";
+import {
+  Account,
+  ApiKey,
+  Build,
+  BuildSummary,
+  Connection,
+  Credential,
+  Environment,
+  EnvironmentSummary,
+  Id,
+  Name,
+  Network,
+  Ok,
+  ProviderKind,
+  RepositoryInput,
+  SetupScript,
+  Thread,
+  VariableInput,
+  VariableName,
+} from "./schemas.ts";
+
+const IdInput = Schema.Struct({ id: Id });
+
+export const accountGet = operation({
+  id: "account.get",
+  summary: "Show who you are signed in as and your organization",
+  description:
+    "Returns the signed-in person, the organization the call acts on, and whether a sandbox account (an E2B API key) is set.",
+  method: "GET",
+  path: "/account",
+  input: Schema.Struct({}),
+  output: Account,
+  permission: "organization:read",
+  cli: {},
+  mcp: { readOnly: true },
+});
+
+export const accountSetSandboxKey = operation({
+  id: "account.setSandboxKey",
+  summary: "Set the E2B API key sandboxes run on",
+  description:
+    "Stores the organization's E2B API key, encrypted. Builds and threads run on this account. The key is checked with E2B before it is saved and can never be read back.",
+  method: "POST",
+  path: "/account/sandbox-key",
+  input: Schema.Struct({ apiKey: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(512)) }),
+  output: Ok,
+  permission: "organization:admin",
+  cli: { args: ["apiKey"] },
+  mcp: { idempotent: true },
+});
+
+export const apiKeysList = operation({
+  id: "apiKeys.list",
+  summary: "List your API keys",
+  description: "Lists your personal API keys by name and first characters. Keys are shown only when created.",
+  method: "GET",
+  path: "/api-keys",
+  input: Schema.Struct({}),
+  output: Schema.Array(ApiKey),
+  permission: "organization:read",
+  cli: {},
+  mcp: { readOnly: true },
+});
+
+export const apiKeysCreate = operation({
+  id: "apiKeys.create",
+  summary: "Create a personal API key",
+  description:
+    "Creates an API key that acts as you in this organization. Use it as BERTH_API_KEY for the CLI and berth mcp. The key is returned once.",
+  method: "POST",
+  path: "/api-keys",
+  input: Schema.Struct({ name: Name }),
+  output: Schema.Struct({ id: Id, key: Schema.String }),
+  permission: "organization:write",
+  cli: { args: ["name"] },
+  mcp: false,
+});
+
+export const apiKeysDelete = operation({
+  id: "apiKeys.delete",
+  summary: "Delete an API key",
+  description: "Deletes one of your API keys. Anything using it stops working at once.",
+  method: "DELETE",
+  path: "/api-keys/{id}",
+  input: IdInput,
+  output: Ok,
+  permission: "organization:write",
+  cli: { args: ["id"] },
+  mcp: { destructive: true, idempotent: true },
+});
+
+export const credentialsList = operation({
+  id: "credentials.list",
+  summary: "List credentials by name",
+  description:
+    "Lists the credentials agents and git use (CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, GITHUB_TOKEN and any other). Values are write-only and never returned.",
+  method: "GET",
+  path: "/credentials",
+  input: Schema.Struct({}),
+  output: Schema.Array(Credential),
+  permission: "organization:read",
+  cli: {},
+  mcp: { readOnly: true },
+});
+
+export const credentialsSet = operation({
+  id: "credentials.set",
+  summary: "Add or replace a credential",
+  description:
+    "Stores a credential under a variable name, encrypted. Every thread gets it as an environment variable when it starts. Setting an existing name replaces its value.",
+  method: "POST",
+  path: "/credentials",
+  input: Schema.Struct({
+    name: VariableName,
+    value: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32_768)),
+  }),
+  output: Credential,
+  permission: "organization:write",
+  cli: { args: ["name", "value"] },
+  mcp: { idempotent: true },
+});
+
+export const credentialsDelete = operation({
+  id: "credentials.delete",
+  summary: "Remove a credential",
+  description: "Removes a credential. Threads already running keep the value they started with.",
+  method: "DELETE",
+  path: "/credentials/{name}",
+  input: Schema.Struct({ name: VariableName }),
+  output: Ok,
+  permission: "organization:write",
+  cli: { args: ["name"] },
+  mcp: { destructive: true, idempotent: true },
+});
+
+export const environmentsList = operation({
+  id: "environments.list",
+  summary: "List environments",
+  description:
+    "Lists environments with their repositories, latest build and how many threads they have and how many are awake.",
+  method: "GET",
+  path: "/environments",
+  input: Schema.Struct({}),
+  output: Schema.Array(EnvironmentSummary),
+  permission: "organization:read",
+  cli: {},
+  mcp: { readOnly: true },
+});
+
+export const environmentsGet = operation({
+  id: "environments.get",
+  summary: "Show an environment",
+  description:
+    "Returns an environment's whole recipe. Secret variables come back with a null value; their values are write-only. `id` may be the environment's id or its name.",
+  method: "GET",
+  path: "/environments/{id}",
+  input: IdInput,
+  output: Environment,
+  permission: "organization:read",
+  cli: { args: ["id"] },
+  mcp: { readOnly: true },
+});
+
+const EnvironmentFields = {
+  repositories: Schema.optionalKey(Schema.Array(RepositoryInput).check(Schema.isMaxLength(20))),
+  setupScript: Schema.optionalKey(SetupScript),
+  network: Schema.optionalKey(Network),
+  providers: Schema.optionalKey(Schema.Array(ProviderKind)),
+  variables: Schema.optionalKey(Schema.Array(VariableInput).check(Schema.isMaxLength(200))),
+  idleMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))),
+};
+
+export const environmentsCreate = operation({
+  id: "environments.create",
+  summary: "Create an environment and start its first build",
+  description:
+    "Creates an environment from a recipe: repositories (zero or more), network, setup script, variables and secrets, and agent providers. Only the name is required. The first build starts at once; poll builds.get to follow it.",
+  method: "POST",
+  path: "/environments",
+  input: Schema.Struct({ name: Name, ...EnvironmentFields }),
+  output: Environment,
+  permission: "organization:write",
+  cli: { args: ["name"] },
+  mcp: {},
+});
+
+export const environmentsUpdate = operation({
+  id: "environments.update",
+  summary: "Change an environment and rebuild it",
+  description:
+    "Changes any part of an environment's recipe. Fields left out keep their value. A secret sent without a value keeps its stored value. Changing the recipe starts a new build; threads that already exist keep their sandbox.",
+  method: "PATCH",
+  path: "/environments/{id}",
+  input: Schema.Struct({ id: Id, name: Schema.optionalKey(Name), ...EnvironmentFields }),
+  output: Environment,
+  permission: "organization:write",
+  cli: { args: ["id"] },
+  mcp: { idempotent: true },
+});
+
+export const environmentsDelete = operation({
+  id: "environments.delete",
+  summary: "Delete an environment, its threads and their sandboxes",
+  description:
+    "Deletes an environment with every thread, sandbox, snapshot and secret it has. Threads' history is lost with their sandboxes.",
+  method: "DELETE",
+  path: "/environments/{id}",
+  input: IdInput,
+  output: Ok,
+  permission: "organization:write",
+  cli: { args: ["id"] },
+  mcp: { destructive: true, idempotent: true },
+});
+
+export const buildsList = operation({
+  id: "builds.list",
+  summary: "List an environment's builds",
+  description: "Lists an environment's builds, newest first.",
+  method: "GET",
+  path: "/environments/{environmentId}/builds",
+  input: Schema.Struct({ environmentId: Id }),
+  output: Schema.Array(BuildSummary),
+  permission: "organization:read",
+  cli: { args: ["environmentId"] },
+  mcp: { readOnly: true },
+});
+
+export const buildsGet = operation({
+  id: "builds.get",
+  summary: "Show a build",
+  description: "Returns a build's status, error and the providers it found.",
+  method: "GET",
+  path: "/builds/{id}",
+  input: IdInput,
+  output: Build,
+  permission: "organization:read",
+  cli: { args: ["id"] },
+  mcp: { readOnly: true },
+});
+
+export const buildsLogs = operation({
+  id: "builds.logs",
+  summary: "Read a build's log after a cursor",
+  description:
+    "Returns the build's log lines after `after` (0 for the start) and the cursor to pass next time. Poll it with builds.get until the build ends.",
+  method: "GET",
+  path: "/builds/{id}/logs",
+  input: Schema.Struct({ id: Id, after: Schema.optionalKey(Schema.Int) }),
+  output: Schema.Struct({
+    lines: Schema.Array(Schema.Struct({ sequence: Schema.Int, text: Schema.String, at: Schema.String })),
+    cursor: Schema.Int,
+    done: Schema.Boolean,
+  }),
+  permission: "organization:read",
+  cli: { args: ["id"] },
+  mcp: { readOnly: true },
+});
+
+export const buildsStart = operation({
+  id: "builds.start",
+  summary: "Rebuild an environment",
+  description:
+    "Starts a build of the environment's current recipe. If a build is already queued or running, returns that one instead.",
+  method: "POST",
+  path: "/environments/{environmentId}/builds",
+  input: Schema.Struct({ environmentId: Id }),
+  output: Build,
+  permission: "organization:write",
+  cli: { args: ["environmentId"] },
+  mcp: { idempotent: true },
+});
+
+export const connectionsCreate = operation({
+  id: "connections.create",
+  summary: "Make a link that connects T3 Code to berth",
+  description:
+    "Returns a one-time pairing link, valid for 10 minutes. Open it in T3 Code (or app.t3.codes) on the device to connect; every environment then shows up as projects.",
+  method: "POST",
+  path: "/connections",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    pairingUrl: Schema.String,
+    hostedUrl: Schema.String,
+    host: Schema.String,
+    code: Schema.String,
+    expiresAt: Schema.String,
+  }),
+  permission: "organization:write",
+  cli: {},
+  mcp: {},
+});
+
+export const connectionsList = operation({
+  id: "connections.list",
+  summary: "List connected T3 Code apps",
+  description: "Lists the T3 Code apps you connected that have not been revoked.",
+  method: "GET",
+  path: "/connections",
+  input: Schema.Struct({}),
+  output: Schema.Array(Connection),
+  permission: "organization:read",
+  cli: {},
+  mcp: { readOnly: true },
+});
+
+export const connectionsRevoke = operation({
+  id: "connections.revoke",
+  summary: "Disconnect a T3 Code app",
+  description: "Revokes a connection. The app loses access at once.",
+  method: "DELETE",
+  path: "/connections/{id}",
+  input: IdInput,
+  output: Ok,
+  permission: "organization:write",
+  cli: { args: ["id"] },
+  mcp: { destructive: true, idempotent: true },
+});
+
+export const threadsList = operation({
+  id: "threads.list",
+  summary: "List threads and their sandboxes",
+  description:
+    "Lists threads with their title and the state of their sandbox. Messages are not stored by berth; they live in the thread's sandbox.",
+  method: "GET",
+  path: "/threads",
+  input: Schema.Struct({ environmentId: Schema.optionalKey(Id) }),
+  output: Schema.Array(Thread),
+  permission: "organization:read",
+  cli: {},
+  mcp: { readOnly: true },
+});
+
+export const threadsGet = operation({
+  id: "threads.get",
+  summary: "Show a thread and its sandbox",
+  description: "Returns a thread's metadata and its sandbox's state, last wake and last error.",
+  method: "GET",
+  path: "/threads/{id}",
+  input: IdInput,
+  output: Thread,
+  permission: "organization:read",
+  cli: { args: ["id"] },
+  mcp: { readOnly: true },
+});
+
+export const threadsSleep = operation({
+  id: "threads.sleep",
+  summary: "Put a thread's sandbox to sleep",
+  description: "Pauses the thread's sandbox now. Its disk is kept; the next message wakes it.",
+  method: "POST",
+  path: "/threads/{id}/sleep",
+  input: IdInput,
+  output: Thread,
+  permission: "organization:write",
+  cli: { args: ["id"] },
+  mcp: { idempotent: true },
+});
+
+export const threadsWake = operation({
+  id: "threads.wake",
+  summary: "Wake a thread's sandbox",
+  description: "Resumes the thread's sandbox and waits until its T3 server answers.",
+  method: "POST",
+  path: "/threads/{id}/wake",
+  input: IdInput,
+  output: Thread,
+  permission: "organization:write",
+  cli: { args: ["id"] },
+  mcp: { idempotent: true },
+});
+
+export const threadsDelete = operation({
+  id: "threads.delete",
+  summary: "Delete a thread and its sandbox",
+  description: "Deletes the thread's sandbox and the thread. Its history is lost.",
+  method: "DELETE",
+  path: "/threads/{id}",
+  input: IdInput,
+  output: Ok,
+  permission: "organization:write",
+  cli: { args: ["id"] },
+  mcp: { destructive: true, idempotent: true },
+});
+
+export const repositoriesAvailable = operation({
+  id: "repositories.available",
+  summary: "List GitHub repositories the GITHUB_TOKEN credential can read",
+  description:
+    "Lists repositories visible to the GITHUB_TOKEN credential, for picking an environment's repositories. Empty when no GITHUB_TOKEN is set.",
+  method: "GET",
+  path: "/repositories",
+  input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
+  output: Schema.Array(
+    Schema.Struct({ fullName: Schema.String, url: Schema.String, private: Schema.Boolean, defaultBranch: Schema.String }),
+  ),
+  permission: "organization:read",
+  cli: {},
+  mcp: { readOnly: true },
+});
+
+export const operations = [
+  accountGet,
+  accountSetSandboxKey,
+  apiKeysList,
+  apiKeysCreate,
+  apiKeysDelete,
+  credentialsList,
+  credentialsSet,
+  credentialsDelete,
+  environmentsList,
+  environmentsGet,
+  environmentsCreate,
+  environmentsUpdate,
+  environmentsDelete,
+  buildsList,
+  buildsGet,
+  buildsLogs,
+  buildsStart,
+  connectionsCreate,
+  connectionsList,
+  connectionsRevoke,
+  threadsList,
+  threadsGet,
+  threadsSleep,
+  threadsWake,
+  threadsDelete,
+  repositoriesAvailable,
+] as const;
+
+export type AnyOperation = (typeof operations)[number];

@@ -1,0 +1,132 @@
+import { CommandExitError, Sandbox } from "e2b";
+import type {
+  CreateSandbox,
+  ExecOptions,
+  ExecResult,
+  SandboxAccount,
+  SandboxEndpoint,
+  SandboxProvider,
+  SandboxState,
+} from "./provider.ts";
+
+export const SANDBOX_TIMEOUT_MS = 10 * 60 * 1000;
+const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
+const TRAFFIC_HEADER = "e2b-traffic-access-token";
+
+export function e2bProvider(options: { domain?: string } = {}): SandboxProvider {
+  const domain = options.domain ?? "e2b.app";
+  const tokens = new Map<string, string>();
+  const opts = (account: SandboxAccount) => ({ apiKey: account.apiKey });
+  const connect = (account: SandboxAccount, ref: string) =>
+    Sandbox.connect(ref, { ...opts(account), timeoutMs: SANDBOX_TIMEOUT_MS });
+
+  return {
+    root: () => "/berth",
+    async create(account, spec: CreateSandbox) {
+      const source = spec.source.kind === "template" ? spec.source.name : spec.source.id;
+      const sandbox = await Sandbox.create(source, {
+        ...opts(account),
+        timeoutMs: SANDBOX_TIMEOUT_MS,
+        lifecycle: { onTimeout: "pause", autoResume: false },
+        metadata: spec.metadata,
+        network: {
+          allowPublicTraffic: false,
+          exposeLocalhostPorts: false,
+          ...(spec.network.allowOut
+            ? {
+                allowOut: [...spec.network.allowOut],
+                denyOut: ({ allTraffic }: { allTraffic: string }) => [allTraffic],
+              }
+            : {}),
+        },
+      } as never);
+      const token = (sandbox as unknown as { trafficAccessToken?: string }).trafficAccessToken;
+      if (token) tokens.set(sandbox.sandboxId, token);
+      return sandbox.sandboxId;
+    },
+    async exec(account, ref, command, options: ExecOptions = {}): Promise<ExecResult> {
+      const sandbox = await connect(account, ref);
+      try {
+        const result = await sandbox.commands.run(command, {
+          timeoutMs: options.timeoutMs ?? COMMAND_TIMEOUT_MS,
+          user: options.root ? "root" : "user",
+          onStdout: options.onOutput,
+          onStderr: options.onOutput,
+        });
+        return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
+      } catch (error) {
+        if (error instanceof CommandExitError)
+          return { exitCode: error.exitCode, stdout: error.stdout, stderr: error.stderr };
+        throw error;
+      }
+    },
+    async spawn(account, ref, command) {
+      const sandbox = await connect(account, ref);
+      await sandbox.commands.run(command, { background: true });
+    },
+    async writeFile(account, ref, path, content) {
+      const sandbox = await connect(account, ref);
+      await sandbox.files.write(path, content);
+    },
+    async snapshot(account, ref) {
+      const info = await Sandbox.createSnapshot(ref, { ...opts(account), mode: "filesystem" } as never);
+      return (info as { snapshotId: string }).snapshotId;
+    },
+    async deleteSnapshot(account, id) {
+      await Sandbox.deleteSnapshot(id, opts(account));
+    },
+    async pause(account, ref) {
+      await Sandbox.pause(ref, opts(account));
+    },
+    async resume(account, ref) {
+      await connect(account, ref);
+    },
+    async kill(account, ref) {
+      await Sandbox.kill(ref, opts(account));
+      tokens.delete(ref);
+    },
+    async state(account, ref): Promise<SandboxState> {
+      const info = await Sandbox.getInfo(ref, opts(account)).catch((error) => {
+        if (String(error).toLowerCase().includes("not found")) return null;
+        throw error;
+      });
+      if (!info) return "gone";
+      return info.state === "running" ? "running" : "paused";
+    },
+    async keepAlive(account, ref) {
+      await Sandbox.setTimeout(ref, SANDBOX_TIMEOUT_MS, opts(account));
+    },
+    async endpoint(account, ref, port): Promise<SandboxEndpoint> {
+      let token = tokens.get(ref);
+      if (!token) {
+        const sandbox = await connect(account, ref);
+        token = (sandbox as unknown as { trafficAccessToken?: string }).trafficAccessToken;
+        if (token) tokens.set(ref, token);
+      }
+      const host = `${port}-${ref}.${domain}`;
+      return {
+        http: `https://${host}`,
+        ws: `wss://${host}`,
+        headers: token ? { [TRAFFIC_HEADER]: token } : {},
+      };
+    },
+    async list(account) {
+      const paginator = Sandbox.list({ ...opts(account), query: { state: ["running", "paused"] } } as never);
+      const out: Awaited<ReturnType<SandboxProvider["list"]>> = [];
+      while ((paginator as { hasNext: boolean }).hasNext) {
+        const page = (await (paginator as { nextItems(): Promise<unknown[]> }).nextItems()) as Array<{
+          sandboxId: string;
+          metadata?: Record<string, string>;
+          state?: string;
+        }>;
+        for (const item of page)
+          out.push({
+            ref: item.sandboxId,
+            metadata: item.metadata ?? {},
+            state: item.state === "running" ? "running" : "paused",
+          });
+      }
+      return out;
+    },
+  };
+}

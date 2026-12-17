@@ -1,0 +1,794 @@
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
+import { BerthError } from "@berth/contract";
+import * as schema from "../db/schema.ts";
+import type { BuildSettings } from "../db/schema.ts";
+import type { SandboxAccount, SandboxProvider } from "../sandbox/provider.ts";
+import { SandboxCommandFailed } from "../sandbox/provider.ts";
+import { connectUpstream, shellQuote, untilHttp, type T3Client, type Upstream } from "../sandbox/upstream.ts";
+import { allowOut } from "./network.ts";
+import type { Services } from "./services.ts";
+import { storableShell, type ShellHub } from "./shell.ts";
+
+const T3_PORT = 3773;
+const KEEP_ALIVE_MS = 120_000;
+const SWEEP_MS = 5_000;
+const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
+
+export interface BuildManifest {
+  readonly providers: readonly unknown[];
+  readonly repositories: ReadonlyArray<{ id: string; folder: string; branch: string | null; head: string | null }>;
+}
+
+interface Awake {
+  readonly threadId: string;
+  readonly sandboxId: string;
+  readonly organizationId: string;
+  readonly upstream: Upstream;
+  lastActivity: number;
+  lastKeepAlive: number;
+  activeRun: boolean;
+}
+
+export function threadRoot(root: string, threadId: string) {
+  return `${root}/t/${threadId}`;
+}
+
+export function threadIdFromPath(path: string) {
+  return /\/t\/([A-Za-z0-9_-]{1,80})\/workspace(?:\/|$)/.exec(path)?.[1] ?? null;
+}
+
+const envFile = (values: Record<string, string>) =>
+  Object.entries(values)
+    .filter(([name]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+    .map(([name, value]) => `export ${name}=${shellQuote(value)}\n`)
+    .join("");
+
+const GIT_CREDENTIAL_SCRIPT = `#!/bin/sh
+token="\${GITHUB_TOKEN:-$GH_TOKEN}"
+[ "$1" = get ] && [ -n "$token" ] && printf 'username=x-access-token\\npassword=%s\\n' "$token"
+exit 0
+`;
+
+const cloneUrl = (url: string) => (url.startsWith("https://") ? url : `https://github.com/${url}.git`);
+
+export class Fleet {
+  private readonly awake = new Map<string, Awake>();
+  private readonly transitions = new Map<string, Promise<unknown>>();
+  private readonly builds = new Map<string, Promise<void>>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private readonly waiters = new Map<string, Array<(awake: boolean) => void>>();
+
+  constructor(
+    private readonly svc: Services,
+    readonly shells: ShellHub,
+  ) {}
+
+  async boot() {
+    await this.svc.db
+      .update(schema.build)
+      .set({ status: "failed", error: "berth restarted while this build ran", finishedAt: new Date() })
+      .where(inArray(schema.build.status, ["queued", "running"]));
+    await this.svc.db
+      .update(schema.sandbox)
+      .set({ state: "asleep" })
+      .where(inArray(schema.sandbox.state, ["awake", "starting"]));
+    this.timer = setInterval(() => void this.sweep().catch((error) => console.error("[berth] sweep", error)), SWEEP_MS);
+  }
+
+  async stop() {
+    if (this.timer) clearInterval(this.timer);
+    for (const awake of [...this.awake.values()]) await awake.upstream.close().catch(() => undefined);
+    this.awake.clear();
+  }
+
+  async account(organizationId: string): Promise<SandboxAccount> {
+    if (this.svc.config.sandboxProvider === "local") return { provider: "local", apiKey: "" };
+    const [row] = await this.svc.db
+      .select()
+      .from(schema.sandboxAccount)
+      .where(eq(schema.sandboxAccount.organizationId, organizationId));
+    if (row) {
+      const cipher = await this.svc.keys.cipher(organizationId);
+      return { provider: "e2b", apiKey: cipher.open(row.apiKey, "sandbox-account") };
+    }
+    if (this.svc.config.signup === "closed" && this.svc.config.deploymentE2bKey)
+      return { provider: "e2b", apiKey: this.svc.config.deploymentE2bKey };
+    throw new BerthError(
+      "sandbox_account_missing",
+      "This organization has no E2B API key. Set one in Settings (or with `berth account set-sandbox-key`).",
+    );
+  }
+
+  private async sandboxEnv(organizationId: string, settings: BuildSettings, environmentId: string) {
+    const cipher = await this.svc.keys.cipher(organizationId);
+    const values: Record<string, string> = {};
+    const credentials = await this.svc.db
+      .select()
+      .from(schema.credential)
+      .where(eq(schema.credential.organizationId, organizationId));
+    for (const credential of credentials) values[credential.name] = cipher.open(credential.value, `credential:${credential.name}`);
+    const variables = await this.svc.db
+      .select()
+      .from(schema.environmentVariable)
+      .where(eq(schema.environmentVariable.environmentId, environmentId));
+    const current = new Map(variables.map((variable) => [variable.name, variable]));
+    for (const variable of settings.variables) {
+      const stored = current.get(variable.name);
+      if (!stored) continue;
+      values[variable.name] = stored.secret
+        ? cipher.open(stored.value, `variable:${environmentId}:${variable.name}`)
+        : stored.value;
+    }
+    values.BERTH = "1";
+    values.GIT_TERMINAL_PROMPT = "0";
+    return values;
+  }
+
+  private networkFor(settings: BuildSettings) {
+    return {
+      allowOut: allowOut(
+        settings.network,
+        settings.providers.enabled,
+        settings.repositories.map((repository) => repository.url),
+      ),
+    };
+  }
+
+  async startBuild(organizationId: string, environmentId: string, userId: string | null) {
+    const [running] = await this.svc.db
+      .select()
+      .from(schema.build)
+      .where(
+        and(
+          eq(schema.build.environmentId, environmentId),
+          inArray(schema.build.status, ["queued", "running"]),
+        ),
+      );
+    if (running) return running;
+    const environment = await this.svc.db.query.environment.findFirst({
+      where: { id: environmentId, organizationId },
+      with: { repositories: { orderBy: { position: "asc" } }, variables: true },
+    });
+    if (!environment) throw new BerthError("not_found", "No such environment.");
+    const [last] = await this.svc.db
+      .select({ number: schema.build.number })
+      .from(schema.build)
+      .where(eq(schema.build.environmentId, environmentId))
+      .orderBy(desc(schema.build.number))
+      .limit(1);
+    const settings: BuildSettings = {
+      name: environment.name,
+      setupScript: environment.setupScript,
+      network: environment.network,
+      providers: environment.providers,
+      repositories: environment.repositories.map((repository) => ({
+        id: repository.id,
+        url: repository.url,
+        ref: repository.ref,
+        folder: repository.folder,
+      })),
+      variables: environment.variables.map((variable) => ({
+        name: variable.name,
+        value: variable.secret ? null : variable.value,
+        secret: variable.secret,
+      })),
+    };
+    const [created] = await this.svc.db
+      .insert(schema.build)
+      .values({
+        organizationId,
+        environmentId,
+        number: (last?.number ?? 0) + 1,
+        settings,
+        startedBy: userId,
+        templateRef: this.svc.config.sandboxProvider === "local" ? "local" : this.svc.config.e2bTemplate,
+        t3Version: this.svc.config.t3Version,
+      })
+      .returning();
+    const build = created!;
+    const run = this.runBuild(build).finally(() => this.builds.delete(build.id));
+    this.builds.set(build.id, run);
+    return build;
+  }
+
+  waitForBuild(buildId: string) {
+    return this.builds.get(buildId) ?? Promise.resolve();
+  }
+
+  private async log(buildId: string, text: string) {
+    const lines = text.replace(/\r/g, "").split("\n");
+    if (lines.at(-1) === "") lines.pop();
+    if (!lines.length) return;
+    await this.svc.db.insert(schema.buildLog).values(lines.map((line) => ({ buildId, text: line.slice(0, 4000) })));
+  }
+
+  private async runBuild(build: typeof schema.build.$inferSelect) {
+    const provider = this.svc.provider;
+    const settings = build.settings;
+    let ref: string | null = null;
+    let sandboxId: string | null = null;
+    let pending = Promise.resolve();
+    const log = (text: string) => {
+      pending = pending.then(() => this.log(build.id, text)).catch(() => undefined);
+    };
+    const finish = async (values: Partial<typeof schema.build.$inferInsert>) => {
+      await pending;
+      await this.svc.db
+        .update(schema.build)
+        .set({ ...values, finishedAt: new Date() })
+        .where(eq(schema.build.id, build.id));
+    };
+    try {
+      await this.svc.db
+        .update(schema.build)
+        .set({ status: "running", startedAt: new Date() })
+        .where(eq(schema.build.id, build.id));
+      const account = await this.account(build.organizationId);
+      log(`Starting a sandbox for build #${build.number}`);
+      ref = await provider.create(account, {
+        source: { kind: "template", name: this.svc.config.e2bTemplate },
+        metadata: { berth: "build", berthBuild: build.id, berthOrganization: build.organizationId },
+        network: this.networkFor(settings),
+      });
+      const [row] = await this.svc.db
+        .insert(schema.sandbox)
+        .values({
+          organizationId: build.organizationId,
+          buildId: build.id,
+          providerRef: ref,
+          root: provider.root(ref),
+          state: "awake",
+        })
+        .returning();
+      sandboxId = row!.id;
+      const root = provider.root(ref);
+      const workspace = `${root}/build/workspace`;
+      const env = await this.sandboxEnv(build.organizationId, settings, build.environmentId);
+      await provider.writeFile(account, ref, `${root}/env`, envFile(env));
+      await provider.writeFile(account, ref, `${root}/git-credential`, GIT_CREDENTIAL_SCRIPT);
+      const run = async (label: string, command: string, timeoutMs?: number) => {
+        log(`$ ${label}`);
+        const result = await provider.exec(account, ref!, `. ${root}/env && ${command}`, {
+          timeoutMs,
+          onOutput: log,
+        });
+        if (result.exitCode !== 0) throw new SandboxCommandFailed(label, result);
+        return result.stdout;
+      };
+      await run(
+        "prepare",
+        [
+          `chmod +x ${root}/git-credential`,
+          `git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`,
+          `git config --global init.defaultBranch main`,
+          `git config --global user.name ${shellQuote("berth")}`,
+          `git config --global user.email ${shellQuote("berth@localhost")}`,
+          `mkdir -p ${workspace}`,
+        ].join(" && "),
+      );
+      if (settings.repositories.length === 0) {
+        await run("git init workspace", `mkdir -p ${workspace}/workspace && cd ${workspace}/workspace && git init -q`);
+      }
+      for (const repository of settings.repositories) {
+        const target = `${workspace}/${repository.folder}`;
+        await run(
+          `git clone ${repository.url}${repository.ref ? ` (${repository.ref})` : ""}`,
+          [
+            `git clone -q ${repository.ref ? `--branch ${shellQuote(repository.ref)} ` : ""}${shellQuote(cloneUrl(repository.url))} ${shellQuote(target)}`,
+          ].join(" && "),
+          15 * 60_000,
+        );
+      }
+      if (settings.setupScript.trim()) {
+        await provider.writeFile(account, ref, `${root}/setup.sh`, settings.setupScript);
+        await run("setup script", `cd ${workspace} && bash ${root}/setup.sh`, 30 * 60_000);
+      }
+      log("Reading what T3 Code needs from this build");
+      const manifest = await this.captureManifest(account, ref, root, settings, workspace);
+      await run("clean up", `rm -rf ${root}/home ${root}/t3.log && rm -f ${root}/env ${root}/setup.sh`);
+      log("Taking a snapshot");
+      const snapshotRef = await provider.snapshot(account, ref);
+      await provider.kill(account, ref).catch(() => undefined);
+      await this.svc.db.update(schema.sandbox).set({ state: "gone" }).where(eq(schema.sandbox.id, sandboxId));
+      ref = null;
+      log("Build ready");
+      await finish({ status: "ready", snapshotRef, manifest });
+      await this.retireOldBuilds(build.environmentId, build.id);
+      await this.publishProjects(build.organizationId, build.environmentId);
+    } catch (error) {
+      const message =
+        error instanceof SandboxCommandFailed
+          ? `${error.command} failed with exit code ${error.result.exitCode}`
+          : error instanceof Error
+            ? error.message
+            : String(error);
+      log(`Build failed: ${message}`);
+      await finish({ status: "failed", error: message.slice(0, 4000) });
+      if (ref) {
+        const account = await this.account(build.organizationId).catch(() => null);
+        if (account) await this.svc.provider.kill(account, ref).catch(() => undefined);
+      }
+      if (sandboxId)
+        await this.svc.db.update(schema.sandbox).set({ state: "gone" }).where(eq(schema.sandbox.id, sandboxId));
+    }
+  }
+
+  private async retireOldBuilds(environmentId: string, keepId: string) {
+    const old = await this.svc.db
+      .select()
+      .from(schema.build)
+      .where(
+        and(
+          eq(schema.build.environmentId, environmentId),
+          ne(schema.build.id, keepId),
+          isNotNull(schema.build.snapshotRef),
+        ),
+      );
+    for (const build of old) {
+      const [inUse] = await this.svc.db
+        .select({ id: schema.thread.id })
+        .from(schema.thread)
+        .where(eq(schema.thread.buildId, build.id))
+        .limit(1);
+      if (inUse) continue;
+      const account = await this.account(build.organizationId).catch(() => null);
+      if (account && build.snapshotRef)
+        await this.svc.provider.deleteSnapshot(account, build.snapshotRef).catch(() => undefined);
+      await this.svc.db.update(schema.build).set({ snapshotRef: null }).where(eq(schema.build.id, build.id));
+    }
+  }
+
+  private async startT3(account: SandboxAccount, ref: string, root: string, cwd: string) {
+    const provider = this.svc.provider;
+    await provider.spawn(
+      account,
+      ref,
+      `bash -c ${shellQuote(
+        `{ [ ! -f ${root}/env ] || . ${root}/env; }; cd ${cwd} && exec t3 serve --host "\${BERTH_T3_HOST:-0.0.0.0}" --port "\${BERTH_T3_PORT:-${T3_PORT}}" --base-dir ${root}/home --no-browser >>${root}/t3.log 2>&1`,
+      )}`,
+    );
+    const endpoint = await provider.endpoint(account, ref, T3_PORT);
+    await untilHttp(`${endpoint.http}/.well-known/t3/environment`, endpoint.headers);
+    return endpoint;
+  }
+
+  private async issueT3Token(account: SandboxAccount, ref: string, root: string) {
+    const result = await this.svc.provider.exec(
+      account,
+      ref,
+      `t3 auth session issue --base-dir ${root}/home --ttl 3650d --label berth --token-only 2>/dev/null`,
+    );
+    const token = result.stdout.trim().split("\n").at(-1)?.trim() ?? "";
+    if (result.exitCode !== 0 || !token) throw new Error("could not issue a T3 token in the sandbox");
+    return token;
+  }
+
+  private async captureManifest(
+    account: SandboxAccount,
+    ref: string,
+    root: string,
+    settings: BuildSettings,
+    workspace: string,
+  ): Promise<BuildManifest> {
+    const endpoint = await this.startT3(account, ref, root, workspace);
+    const token = await this.issueT3Token(account, ref, root);
+    const upstream = await connectUpstream(endpoint, token);
+    try {
+      const config = (await Effect.runPromise(
+        upstream.client["server.getConfig"]!({}) as Effect.Effect<{ providers: readonly { instanceId: string }[] }>,
+      )) as { providers: readonly Record<string, unknown>[] };
+      const enabled = new Set(settings.providers.enabled);
+      const providers = config.providers.filter((provider) => enabled.has(String(provider.instanceId)));
+      const repositories = [];
+      const folders =
+        settings.repositories.length > 0
+          ? settings.repositories.map((repository) => ({ id: repository.id, folder: repository.folder }))
+          : [{ id: "", folder: "workspace" }];
+      for (const { id, folder } of folders) {
+        const git = await this.svc.provider.exec(
+          account,
+          ref,
+          `cd ${workspace}/${folder} && git rev-parse --abbrev-ref HEAD 2>/dev/null; git rev-parse HEAD 2>/dev/null`,
+        );
+        const [branch, head] = git.stdout.trim().split("\n");
+        repositories.push({ id, folder, branch: branch || null, head: head || null });
+      }
+      return {
+        providers: JSON.parse(JSON.stringify(providers, (_key, value) => (typeof value === "bigint" ? Number(value) : value))),
+        repositories,
+      };
+    } finally {
+      await upstream.close().catch(() => undefined);
+      await this.svc.provider.exec(account, ref, `pkill -f "t3 serve" || true`).catch(() => undefined);
+    }
+  }
+
+  private async publishProjects(organizationId: string, environmentId: string) {
+    const { projectsOf } = await import("./projects.ts");
+    for (const project of await projectsOf(this.svc, organizationId, environmentId))
+      this.shells.publish(organizationId, { kind: "project.updated", project });
+  }
+
+  untilAwakeOrGone(threadId: string) {
+    if (this.awake.has(threadId)) return Promise.resolve(true);
+    return new Promise<boolean>((resolve) => {
+      const list = this.waiters.get(threadId) ?? [];
+      list.push(resolve);
+      this.waiters.set(threadId, list);
+    });
+  }
+
+  private settle(threadId: string, awake: boolean) {
+    const list = this.waiters.get(threadId);
+    this.waiters.delete(threadId);
+    for (const resolve of list ?? []) resolve(awake);
+  }
+
+  isAwake(threadId: string) {
+    return this.awake.has(threadId);
+  }
+
+  private serialize<T>(threadId: string, step: () => Promise<T>): Promise<T> {
+    const previous = this.transitions.get(threadId) ?? Promise.resolve();
+    const next = previous.then(step, step);
+    const settled = next.catch(() => undefined);
+    this.transitions.set(threadId, settled);
+    void settled.then(() => {
+      if (this.transitions.get(threadId) === settled) this.transitions.delete(threadId);
+    });
+    return next;
+  }
+
+  async startThread(input: {
+    organizationId: string;
+    userId: string;
+    environmentId: string;
+    projectId: string;
+    threadId: string;
+  }) {
+    if (!THREAD_ID.test(input.threadId)) throw new BerthError("invalid_input", "Thread ids must be letters, digits, - or _.");
+    const [build] = await this.svc.db
+      .select()
+      .from(schema.build)
+      .where(
+        and(
+          eq(schema.build.environmentId, input.environmentId),
+          eq(schema.build.status, "ready"),
+          isNotNull(schema.build.snapshotRef),
+        ),
+      )
+      .orderBy(desc(schema.build.number))
+      .limit(1);
+    if (!build?.snapshotRef)
+      throw new BerthError("precondition_failed", "This environment has no ready build yet. Wait for its build to finish.");
+    const inserted = await this.svc.db
+      .insert(schema.thread)
+      .values({
+        id: input.threadId,
+        organizationId: input.organizationId,
+        environmentId: input.environmentId,
+        projectId: input.projectId,
+        ownerUserId: input.userId,
+        buildId: build.id,
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!inserted.length) throw new BerthError("conflict", "That thread id is taken.");
+    return this.serialize(input.threadId, async () => {
+      const account = await this.account(input.organizationId);
+      const provider = this.svc.provider;
+      const ref = await provider.create(account, {
+        source: { kind: "snapshot", id: build.snapshotRef! },
+        metadata: { berth: "thread", berthThread: input.threadId, berthOrganization: input.organizationId },
+        network: this.networkFor(build.settings),
+      });
+      const root = provider.root(ref);
+      const [row] = await this.svc.db
+        .insert(schema.sandbox)
+        .values({
+          organizationId: input.organizationId,
+          threadId: input.threadId,
+          providerRef: ref,
+          root,
+          state: "starting",
+          lastWakeAt: new Date(),
+        })
+        .returning();
+      try {
+        const workspace = `${threadRoot(root, input.threadId)}/workspace`;
+        const moved = await provider.exec(
+          account,
+          ref,
+          `mkdir -p ${threadRoot(root, input.threadId)} && mv ${root}/build/workspace ${workspace} && git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`,
+        );
+        if (moved.exitCode !== 0) throw new SandboxCommandFailed("prepare the thread workspace", moved);
+        const env = await this.sandboxEnv(input.organizationId, build.settings, input.environmentId);
+        await provider.writeFile(account, ref, `${root}/env`, envFile(env));
+        const endpoint = await this.startT3(account, ref, root, workspace);
+        const token = await this.issueT3Token(account, ref, root);
+        const cipher = await this.svc.keys.cipher(input.organizationId);
+        await this.svc.db
+          .update(schema.sandbox)
+          .set({ t3Token: cipher.seal(token, `sandbox-token:${row!.id}`) })
+          .where(eq(schema.sandbox.id, row!.id));
+        const upstream = await connectUpstream(endpoint, token);
+        const folders =
+          build.settings.repositories.length > 0
+            ? build.settings.repositories.map((repository) => ({ id: repository.id, folder: repository.folder }))
+            : [{ id: input.environmentId, folder: "workspace" }];
+        for (const { id, folder } of folders) {
+          await Effect.runPromise(
+            upstream.client["projects.mutate"]!({
+              type: "project.create",
+              commandId: crypto.randomUUID(),
+              projectId: id,
+              title: folder,
+              workspaceRoot: `${workspace}/${folder}`,
+            }) as Effect.Effect<unknown>,
+          );
+        }
+        this.attach(input.threadId, row!.id, input.organizationId, upstream);
+        await this.svc.db
+          .update(schema.sandbox)
+          .set({ state: "awake", lastActivityAt: new Date(), lastError: null })
+          .where(eq(schema.sandbox.id, row!.id));
+        const folder = folders.find((candidate) => candidate.id === input.projectId)?.folder ?? folders[0]!.folder;
+        return { client: upstream.client, worktreePath: `${workspace}/${folder}` };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await this.svc.db
+          .update(schema.sandbox)
+          .set({ state: "failed", lastError: message.slice(0, 2000) })
+          .where(eq(schema.sandbox.id, row!.id));
+        await provider.kill(account, ref).catch(() => undefined);
+        await this.svc.db.delete(schema.thread).where(eq(schema.thread.id, input.threadId));
+        throw new BerthError("provider_error", `Starting the thread's sandbox failed: ${message}`);
+      }
+    });
+  }
+
+  private attach(threadId: string, sandboxId: string, organizationId: string, upstream: Upstream) {
+    const awake: Awake = {
+      threadId,
+      sandboxId,
+      organizationId,
+      upstream,
+      lastActivity: Date.now(),
+      lastKeepAlive: Date.now(),
+      activeRun: false,
+    };
+    this.awake.set(threadId, awake);
+    this.settle(threadId, true);
+    const shell = upstream.client["orchestration.subscribeShell"]!({}) as Stream.Stream<Record<string, unknown>>;
+    Effect.runFork(
+      Stream.runForEach(shell, (item) => Effect.promise(() => this.applyShell(awake, item))).pipe(
+        Effect.catchCause(() => Effect.void),
+      ) as Effect.Effect<void>,
+    );
+  }
+
+  private async applyShell(awake: Awake, item: Record<string, unknown>) {
+    if (this.awake.get(awake.threadId) !== awake) return;
+    const own = (thread: Record<string, unknown> | undefined) => thread && thread.id === awake.threadId;
+    let thread: Record<string, unknown> | undefined;
+    if (item.kind === "snapshot") {
+      const snapshot = item.snapshot as { threads: Record<string, unknown>[] };
+      thread = snapshot.threads.find((candidate) => own(candidate));
+    } else if (item.kind === "thread.updated" && own(item.thread as Record<string, unknown>)) {
+      thread = item.thread as Record<string, unknown>;
+    } else if (item.kind === "thread.patched" && item.threadId === awake.threadId) {
+      const [row] = await this.svc.db.select().from(schema.thread).where(eq(schema.thread.id, awake.threadId));
+      if (!row?.shell) return;
+      thread = { ...row.shell, ...(item.patch as Record<string, unknown>) };
+    } else return;
+    if (!thread) return;
+    awake.lastActivity = Date.now();
+    awake.activeRun = Boolean(thread.activeRunId);
+    const [row] = await this.svc.db.select().from(schema.thread).where(eq(schema.thread.id, awake.threadId));
+    if (!row) return;
+    if (String(thread.projectId) !== row.projectId) return;
+    const cipher = await this.svc.keys.cipher(awake.organizationId);
+    const title = typeof thread.title === "string" ? thread.title : "New thread";
+    const archived = thread.archivedAt !== null && thread.archivedAt !== undefined;
+    await this.svc.db
+      .update(schema.thread)
+      .set({
+        shell: storableShell(JSON.parse(JSON.stringify(thread))),
+        title: cipher.seal(title, `thread-title:${awake.threadId}`),
+        archived,
+        lastActiveAt: new Date(),
+      })
+      .where(eq(schema.thread.id, awake.threadId));
+    if (archived)
+      this.shells.publish(awake.organizationId, {
+        kind: "thread.removed",
+        location: "active",
+        threadId: awake.threadId,
+      });
+    else
+      this.shells.publish(awake.organizationId, {
+        kind: "thread.updated",
+        location: "active",
+        thread: JSON.parse(JSON.stringify(thread)),
+      });
+  }
+
+  touch(threadId: string) {
+    const awake = this.awake.get(threadId);
+    if (awake) awake.lastActivity = Date.now();
+  }
+
+  async clientFor(threadId: string): Promise<T3Client> {
+    const awake = this.awake.get(threadId);
+    if (awake) {
+      awake.lastActivity = Date.now();
+      return awake.upstream.client;
+    }
+    await this.wake(threadId);
+    const woke = this.awake.get(threadId);
+    if (!woke) throw new BerthError("provider_error", "The thread's sandbox did not wake.");
+    return woke.upstream.client;
+  }
+
+  async endpointFor(threadId: string) {
+    await this.clientFor(threadId);
+    const [row] = await this.svc.db.select().from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
+    if (!row?.providerRef || !row.t3Token) throw new BerthError("not_found", "The thread has no sandbox.");
+    const account = await this.account(row.organizationId);
+    const cipher = await this.svc.keys.cipher(row.organizationId);
+    const endpoint = await this.svc.provider.endpoint(account, row.providerRef, T3_PORT);
+    return { endpoint, token: cipher.open(row.t3Token, `sandbox-token:${row.id}`) };
+  }
+
+  wake(threadId: string) {
+    return this.serialize(threadId, async () => {
+      if (this.awake.has(threadId)) return;
+      const [row] = await this.svc.db.select().from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
+      if (!row?.providerRef || !row.t3Token) throw new BerthError("not_found", "The thread has no sandbox.");
+      if (row.state === "gone" || row.state === "deleting")
+        throw new BerthError("precondition_failed", "The thread's sandbox is gone, and its history with it.");
+      const account = await this.account(row.organizationId);
+      const provider = this.svc.provider;
+      await this.svc.db
+        .update(schema.sandbox)
+        .set({ state: "starting", lastWakeAt: new Date() })
+        .where(eq(schema.sandbox.id, row.id));
+      try {
+        const state = await provider.state(account, row.providerRef);
+        if (state === "gone") {
+          await this.svc.db
+            .update(schema.sandbox)
+            .set({ state: "gone", lastError: "The sandbox no longer exists at the provider." })
+            .where(eq(schema.sandbox.id, row.id));
+          throw new BerthError("precondition_failed", "The thread's sandbox is gone, and its history with it.");
+        }
+        if (state === "paused") await provider.resume(account, row.providerRef);
+        const endpoint = await provider.endpoint(account, row.providerRef, T3_PORT);
+        const alive = await fetch(`${endpoint.http}/.well-known/t3/environment`, { headers: endpoint.headers }).then(
+          (response) => response.ok,
+          () => false,
+        );
+        if (!alive) await this.startT3(account, row.providerRef, row.root, `${threadRoot(row.root, threadId)}/workspace`);
+        const cipher = await this.svc.keys.cipher(row.organizationId);
+        const upstream = await connectUpstream(endpoint, cipher.open(row.t3Token, `sandbox-token:${row.id}`));
+        this.attach(threadId, row.id, row.organizationId, upstream);
+        await this.svc.db
+          .update(schema.sandbox)
+          .set({ state: "awake", lastActivityAt: new Date(), lastError: null })
+          .where(eq(schema.sandbox.id, row.id));
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await this.svc.db
+          .update(schema.sandbox)
+          .set({ state: "asleep", lastError: message.slice(0, 2000) })
+          .where(and(eq(schema.sandbox.id, row.id), ne(schema.sandbox.state, "gone")));
+        throw error instanceof BerthError ? error : new BerthError("provider_error", `Waking the sandbox failed: ${message}`);
+      }
+    });
+  }
+
+  sleep(threadId: string) {
+    return this.serialize(threadId, async () => {
+      const awake = this.awake.get(threadId);
+      this.awake.delete(threadId);
+      if (awake) await awake.upstream.close().catch(() => undefined);
+      const [row] = await this.svc.db.select().from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
+      if (!row?.providerRef || row.state === "gone") return;
+      const account = await this.account(row.organizationId);
+      await this.svc.provider.pause(account, row.providerRef);
+      await this.svc.db.update(schema.sandbox).set({ state: "asleep" }).where(eq(schema.sandbox.id, row.id));
+    });
+  }
+
+  deleteThread(threadId: string) {
+    return this.serialize(threadId, async () => {
+      const awake = this.awake.get(threadId);
+      this.awake.delete(threadId);
+      if (awake) await awake.upstream.close().catch(() => undefined);
+      const [thread] = await this.svc.db.select().from(schema.thread).where(eq(schema.thread.id, threadId));
+      const sandboxes = await this.svc.db.select().from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
+      for (const row of sandboxes) {
+        await this.svc.db.update(schema.sandbox).set({ state: "deleting" }).where(eq(schema.sandbox.id, row.id));
+        if (row.providerRef) {
+          const account = await this.account(row.organizationId);
+          await this.svc.provider.kill(account, row.providerRef);
+        }
+        await this.svc.db.update(schema.sandbox).set({ state: "gone", threadId: null }).where(eq(schema.sandbox.id, row.id));
+      }
+      this.settle(threadId, false);
+      if (thread) {
+        await this.svc.db.delete(schema.thread).where(eq(schema.thread.id, threadId));
+        this.shells.publish(thread.organizationId, { kind: "thread.removed", location: "active", threadId });
+      }
+    });
+  }
+
+  async deleteEnvironmentResources(environmentId: string) {
+    const threads = await this.svc.db
+      .select({ id: schema.thread.id })
+      .from(schema.thread)
+      .where(eq(schema.thread.environmentId, environmentId));
+    for (const thread of threads) await this.deleteThread(thread.id);
+    const builds = await this.svc.db.select().from(schema.build).where(eq(schema.build.environmentId, environmentId));
+    for (const build of builds) {
+      await this.builds.get(build.id)?.catch(() => undefined);
+      if (!build.snapshotRef) continue;
+      const account = await this.account(build.organizationId).catch(() => null);
+      if (account) await this.svc.provider.deleteSnapshot(account, build.snapshotRef).catch(() => undefined);
+    }
+  }
+
+  private async sweep() {
+    const now = Date.now();
+    for (const awake of [...this.awake.values()]) {
+      if (this.transitions.has(awake.threadId)) continue;
+      const [row] = await this.svc.db
+        .select({ idleMs: schema.environment.idleMs, providerRef: schema.sandbox.providerRef })
+        .from(schema.sandbox)
+        .innerJoin(schema.thread, eq(schema.thread.id, schema.sandbox.threadId))
+        .innerJoin(schema.environment, eq(schema.environment.id, schema.thread.environmentId))
+        .where(eq(schema.sandbox.id, awake.sandboxId));
+      if (!row) continue;
+      if (awake.activeRun) awake.lastActivity = now;
+      if (now - awake.lastActivity > row.idleMs) {
+        await this.sleep(awake.threadId).catch((error) => console.error("[berth] sleep failed", error));
+        continue;
+      }
+      if (now - awake.lastKeepAlive > KEEP_ALIVE_MS && row.providerRef) {
+        awake.lastKeepAlive = now;
+        const account = await this.account(awake.organizationId).catch(() => null);
+        if (account) await this.svc.provider.keepAlive(account, row.providerRef).catch(() => undefined);
+        await this.svc.db
+          .update(schema.sandbox)
+          .set({ lastActivityAt: new Date(awake.lastActivity) })
+          .where(eq(schema.sandbox.id, awake.sandboxId));
+      }
+    }
+  }
+
+  async cleanup(organizationId: string) {
+    const account = await this.account(organizationId).catch(() => null);
+    if (!account) return { killed: 0 };
+    const known = new Set(
+      (
+        await this.svc.db
+          .select({ ref: schema.sandbox.providerRef })
+          .from(schema.sandbox)
+          .where(and(eq(schema.sandbox.organizationId, organizationId), ne(schema.sandbox.state, "gone")))
+      ).map((row) => row.ref),
+    );
+    let killed = 0;
+    for (const listed of await this.svc.provider.list(account)) {
+      if (listed.metadata.berthOrganization !== organizationId) continue;
+      if (known.has(listed.ref)) continue;
+      const busyBuild = listed.metadata.berthBuild && this.builds.has(listed.metadata.berthBuild);
+      if (busyBuild) continue;
+      await this.svc.provider.kill(account, listed.ref).catch(() => undefined);
+      killed++;
+    }
+    return { killed };
+  }
+}
+

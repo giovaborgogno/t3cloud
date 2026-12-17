@@ -1,0 +1,1542 @@
+{
+  "agentFeedback.answerRequest": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "agentSessions.import": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "agentSessions.scan": {
+    "answer": {
+      "candidates": [],
+      "scannedAt": "1970-01-01T00:00:00.000Z"
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "assets.createUrl": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "assets.persistChatAttachments": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "attachments.createUploadUrl": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "attachments.delete": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "cloud.getRelayClientStatus": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "cloud.installRelayClient": {
+    "key": "global",
+    "policy": "deny",
+    "stream": true
+  },
+  "device.action": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "device.close": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "device.configure": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "device.detail": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "device.easAccount": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "device.list": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "device.open": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "device.shutdown": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "device.simlockIdentity": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "device.testHost": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "filesystem.browse": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "filesystem.getMetadata": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "git.preparePullRequestThread": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "git.resolvePullRequest": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "git.runStackedAction": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
+  },
+  "guestShare.create": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "homeWidgets.applyEdits": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "homeWidgets.delete": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "homeWidgets.subscribe": {
+    "items": [
+      {
+        "widgets": []
+      }
+    ],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "issueTrackers.bindProject": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issueTrackers.connect": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "issueTrackers.list": {
+    "answer": {
+      "bindings": {},
+      "trackers": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "issues.candidates": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issues.comment": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issues.comments": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issues.create": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issues.detail": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issues.linkedThreads": {
+    "answer": {
+      "threads": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "issues.list": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issues.react": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issues.setState": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issues.summaries": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issues.templates": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issues.update": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "mcpApps.callTool": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "mcpApps.readResource": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "mcpApps.toolInfo": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "mcpApps.updateModelContext": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "mcpGateway.serverIcons": {
+    "answer": {
+      "icons": {}
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "mcpGateway.servers": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "mcpGateway.signIn.complete": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "mcpGateway.signIn.start": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "mcpGateway.signOut": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "orchestration.dispatchCommand": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.forceStopThread": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.getArchivedShellSnapshot": {
+    "key": "global",
+    "policy": "native",
+    "stream": false
+  },
+  "orchestration.getFullThreadDiff": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.getNativeChildWork": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.getOlderSettledThreads": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "orchestration.getThreadFamily": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.getThreadLinkMetadata": {
+    "key": "global",
+    "policy": "native",
+    "stream": false
+  },
+  "orchestration.getThreadProjection": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.getThreadTitles": {
+    "key": "global",
+    "policy": "native",
+    "stream": false
+  },
+  "orchestration.getTurnDiff": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.getTurnItem": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.getWorkflowScript": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.getWorktreeThreadIds": {
+    "key": "global",
+    "policy": "native",
+    "stream": false
+  },
+  "orchestration.launchThread": {
+    "key": "thread",
+    "policy": "native",
+    "stream": false
+  },
+  "orchestration.searchThread": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.searchThreadStream": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
+  },
+  "orchestration.searchThreads": {
+    "key": "global",
+    "policy": "native",
+    "stream": false
+  },
+  "orchestration.stopWorkflow": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "orchestration.subscribeCommandOutput": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
+  },
+  "orchestration.subscribePromptSuggestion": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
+  },
+  "orchestration.subscribeShell": {
+    "key": "global",
+    "policy": "native",
+    "stream": true
+  },
+  "orchestration.subscribeThread": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
+  },
+  "peerLinks.answerRequest": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "peerLinks.link": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "peerLinks.list": {
+    "answer": {
+      "links": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "peerLinks.names": {
+    "answer": {
+      "links": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "peerLinks.pairClient": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "peerLinks.pairLink": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "peerLinks.subscribeThread": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
+  },
+  "peerLinks.threadHistoryPage": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "peerLinks.threadItem": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "peerLinks.unlink": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "preview.adjust": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "preview.clearProfile": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "preview.close": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "preview.list": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "preview.open": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "preview.reportProfiles": {
+    "answer": null,
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "preview.reportStatus": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "preview.resize": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "preview.stopLocalServer": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "projectClone.cancel": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "projectClone.retry": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "projectClone.start": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "projects.createFromThread": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "projects.createNew": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "projects.ensureScratch": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "projects.listEntries": {
+    "beforeThread": true,
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "projects.listIgnoredFiles": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "projects.mutate": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "projects.readFile": {
+    "beforeThread": true,
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "projects.searchContents": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "projects.searchEntries": {
+    "beforeThread": true,
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "projects.writeFile": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "provider.auth.cancel": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.auth.complete": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.auth.logout": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.auth.removeMethod": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.auth.respond": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.auth.start": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.auth.subscribe": {
+    "key": "global",
+    "policy": "deny",
+    "stream": true
+  },
+  "provider.chatgpt.handoff.subscribe": {
+    "key": "global",
+    "policy": "deny",
+    "stream": true
+  },
+  "provider.chatgpt.import-profile": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.chatgpt.reconnect-profile": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.consumeResetCredit": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.install.cancel": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.install.remove": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.install.start": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "provider.install.subscribe": {
+    "key": "global",
+    "policy": "deny",
+    "stream": true
+  },
+  "provider.mcpSignIn.complete": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "provider.mcpSignIn.start": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "provider.uploadFeedback": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "pullRequests.activity": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.changeBreakdown": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.checks": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.comment": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.detail": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.diffFileContents": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.filesViewed": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.filterOptions": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.generateReviewGuide": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.invalidate": {
+    "answer": null,
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "pullRequests.labelCandidates": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.linkedThreads": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.list": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.listStats": {
+    "answer": {
+      "stats": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "pullRequests.preview": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.replyToThread": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "pullRequests.reportState": {
+    "answer": null,
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "pullRequests.requestReviewers": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.reviewGuide": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.reviewerCandidates": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.routing": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.routingIdentity": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.runAction": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.setFilesViewed": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.setLabels": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.setReaction": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.setThreadResolution": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "pullRequests.stack": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.submitReview": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.subscribeLinkedThreadRefreshes": {
+    "items": [],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "pullRequests.subscribeRefreshes": {
+    "items": [],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "pullRequests.summary": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.threadComments": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "pullRequests.update": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "pullRequests.updateComment": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "review.getBranchCommits": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "review.getDiffFileContents": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "review.getDiffPreview": {
+    "beforeThread": true,
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "scheduledTasks.delete": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "scheduledTasks.getWebhookDelivery": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "scheduledTasks.listWebhookDeliveries": {
+    "answer": {
+      "deliveries": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "scheduledTasks.rotateWebhookToken": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "scheduledTasks.runNow": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "scheduledTasks.setEnabled": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "scheduledTasks.subscribe": {
+    "items": [
+      {
+        "tasks": []
+      }
+    ],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "scheduledTasks.upsert": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "secrets.answerRequest": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "server.acceptAcpRegistryUrlAuth": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.checkOtlpEndpoint": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.checkSecretSource": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.commitDesktopUpdate": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.deleteAcpRegistrySession": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.disableAcpRegistryProvider": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.discoverSourceControl": {
+    "answer": {
+      "sourceControlProviders": [],
+      "versionControlSystems": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "server.getConfig": {
+    "key": "global",
+    "policy": "native",
+    "stream": false
+  },
+  "server.getDatabaseStorage": {
+    "items": [],
+    "key": "global",
+    "open": false,
+    "policy": "static",
+    "stream": true
+  },
+  "server.getHostResources": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.getNpmRelease": {
+    "answer": null,
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "server.getProcessDiagnostics": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.getProcessResourceHistory": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.getProviderRuntimeModeLimits": {
+    "key": "path",
+    "policy": "native",
+    "stream": false
+  },
+  "server.getResourceTelemetryHistory": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.getSettings": {
+    "key": "global",
+    "policy": "native",
+    "stream": false
+  },
+  "server.getStorageCleanupReport": {
+    "items": [],
+    "key": "global",
+    "open": false,
+    "policy": "static",
+    "stream": true
+  },
+  "server.getTraceDiagnostics": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.getUsageSummary": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.importAcpRegistrySession": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.listAcpRegistryProviders": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.listAcpRegistrySessions": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.listTextGeneratorModels": {
+    "answer": {
+      "models": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "server.logoutAcpRegistry": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.prepareAcpRegistryAgent": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.prepareTriage": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.probe": {
+    "key": "global",
+    "policy": "native",
+    "stream": false
+  },
+  "server.reclaimDatabaseSpace": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.refreshProviders": {
+    "key": "path",
+    "policy": "native",
+    "stream": false
+  },
+  "server.refreshUsageRates": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.removeKeybinding": {
+    "answer": {
+      "issues": [],
+      "keybindings": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "server.reportClientActivity": {
+    "answer": null,
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "server.retryResourceTelemetry": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.runStorageCleanup": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.searchAcpRegistry": {
+    "answer": {
+      "agents": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "server.setAcpRegistryProvider": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.signalProcess": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.uninstallAcpRegistryManagedBinary": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.updateProvider": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.updateServer": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "server.updateServerWithProgress": {
+    "key": "global",
+    "policy": "deny",
+    "stream": true
+  },
+  "server.updateSettings": {
+    "key": "global",
+    "policy": "native",
+    "stream": false
+  },
+  "server.upsertKeybinding": {
+    "answer": {
+      "issues": [],
+      "keybindings": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "shell.openInEditor": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "sourceControl.appAccess": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "sourceControl.cloneRepository": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "sourceControl.lookupRepository": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "sourceControl.publishHost": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "sourceControl.publishRepository": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "sourceControl.signInCancel": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "sourceControl.signInStart": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "sourceControl.signInWait": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "sourceControl.star": {
+    "answer": false,
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "sourceControl.starred": {
+    "answer": false,
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "subscribeAuthAccess": {
+    "items": [
+      {
+        "payload": {
+          "clientSessions": [],
+          "pairingLinks": []
+        },
+        "revision": 0,
+        "type": "snapshot",
+        "version": 1
+      }
+    ],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "subscribeDeviceState": {
+    "key": "global",
+    "policy": "deny",
+    "stream": true
+  },
+  "subscribeDiscoveredLocalServers": {
+    "items": [
+      {
+        "scannedAt": "1970-01-01T00:00:00.000Z",
+        "servers": []
+      }
+    ],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "subscribeHtmlPreviewTheme": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
+  },
+  "subscribePreviewEvents": {
+    "items": [],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "subscribeProjectClones": {
+    "items": [
+      []
+    ],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "subscribeResourceTelemetry": {
+    "key": "global",
+    "policy": "deny",
+    "stream": true
+  },
+  "subscribeServerConfig": {
+    "key": "global",
+    "policy": "native",
+    "stream": true
+  },
+  "subscribeServerLifecycle": {
+    "key": "global",
+    "policy": "native",
+    "stream": true
+  },
+  "subscribeTerminalMetadata": {
+    "items": [
+      {
+        "terminals": [],
+        "type": "snapshot"
+      }
+    ],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "subscribeVcsBranch": {
+    "beforeThread": true,
+    "key": "path",
+    "passive": true,
+    "policy": "path",
+    "stream": true
+  },
+  "subscribeVcsStatus": {
+    "beforeThread": true,
+    "key": "path",
+    "passive": true,
+    "policy": "path",
+    "stream": true
+  },
+  "subscribeWorktreeSetup": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
+  },
+  "terminal.attach": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
+  },
+  "terminal.clear": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "terminal.close": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "terminal.observe": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
+  },
+  "terminal.open": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "terminal.resize": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "terminal.write": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "threadHandoff.adopt": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "threadHandoff.cancel": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "threadHandoff.options": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "threadHandoff.start": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "threads.moveWorkspace": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "tools.agentMcpServers": {
+    "answer": {
+      "servers": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "tools.list": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "vcs.createRef": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "vcs.createWorktree": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "vcs.init": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "vcs.listRefs": {
+    "beforeThread": true,
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "vcs.pull": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "vcs.refreshBranch": {
+    "beforeThread": true,
+    "key": "path",
+    "passive": true,
+    "policy": "path",
+    "stream": false
+  },
+  "vcs.refreshStatus": {
+    "beforeThread": true,
+    "key": "path",
+    "passive": true,
+    "policy": "path",
+    "stream": false
+  },
+  "vcs.removeWorktree": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "vcs.switchRef": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "workflows.about": {
+    "answer": {
+      "questions": [],
+      "runs": []
+    },
+    "key": "global",
+    "policy": "static",
+    "stream": false
+  },
+  "workflows.answer": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "workflows.cancel": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "workflows.counts": {
+    "items": [
+      {
+        "active": 0,
+        "needsYou": 0,
+        "total": 0
+      }
+    ],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "workflows.deleteDefinition": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "workflows.get": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "workflows.getDefinition": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "workflows.resume": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "workflows.saveDefinition": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "workflows.subscribe": {
+    "items": [
+      {
+        "questions": [],
+        "runs": [],
+        "workflows": []
+      }
+    ],
+    "key": "global",
+    "open": true,
+    "policy": "static",
+    "stream": true
+  },
+  "workspace.addTaskFolderRepository": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  },
+  "workspace.approveLayoutCommands": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "workspace.layoutCommands": {
+    "answer": {
+      "commands": []
+    },
+    "key": "project",
+    "policy": "static",
+    "stream": false
+  },
+  "workspace.listFolders": {
+    "answer": {
+      "folders": []
+    },
+    "key": "project",
+    "policy": "static",
+    "stream": false
+  },
+  "workspace.scanFolders": {
+    "key": "path",
+    "policy": "path",
+    "stream": false
+  },
+  "workspace.taskFolder": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "worktreeSetup.cancel": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": false
+  }
+}

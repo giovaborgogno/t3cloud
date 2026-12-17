@@ -1,0 +1,243 @@
+import {
+  bigserial,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import { organization, user } from "./auth-schema.ts";
+
+export * from "./auth-schema.ts";
+
+const id = () =>
+  text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID());
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
+const organizationId = () =>
+  text("organization_id")
+    .notNull()
+    .references(() => organization.id, { onDelete: "cascade" });
+
+export interface Network {
+  readonly mode: "full" | "limited";
+  readonly hosts: readonly string[];
+  readonly packageManagers: boolean;
+}
+
+export interface ProviderSettings {
+  readonly enabled: readonly string[];
+}
+
+export interface BuildSettings {
+  readonly name: string;
+  readonly setupScript: string;
+  readonly network: Network;
+  readonly providers: ProviderSettings;
+  readonly repositories: ReadonlyArray<{ id: string; url: string; ref: string | null; folder: string }>;
+  readonly variables: ReadonlyArray<{ name: string; value: string | null; secret: boolean }>;
+}
+
+export const organizationKey = pgTable("organization_key", {
+  organizationId: organizationId().primaryKey(),
+  wrappedKey: text("wrapped_key").notNull(),
+  createdAt: createdAt(),
+  rotatedAt: timestamp("rotated_at", { withTimezone: true }),
+});
+
+export const sandboxAccount = pgTable("sandbox_account", {
+  organizationId: organizationId().primaryKey(),
+  provider: text("provider").$type<"e2b">().notNull().default("e2b"),
+  apiKey: text("api_key").notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const credential = pgTable(
+  "credential",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    name: text("name").notNull(),
+    value: text("value").notNull(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [uniqueIndex("credential_name_uidx").on(table.organizationId, table.name)],
+);
+
+export const environment = pgTable(
+  "environment",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    name: text("name").notNull(),
+    setupScript: text("setup_script").notNull().default(""),
+    network: jsonb("network")
+      .$type<Network>()
+      .notNull()
+      .default({ mode: "full", hosts: [], packageManagers: true }),
+    providers: jsonb("providers").$type<ProviderSettings>().notNull().default({ enabled: ["claudeAgent", "codex"] }),
+    idleMs: integer("idle_ms").notNull().default(300_000),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [uniqueIndex("environment_name_uidx").on(table.organizationId, table.name)],
+);
+
+export const environmentRepository = pgTable(
+  "environment_repository",
+  {
+    id: id(),
+    environmentId: text("environment_id")
+      .notNull()
+      .references(() => environment.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    url: text("url").notNull(),
+    ref: text("ref"),
+    folder: text("folder").notNull(),
+  },
+  (table) => [uniqueIndex("environment_repository_folder_uidx").on(table.environmentId, table.folder)],
+);
+
+export const environmentVariable = pgTable(
+  "environment_variable",
+  {
+    id: id(),
+    environmentId: text("environment_id")
+      .notNull()
+      .references(() => environment.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    value: text("value").notNull(),
+    secret: boolean("secret").notNull().default(false),
+  },
+  (table) => [uniqueIndex("environment_variable_name_uidx").on(table.environmentId, table.name)],
+);
+
+export type BuildStatus = "queued" | "running" | "ready" | "failed" | "canceled";
+
+export const build = pgTable(
+  "build",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    environmentId: text("environment_id")
+      .notNull()
+      .references(() => environment.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    status: text("status").$type<BuildStatus>().notNull().default("queued"),
+    settings: jsonb("settings").$type<BuildSettings>().notNull(),
+    snapshotRef: text("snapshot_ref"),
+    templateRef: text("template_ref"),
+    t3Version: text("t3_version"),
+    manifest: jsonb("manifest").$type<unknown>(),
+    error: text("error"),
+    startedBy: text("started_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [uniqueIndex("build_number_uidx").on(table.environmentId, table.number)],
+);
+
+export const buildLog = pgTable(
+  "build_log",
+  {
+    sequence: bigserial("sequence", { mode: "number" }).primaryKey(),
+    buildId: text("build_id")
+      .notNull()
+      .references(() => build.id, { onDelete: "cascade" }),
+    text: text("text").notNull(),
+    at: createdAt(),
+  },
+  (table) => [index("build_log_build_idx").on(table.buildId, table.sequence)],
+);
+
+export const pairingToken = pgTable("pairing_token", {
+  id: id(),
+  organizationId: organizationId(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+export const connection = pgTable(
+  "connection",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    clientLabel: text("client_label"),
+    clientDeviceType: text("client_device_type"),
+    tokenHash: text("token_hash").notNull().unique(),
+    scopes: jsonb("scopes").$type<string[]>().notNull(),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (table) => [index("connection_user_idx").on(table.organizationId, table.userId)],
+);
+
+export const thread = pgTable(
+  "thread",
+  {
+    id: text("id").primaryKey(),
+    organizationId: organizationId(),
+    environmentId: text("environment_id")
+      .notNull()
+      .references(() => environment.id, { onDelete: "cascade" }),
+    projectId: text("project_id").notNull(),
+    ownerUserId: text("owner_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    buildId: text("build_id").references(() => build.id, { onDelete: "set null" }),
+    shell: jsonb("shell").$type<Record<string, unknown>>(),
+    title: text("title"),
+    archived: boolean("archived").notNull().default(false),
+    createdAt: createdAt(),
+    lastActiveAt: timestamp("last_active_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("thread_environment_idx").on(table.organizationId, table.environmentId)],
+);
+
+export type SandboxState = "starting" | "awake" | "asleep" | "deleting" | "gone" | "failed";
+
+export const sandbox = pgTable(
+  "sandbox",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    threadId: text("thread_id").references(() => thread.id, { onDelete: "set null" }),
+    buildId: text("build_id").references(() => build.id, { onDelete: "set null" }),
+    providerRef: text("provider_ref"),
+    root: text("root").notNull(),
+    state: text("state").$type<SandboxState>().notNull().default("starting"),
+    t3Token: text("t3_token"),
+    lastError: text("last_error"),
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow(),
+    lastWakeAt: timestamp("last_wake_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex("sandbox_thread_uidx").on(table.threadId),
+    index("sandbox_state_idx").on(table.state),
+  ],
+);
+

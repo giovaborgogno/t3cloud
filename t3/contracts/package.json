@@ -1,0 +1,15 @@
+{
+  "name": "@t3tools/contracts",
+  "version": "0.1.16",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./settings": "./src/settings.ts",
+    "./relay": "./src/relay.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "effect": "4.2.0"
+  }
+}

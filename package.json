@@ -2,20 +2,25 @@
   "name": "berth",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "t3/*"
+  ],
   "scripts": {
     "setup": "bash scripts/setup.sh",
-    "berth": "bun run src/cli.ts",
-    "routing": "bun run scripts/routing.ts",
-    "routing:check": "bun run scripts/routing.ts --check",
+    "dev": "bun run --filter @berth/server dev",
+    "berth": "bun run apps/cli/src/main.ts",
+    "check": "bun run scripts/check.ts",
+    "typecheck": "bun check --no-script",
+    "test": "bun test",
+    "t3:vendor": "bun run scripts/t3-vendor.ts",
+    "t3:check": "bun run scripts/t3-vendor.ts --check",
     "skills:install": "npx --yes skills@1.5.21 experimental_install",
     "skills:update": "npx --yes skills@1.5.21 update --project --yes"
   },
-  "dependencies": {
-    "drizzle-orm": "1.0.0-rc.6",
-    "e2b": "2.68.0",
-    "t3": "0.1.16"
-  },
   "devDependencies": {
-    "drizzle-kit": "1.0.0-rc.6"
+    "@types/bun": "^1.4.5",
+    "typescript": "5.9.3"
   }
 }

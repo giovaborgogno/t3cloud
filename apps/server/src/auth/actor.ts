@@ -1,0 +1,47 @@
+import { and, eq } from "drizzle-orm";
+import { BerthError } from "@berth/contract";
+import type { Database } from "../db/client.ts";
+import * as schema from "../db/schema.ts";
+import type { Actor } from "../core/services.ts";
+import type { Auth } from "./auth.ts";
+
+async function membership(db: Database, userId: string, organizationId: string | null) {
+  const rows = await db
+    .select({ organizationId: schema.member.organizationId, role: schema.member.role })
+    .from(schema.member)
+    .where(
+      organizationId
+        ? and(eq(schema.member.userId, userId), eq(schema.member.organizationId, organizationId))
+        : eq(schema.member.userId, userId),
+    )
+    .orderBy(schema.member.createdAt)
+    .limit(1);
+  return rows[0] ?? null;
+}
+
+export async function resolveActor(auth: Auth, db: Database, request: Request): Promise<Actor> {
+  const requested = request.headers.get("x-organization-id");
+  const key = request.headers.get("x-api-key");
+  let userId: string | null = null;
+  let via: Actor["via"] = "session";
+  let active: string | null = null;
+  if (key) {
+    const result = await auth.api.verifyApiKey({ body: { key } }).catch(() => null);
+    if (!result?.valid || !result.key) throw new BerthError("unauthenticated", "That API key is not valid.");
+    userId = result.key.referenceId;
+    via = "api-key";
+  } else {
+    const session = await auth.api.getSession({ headers: request.headers }).catch(() => null);
+    if (!session) throw new BerthError("unauthenticated", "Sign in, or send an API key in x-api-key.");
+    userId = session.user.id;
+    active = (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
+    via = request.headers.get("authorization")?.startsWith("Bearer ") ? "bearer" : "session";
+  }
+  const found =
+    (await membership(db, userId, requested ?? active)) ?? (requested ? null : await membership(db, userId, null));
+  if (!found) {
+    if (requested) throw new BerthError("forbidden", "You are not a member of that organization.");
+    throw new BerthError("forbidden", "You belong to no organization.");
+  }
+  return { userId, organizationId: found.organizationId, role: found.role, via };
+}

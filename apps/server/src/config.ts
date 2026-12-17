@@ -1,0 +1,44 @@
+export interface Config {
+  readonly port: number;
+  readonly publicUrl: string;
+  readonly databaseUrl: string;
+  readonly masterKey: string | undefined;
+  readonly signup: "closed" | "open";
+  readonly allowedEmails: readonly string[];
+  readonly devLogin: boolean;
+  readonly google: { clientId: string; clientSecret: string } | null;
+  readonly github: { clientId: string; clientSecret: string } | null;
+  readonly sandboxProvider: "e2b" | "local";
+  readonly deploymentE2bKey: string | null;
+  readonly e2bTemplate: string;
+  readonly localSandboxBase: string;
+  readonly t3Version: string;
+  readonly webRoot: string | null;
+}
+
+const pair = (id: string | undefined, secret: string | undefined) =>
+  id && secret ? { clientId: id, clientSecret: secret } : null;
+
+export function readConfig(env: Record<string, string | undefined> = process.env): Config {
+  const port = Number(env.PORT ?? 8787);
+  return {
+    port,
+    publicUrl: (env.BERTH_URL ?? `http://localhost:${port}`).replace(/\/+$/, ""),
+    databaseUrl: env.DATABASE_URL ?? "postgres://berth:berth@127.0.0.1:5433/berth",
+    masterKey: env.BERTH_MASTER_KEY,
+    signup: env.BERTH_SIGNUP === "open" ? "open" : "closed",
+    allowedEmails: (env.BERTH_ALLOWED_EMAILS ?? "")
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean),
+    devLogin: env.BERTH_DEV_LOGIN === "1",
+    google: pair(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
+    github: pair(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET),
+    sandboxProvider: env.BERTH_SANDBOX === "local" ? "local" : "e2b",
+    deploymentE2bKey: env.E2B_API_KEY || null,
+    e2bTemplate: env.BERTH_E2B_TEMPLATE ?? "berth-t3-0-1-16",
+    localSandboxBase: env.BERTH_LOCAL_SANDBOX_DIR ?? "/tmp/berth-local-sandboxes",
+    t3Version: "0.1.16",
+    webRoot: env.BERTH_WEB_ROOT ?? null,
+  };
+}

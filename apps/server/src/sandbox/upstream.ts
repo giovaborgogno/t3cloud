@@ -1,0 +1,66 @@
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as Scope from "effect/Scope";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as Socket from "effect/socket/Socket";
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
+import type { SandboxEndpoint } from "./provider.ts";
+
+export type T3Client = Record<string, (payload: unknown) => unknown>;
+
+export interface Upstream {
+  readonly client: T3Client;
+  readonly close: () => Promise<void>;
+}
+
+export async function connectUpstream(endpoint: SandboxEndpoint, token: string): Promise<Upstream> {
+  const scope = Effect.runSync(Scope.make());
+  const headers = { ...endpoint.headers, authorization: `Bearer ${token}` };
+  const protocol = RpcClient.layerProtocolSocket().pipe(
+    Layer.provide(
+      Layer.mergeAll(
+        Socket.layerWebSocket(`${endpoint.ws}/ws?orchestrationProtocol=2`).pipe(
+          Layer.provide(
+            Layer.succeed(
+              Socket.WebSocketConstructor,
+              (url: string) => new WebSocket(url, { headers } as never) as never,
+            ),
+          ),
+        ),
+        RpcSerialization.layerJson,
+      ),
+    ),
+  );
+  const context = await Effect.runPromise(Layer.buildWithScope(protocol, scope));
+  const client = (await Effect.runPromise(
+    RpcClient.make(WsRpcGroup).pipe(Effect.provide(context), Effect.provideService(Scope.Scope, scope)) as never,
+  )) as T3Client;
+  return {
+    client,
+    close: () => Effect.runPromise(Scope.close(scope, Exit.void)),
+  };
+}
+
+export async function untilHttp(url: string, headers: Record<string, string>, timeoutMs = 120_000) {
+  const deadline = Date.now() + timeoutMs;
+  let last = "";
+  while (Date.now() < deadline) {
+    const response = await fetch(url, { headers }).then(
+      (answer) => answer,
+      (error: unknown) => {
+        last = String(error);
+        return null;
+      },
+    );
+    if (response?.ok) return;
+    if (response) last = `HTTP ${response.status}`;
+    await Bun.sleep(250);
+  }
+  throw new Error(`the sandbox's T3 server did not answer at ${new URL(url).pathname}: ${last}`);
+}
+
+export function shellQuote(value: string) {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}

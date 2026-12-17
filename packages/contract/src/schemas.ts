@@ -1,0 +1,166 @@
+import * as Schema from "effect/Schema";
+
+const pattern = (regex: RegExp, message: string) =>
+  Schema.String.check(Schema.isPattern(regex, { message }));
+
+export const Id = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128));
+
+export const Name = Schema.String.check(
+  Schema.isTrimmed({ message: "must not start or end with spaces" }),
+  Schema.isMinLength(1, { message: "is required" }),
+  Schema.isMaxLength(64, { message: "is at most 64 characters" }),
+);
+
+export const VariableName = pattern(
+  /^[A-Za-z_][A-Za-z0-9_]{0,127}$/,
+  "must be a variable name: letters, digits and _, not starting with a digit",
+);
+
+export const Host = pattern(
+  /^(\*\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/,
+  "must be a host name such as api.example.com or *.example.com",
+);
+
+export const RepositoryUrl = pattern(
+  /^(https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~\/-]+?(\.git)?|[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/,
+  "must be an https git URL or owner/name for GitHub",
+);
+
+export const Folder = pattern(
+  /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
+  "must be a folder name: letters, digits, . _ and -",
+);
+
+export const Timestamp = Schema.String;
+
+export const ProviderKinds = ["claudeAgent", "codex", "opencode"] as const;
+export const ProviderKind = Schema.Literals(ProviderKinds);
+
+export const Network = Schema.Struct({
+  mode: Schema.Literals(["full", "limited"]),
+  hosts: Schema.Array(Host).check(Schema.isMaxLength(200)),
+  packageManagers: Schema.Boolean,
+});
+
+export const RepositoryInput = Schema.Struct({
+  url: RepositoryUrl,
+  ref: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)))),
+  folder: Schema.optionalKey(Folder),
+});
+
+export const Repository = Schema.Struct({
+  id: Id,
+  url: Schema.String,
+  ref: Schema.NullOr(Schema.String),
+  folder: Schema.String,
+});
+
+export const VariableInput = Schema.Struct({
+  name: VariableName,
+  value: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(32_768))),
+  secret: Schema.Boolean,
+});
+
+export const Variable = Schema.Struct({
+  name: Schema.String,
+  value: Schema.NullOr(Schema.String),
+  secret: Schema.Boolean,
+});
+
+export const BuildStatus = Schema.Literals(["queued", "running", "ready", "failed", "canceled"]);
+
+export const BuildSummary = Schema.Struct({
+  id: Id,
+  number: Schema.Int,
+  status: BuildStatus,
+  error: Schema.NullOr(Schema.String),
+  createdAt: Timestamp,
+  finishedAt: Schema.NullOr(Timestamp),
+});
+
+export const Build = Schema.Struct({
+  ...BuildSummary.fields,
+  environmentId: Id,
+  startedAt: Schema.NullOr(Timestamp),
+  t3Version: Schema.NullOr(Schema.String),
+  providers: Schema.Array(Schema.String),
+});
+
+export const SetupScript = Schema.String.check(
+  Schema.isMaxLength(65_536, { message: "is at most 64 KB" }),
+);
+
+export const EnvironmentSummary = Schema.Struct({
+  id: Id,
+  name: Schema.String,
+  repositories: Schema.Array(Repository),
+  build: Schema.NullOr(BuildSummary),
+  threads: Schema.Int,
+  awake: Schema.Int,
+  createdAt: Timestamp,
+});
+
+export const Environment = Schema.Struct({
+  ...EnvironmentSummary.fields,
+  setupScript: Schema.String,
+  network: Network,
+  providers: Schema.Array(ProviderKind),
+  variables: Schema.Array(Variable),
+  idleMinutes: Schema.Int,
+  readyBuild: Schema.NullOr(BuildSummary),
+});
+
+export const SandboxState = Schema.Literals(["starting", "awake", "asleep", "deleting", "gone", "failed"]);
+
+export const Thread = Schema.Struct({
+  id: Id,
+  title: Schema.NullOr(Schema.String),
+  environmentId: Id,
+  environmentName: Schema.String,
+  projectId: Id,
+  buildNumber: Schema.NullOr(Schema.Int),
+  archived: Schema.Boolean,
+  sandbox: Schema.NullOr(
+    Schema.Struct({
+      state: SandboxState,
+      lastError: Schema.NullOr(Schema.String),
+      lastActivityAt: Timestamp,
+      lastWakeAt: Schema.NullOr(Timestamp),
+    }),
+  ),
+  createdAt: Timestamp,
+  lastActiveAt: Timestamp,
+});
+
+export const Credential = Schema.Struct({
+  name: Schema.String,
+  updatedAt: Timestamp,
+});
+
+export const Connection = Schema.Struct({
+  id: Id,
+  clientLabel: Schema.NullOr(Schema.String),
+  clientDeviceType: Schema.NullOr(Schema.String),
+  createdAt: Timestamp,
+  lastSeenAt: Schema.NullOr(Timestamp),
+  expiresAt: Timestamp,
+});
+
+export const ApiKey = Schema.Struct({
+  id: Id,
+  name: Schema.NullOr(Schema.String),
+  start: Schema.NullOr(Schema.String),
+  createdAt: Timestamp,
+});
+
+export const Account = Schema.Struct({
+  user: Schema.Struct({ id: Id, email: Schema.String, name: Schema.String }),
+  organization: Schema.Struct({ id: Id, name: Schema.String }),
+  sandboxAccount: Schema.Struct({
+    provider: Schema.Literal("e2b"),
+    configured: Schema.Boolean,
+    fromDeployment: Schema.Boolean,
+  }),
+});
+
+export const Ok = Schema.Struct({ ok: Schema.Literal(true) });
