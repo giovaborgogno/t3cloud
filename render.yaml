@@ -2,7 +2,7 @@ services:
   - type: web
     name: berth
     runtime: docker
-    plan: standard
+    plan: 1c-2g
     healthCheckPath: /berth
     envVars:
       - key: DATABASE_URL
@@ -18,4 +18,4 @@ services:
 
 databases:
   - name: berth-db
-    plan: basic-256mb
+    plan: 0.1c-256mb

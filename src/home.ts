@@ -1,11 +1,39 @@
 import { execFile, spawn } from "node:child_process";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { createServer } from "node:net";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const t3 = join(import.meta.dir, "..", "node_modules", ".bin", "t3");
+
+const HUB_SECRETS = ["BERTH_MASTER_KEY", "BERTH_ADMIN_TOKEN", "DATABASE_URL", "E2B_API_KEY"];
+const SIGNED_IN_ELSEWHERE = {
+  CLAUDE_CODE_OAUTH_TOKEN: {
+    placeholder: "sk-ant-oat01-berth-placeholder",
+    files: [".claude/.credentials.json"],
+    alternatives: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
+  },
+  OPENAI_API_KEY: {
+    placeholder: "sk-berth-placeholder",
+    files: [".codex/auth.json"],
+    alternatives: [],
+  },
+};
+
+function homeEnvironment() {
+  const env = { ...process.env };
+  for (const name of HUB_SECRETS) delete env[name];
+  for (const [name, provider] of Object.entries(SIGNED_IN_ELSEWHERE)) {
+    const signedIn =
+      env[name] ||
+      provider.alternatives.some((alternative) => env[alternative]) ||
+      provider.files.some((file) => existsSync(join(homedir(), file)));
+    if (!signedIn) env[name] = provider.placeholder;
+  }
+  return env;
+}
 
 export const freePort = () =>
   new Promise<number>((resolve, reject) => {
@@ -47,6 +75,7 @@ export async function startHome(dir: string) {
     ["serve", "--host", "127.0.0.1", "--port", String(port), "--base-dir", baseDir],
     {
       cwd,
+      env: homeEnvironment(),
       detached: true,
       stdio: ["ignore", "ignore", "inherit"],
     },

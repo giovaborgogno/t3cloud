@@ -55,8 +55,10 @@ You need:
 
 `render.yaml` describes the service and its database. In Render, create a Blueprint from
 your copy of this repository and fill in `E2B_API_KEY` when asked. Render generates
-`BERTH_MASTER_KEY` and `BERTH_ADMIN_TOKEN`. The `standard` plan is the smallest one with
-enough memory; `starter` has 512 MB, which is not enough.
+`BERTH_MASTER_KEY` and `BERTH_ADMIN_TOKEN`; copy the admin token from the service's
+Environment tab to sign in to the settings page. The service uses the `1c-2g` plan (1 CPU,
+2 GB); the default `0.5c-512mb` does not have enough memory. The blueprint has not been
+deployed yet; the same image has been run locally against Postgres and E2B.
 
 ### Anywhere else
 
@@ -101,7 +103,8 @@ Each secret has one of two modes:
   and `{basic}` is `x-access-token:<value>` in base64, for git over HTTPS.
 
 The GitHub preset injects the token on `github.com` for git and on `api.github.com` for the
-API, so private repositories clone and push without the token ever being in the sandbox.
+API, meant to let private repositories clone and push without the token ever being in the
+sandbox.
 
 An environment's secret overrides a credential with the same name.
 
@@ -167,20 +170,27 @@ trust, such as Tailscale, and start it with `BERTH_HOST=0.0.0.0` and
 - Every paired client has full access to every environment. There are no per-user
   permissions.
 - The settings page and its API need the admin token.
+- The hub's own T3 server, and anything an agent runs there, does not get the master key,
+  the database URL, the E2B key or the admin token in its environment.
 - Sandbox servers are reachable at a public E2B address and protected by a T3 session token
   that only the hub holds.
 - If the hub stops, E2B pauses each running sandbox within ten minutes.
 
 ## Known limits
 
-- Tested end to end with OpenCode's free models. Claude Code with a subscription token
-  injected on the way out has not been tried with a real token yet; if it fails, store the
-  token inside the sandbox instead.
+- Tested end to end with OpenCode's free models: secrets in both modes, the allowlist,
+  editing, rebuilding and deleting environments, and restarts. Not yet tried with real
+  tokens: Claude Code with a subscription token injected on the way out, Codex with an
+  OpenAI key, and cloning a private repository with the GitHub preset. If the Claude token
+  fails on the way out, store it inside the sandbox instead.
 - Provider status and the model list in the app come from the hub's own T3 server, which is
-  why the image installs the agent CLIs. Agents inside a sandbox sign in with your
-  credentials; the app's own sign-in buttons, such as signing in to Codex with ChatGPT, only
-  reach the hub.
-- A chat started without a project runs on the hub itself, not in a sandbox.
+  why the image installs the agent CLIs. When the hub itself is not signed in to Claude or
+  Codex, it gives its own T3 server a placeholder token so their models show up; the real
+  token is used only inside sandboxes, so in an environment without a Claude credential,
+  Claude has nothing to sign in with. The app's own sign-in buttons, such as signing in to
+  Codex with ChatGPT, only reach the hub.
+- A chat started without a project runs on the hub itself, not in a sandbox, and only with
+  the placeholder tokens above.
 - Deleting a chat asks whether to delete its worktree too. Either answer is fine; the
   sandbox is deleted either way.
 - T3 Code changes fast. A client much newer than `T3_PIN` may call methods the hub does not
