@@ -265,6 +265,8 @@
         return node;
       }
 
+      let pairingLink = "";
+
       function toast(text) {
         const box = document.getElementById("toast");
         box.textContent = text;
@@ -610,7 +612,7 @@
           if (localStorage.getItem("berth-admin")) toast(String(error.message || error));
           return;
         }
-        const pairing = h("div");
+        const pairing = h("div", {}, pairingLink && h("div", { class: "link" }, pairingLink));
         app.replaceChildren(
           h(
             "header",
@@ -621,6 +623,7 @@
               {
                 onclick: () => {
                   localStorage.removeItem("berth-admin");
+                  pairingLink = "";
                   login();
                 },
               },
@@ -643,9 +646,7 @@
                 onclick: (event) =>
                   act(event.target, async () => {
                     const credential = await call("pair");
-                    pairing.replaceChildren(
-                      h("div", { class: "link" }, `${location.origin}/pair#token=${credential}`),
-                    );
+                    pairingLink = `${location.origin}/pair#token=${credential}`;
                   }),
               },
               "Create pairing link",
