@@ -1,0 +1,878 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>berth</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fafafa;
+        --panel: #ffffff;
+        --text: #18181b;
+        --muted: #71717a;
+        --line: #e4e4e7;
+        --accent: #2563eb;
+        --danger: #dc2626;
+        --ok: #16a34a;
+        --warn: #d97706;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b0b0d;
+          --panel: #141417;
+          --text: #f4f4f5;
+          --muted: #a1a1aa;
+          --line: #27272a;
+          --accent: #60a5fa;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          14px/1.5 ui-sans-serif,
+          system-ui,
+          -apple-system,
+          sans-serif;
+      }
+      main {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 32px 20px 80px;
+      }
+      header {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-bottom: 24px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0;
+      }
+      h2 {
+        font-size: 15px;
+        margin: 0 0 4px;
+      }
+      section {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 18px 20px;
+        margin-bottom: 18px;
+      }
+      .hint {
+        color: var(--muted);
+        margin: 0 0 14px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      th,
+      td {
+        text-align: left;
+        padding: 7px 8px;
+        border-top: 1px solid var(--line);
+        vertical-align: top;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 500;
+        border-top: 0;
+      }
+      button {
+        font: inherit;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--text);
+        border-radius: 6px;
+        padding: 5px 11px;
+        cursor: pointer;
+      }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: white;
+      }
+      button.danger {
+        color: var(--danger);
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      input,
+      select,
+      textarea {
+        font: inherit;
+        width: 100%;
+        padding: 6px 8px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--bg);
+        color: var(--text);
+      }
+      textarea {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 13px;
+        min-height: 90px;
+      }
+      label {
+        display: block;
+        margin: 12px 0 4px;
+        font-weight: 500;
+      }
+      label small {
+        color: var(--muted);
+        font-weight: 400;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1.1fr 1.3fr 0.9fr 1.2fr 1fr 1.2fr auto;
+        gap: 6px;
+        align-items: center;
+        margin-top: 6px;
+      }
+      .tag {
+        display: inline-block;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 12px;
+        border: 1px solid var(--line);
+      }
+      .ready,
+      .running {
+        color: var(--ok);
+      }
+      .building,
+      .starting {
+        color: var(--warn);
+      }
+      .failed {
+        color: var(--danger);
+      }
+      .error {
+        color: var(--danger);
+        white-space: pre-wrap;
+        font-family: ui-monospace, monospace;
+        font-size: 12px;
+      }
+      .link {
+        font-family: ui-monospace, monospace;
+        font-size: 12px;
+        word-break: break-all;
+        padding: 8px;
+        border: 1px dashed var(--line);
+        border-radius: 6px;
+        margin-top: 10px;
+      }
+      dialog {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--panel);
+        color: var(--text);
+        width: min(860px, 95vw);
+        padding: 20px 22px;
+      }
+      dialog::backdrop {
+        background: rgba(0, 0, 0, 0.4);
+      }
+      .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+        margin-top: 18px;
+      }
+      #toast {
+        position: fixed;
+        bottom: 18px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--text);
+        color: var(--bg);
+        padding: 8px 14px;
+        border-radius: 8px;
+        display: none;
+        max-width: 90vw;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="app"></main>
+    <div id="toast"></div>
+    <script>
+      const app = document.getElementById("app");
+      const PRESETS = {
+        claude: {
+          label: "Claude subscription (claude setup-token)",
+          name: "CLAUDE_CODE_OAUTH_TOKEN",
+          mode: "outbound",
+          placeholder: "sk-ant-oat01-berth-injected",
+          rules: [{ host: "api.anthropic.com", header: "Authorization", format: "Bearer {value}" }],
+        },
+        anthropic: {
+          label: "Anthropic API key",
+          name: "ANTHROPIC_API_KEY",
+          mode: "outbound",
+          placeholder: "sk-ant-api03-berth-injected",
+          rules: [{ host: "api.anthropic.com", header: "x-api-key", format: "{value}" }],
+        },
+        openai: {
+          label: "OpenAI API key",
+          name: "OPENAI_API_KEY",
+          mode: "outbound",
+          placeholder: "sk-berth-injected",
+          rules: [{ host: "api.openai.com", header: "Authorization", format: "Bearer {value}" }],
+        },
+        github: {
+          label: "GitHub token (clone, push, gh)",
+          name: "GITHUB_TOKEN",
+          mode: "outbound",
+          placeholder: "ghp_berthinjected",
+          rules: [
+            { host: "github.com", header: "Authorization", format: "Basic {basic}" },
+            { host: "api.github.com", header: "Authorization", format: "Bearer {value}" },
+          ],
+        },
+        custom: { label: "Other", name: "", mode: "inside", placeholder: "", rules: [] },
+      };
+
+      function h(tag, props, ...children) {
+        const node = document.createElement(tag);
+        for (const [key, value] of Object.entries(props || {})) {
+          if (value === undefined || value === null || value === false) continue;
+          if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+          else if (key === "class") node.className = value;
+          else if (key in node && key !== "list") node[key] = value;
+          else node.setAttribute(key, value === true ? "" : value);
+        }
+        for (const child of children.flat()) {
+          if (child === undefined || child === null || child === false) continue;
+          node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+        }
+        return node;
+      }
+
+      function toast(text) {
+        const box = document.getElementById("toast");
+        box.textContent = text;
+        box.style.display = "block";
+        clearTimeout(toast.timer);
+        toast.timer = setTimeout(() => (box.style.display = "none"), 5000);
+      }
+
+      async function call(op, body = {}) {
+        const response = await fetch("/berth/admin", {
+          method: "POST",
+          headers: { authorization: `Bearer ${localStorage.getItem("berth-admin") || ""}` },
+          body: JSON.stringify({ op, ...body }),
+        });
+        const result = await response
+          .json()
+          .catch(() => ({ ok: false, error: response.statusText }));
+        if (response.status === 403) {
+          localStorage.removeItem("berth-admin");
+          login();
+          throw new Error("the admin token was not accepted");
+        }
+        if (!result.ok) throw new Error(result.error);
+        return result.value;
+      }
+
+      async function act(button, work) {
+        if (button) button.disabled = true;
+        try {
+          await work();
+          await render();
+        } catch (error) {
+          toast(String(error.message || error));
+        } finally {
+          if (button) button.disabled = false;
+        }
+      }
+
+      function login() {
+        app.replaceChildren(
+          h("header", {}, h("h1", {}, "berth")),
+          h(
+            "section",
+            {},
+            h("h2", {}, "Admin token"),
+            h(
+              "p",
+              { class: "hint" },
+              "berth up prints it the first time it starts. It is also in BERTH_ADMIN_TOKEN if you set one.",
+            ),
+            h(
+              "form",
+              {
+                onsubmit: (event) => {
+                  event.preventDefault();
+                  localStorage.setItem("berth-admin", event.target.token.value.trim());
+                  render();
+                },
+              },
+              h(
+                "div",
+                { class: "row" },
+                h("input", { name: "token", type: "password", autofocus: true }),
+                h("button", { class: "primary" }, "Open"),
+              ),
+            ),
+          ),
+        );
+      }
+
+      function statusTag(status) {
+        return h("span", { class: `tag ${status}` }, status);
+      }
+
+      function secretRows(container, secrets, allowPresets) {
+        const add = (secret) => {
+          const row = h("div", { class: "grid" });
+          const preset = h(
+            "select",
+            {
+              onchange: () => {
+                const chosen = PRESETS[preset.value];
+                if (!chosen) return;
+                name.value = chosen.name;
+                mode.value = chosen.mode;
+                row.dataset.rules = JSON.stringify(chosen.rules);
+                row.dataset.placeholder = chosen.placeholder;
+                const first = chosen.rules[0] || {};
+                host.value = chosen.rules.map((rule) => rule.host).join(",");
+                header.value = first.header || "Authorization";
+                format.value = first.format || "Bearer {value}";
+                sync();
+              },
+            },
+            Object.entries(PRESETS).map(([key, value]) => h("option", { value: key }, value.label)),
+          );
+          if (!allowPresets) preset.value = "custom";
+          const name = h("input", { placeholder: "NAME", value: secret?.name || "" });
+          const value = h("input", {
+            type: "password",
+            placeholder: secret ? "unchanged" : "value",
+          });
+          const mode = h(
+            "select",
+            { onchange: () => sync() },
+            h("option", { value: "inside" }, "inside the sandbox"),
+            h("option", { value: "outbound" }, "injected on the way out"),
+          );
+          mode.value = secret?.mode || "inside";
+          const firstRule = secret?.rules?.[0] || {};
+          const host = h("input", {
+            placeholder: "api.example.com",
+            value: (secret?.rules || []).map((rule) => rule.host).join(","),
+          });
+          const header = h("input", {
+            placeholder: "Authorization",
+            value: firstRule.header || "Authorization",
+          });
+          const format = h("input", {
+            placeholder: "Bearer {value}",
+            value: firstRule.format || "Bearer {value}",
+          });
+          if (secret) {
+            row.dataset.rules = JSON.stringify(secret.rules || []);
+            row.dataset.placeholder = secret.placeholder || "";
+            row.dataset.existing = "1";
+          }
+          const sync = () => {
+            const outbound = mode.value === "outbound";
+            for (const field of [host, header, format]) field.disabled = !outbound;
+          };
+          for (const field of [host, header, format])
+            field.addEventListener("input", () => delete row.dataset.rules);
+          sync();
+          row.read = () => {
+            if (!name.value.trim()) return null;
+            const rules =
+              mode.value !== "outbound"
+                ? []
+                : row.dataset.rules
+                  ? JSON.parse(row.dataset.rules)
+                  : host.value
+                      .split(",")
+                      .map((entry) => entry.trim())
+                      .filter(Boolean)
+                      .map((entry) => ({
+                        host: entry,
+                        header: header.value.trim(),
+                        format: format.value.trim(),
+                      }));
+            return {
+              name: name.value.trim(),
+              value: value.value || undefined,
+              mode: mode.value,
+              rules,
+              placeholder: row.dataset.placeholder || null,
+            };
+          };
+          row.append(
+            allowPresets ? preset : h("span"),
+            name,
+            value,
+            mode,
+            host,
+            h("div", { class: "row", style: "flex-wrap:nowrap" }, header, format),
+            h("button", { type: "button", class: "danger", onclick: () => row.remove() }, "✕"),
+          );
+          container.append(row);
+        };
+        for (const secret of secrets) add(secret);
+        return add;
+      }
+
+      function environmentDialog(environment) {
+        const editing = Boolean(environment);
+        const secretsBox = h("div");
+        const addSecret = secretRows(secretsBox, environment?.secrets || [], true);
+        const name = h("input", { value: environment?.name || "", required: true });
+        const repo = h("input", {
+          value: environment?.repo || "",
+          placeholder: "https://github.com/you/repo.git",
+        });
+        const setup = h("textarea", {
+          value: environment?.setup || "",
+          placeholder: "npm ci\n# runs once in the repository; berth snapshots the result",
+        });
+        const vars = h("textarea", {
+          value: Object.entries(environment?.vars || {})
+            .map(([key, value]) => `${key}=${value}`)
+            .join("\n"),
+          placeholder: "NODE_ENV=development",
+        });
+        const allow = h("textarea", {
+          value: (environment?.allow || []).join("\n"),
+          placeholder: "Leave empty for full internet access",
+        });
+        const dialog = h(
+          "dialog",
+          {},
+          h("h2", {}, editing ? `Edit ${environment.name}` : "New environment"),
+          h(
+            "p",
+            { class: "hint" },
+            "Each chat in this environment gets its own sandbox, started from a snapshot taken after the setup script.",
+          ),
+          h("label", {}, "Name"),
+          name,
+          h(
+            "label",
+            {},
+            "Repository ",
+            h("small", {}, "optional; cloned with your GitHub credential"),
+          ),
+          repo,
+          h(
+            "label",
+            {},
+            "Setup script ",
+            h("small", {}, "bash, runs once in the repository before the snapshot"),
+          ),
+          setup,
+          h(
+            "label",
+            {},
+            "Variables ",
+            h("small", {}, "NAME=value per line, visible inside the sandbox"),
+          ),
+          vars,
+          h(
+            "label",
+            {},
+            "Secrets ",
+            h(
+              "small",
+              {},
+              "encrypted at rest; inside the sandbox or injected on requests to a host",
+            ),
+          ),
+          secretsBox,
+          h(
+            "button",
+            { type: "button", onclick: () => addSecret(), style: "margin-top:8px" },
+            "Add secret",
+          ),
+          h(
+            "label",
+            {},
+            "Allowed hosts ",
+            h("small", {}, "one per line; hosts of outbound secrets are added for you"),
+          ),
+          allow,
+          h(
+            "div",
+            { class: "actions" },
+            h("button", { type: "button", onclick: () => dialog.close() }, "Cancel"),
+            h(
+              "button",
+              {
+                class: "primary",
+                onclick: (event) =>
+                  act(event.target, async () => {
+                    const parsed = {};
+                    for (const line of vars.value.split("\n")) {
+                      const at = line.indexOf("=");
+                      if (line.trim() && at > 0)
+                        parsed[line.slice(0, at).trim()] = line.slice(at + 1);
+                    }
+                    const input = {
+                      name: name.value,
+                      repo: repo.value.trim() || null,
+                      setup: setup.value || null,
+                      vars: parsed,
+                      allow: allow.value
+                        .split(/\s+/)
+                        .map((entry) => entry.trim())
+                        .filter(Boolean),
+                      secrets: [...secretsBox.children].map((row) => row.read()).filter(Boolean),
+                    };
+                    if (editing) await call("environment.update", { id: environment.id, input });
+                    else await call("environment.create", { input });
+                    dialog.close();
+                    toast(
+                      editing
+                        ? "Saved"
+                        : "Building the environment; it shows up in T3 Code when ready",
+                    );
+                  }),
+              },
+              editing ? "Save" : "Create",
+            ),
+          ),
+        );
+        dialog.addEventListener("close", () => dialog.remove());
+        document.body.append(dialog);
+        dialog.showModal();
+      }
+
+      function credentialDialog() {
+        const box = h("div");
+        secretRows(box, [], true)();
+        const dialog = h(
+          "dialog",
+          {},
+          h("h2", {}, "Add a credential"),
+          h(
+            "p",
+            { class: "hint" },
+            "Credentials apply to every environment. Pick a preset: the real value stays in berth and is added to requests on their way out, so agents never see it.",
+          ),
+          box,
+          h(
+            "div",
+            { class: "actions" },
+            h("button", { type: "button", onclick: () => dialog.close() }, "Cancel"),
+            h(
+              "button",
+              {
+                class: "primary",
+                onclick: (event) =>
+                  act(event.target, async () => {
+                    const input = box.firstChild.read();
+                    if (!input) throw new Error("name the credential");
+                    await call("credential.set", { input });
+                    dialog.close();
+                    toast("Saved; new chats use it");
+                  }),
+              },
+              "Save",
+            ),
+          ),
+        );
+        dialog.addEventListener("close", () => dialog.remove());
+        document.body.append(dialog);
+        dialog.showModal();
+      }
+
+      async function render() {
+        if (!localStorage.getItem("berth-admin")) return login();
+        let state;
+        try {
+          state = await call("describe");
+        } catch (error) {
+          if (localStorage.getItem("berth-admin")) toast(String(error.message || error));
+          return;
+        }
+        const pairing = h("div");
+        app.replaceChildren(
+          h(
+            "header",
+            {},
+            h("h1", {}, "berth"),
+            h(
+              "button",
+              {
+                onclick: () => {
+                  localStorage.removeItem("berth-admin");
+                  login();
+                },
+              },
+              "Sign out",
+            ),
+          ),
+          h(
+            "section",
+            {},
+            h("h2", {}, "Connect T3 Code"),
+            h(
+              "p",
+              { class: "hint" },
+              "Create a link and open it in a browser, or add it as an environment in the T3 Code app.",
+            ),
+            h(
+              "button",
+              {
+                class: "primary",
+                onclick: (event) =>
+                  act(event.target, async () => {
+                    const credential = await call("pair");
+                    pairing.replaceChildren(
+                      h("div", { class: "link" }, `${location.origin}/pair#token=${credential}`),
+                    );
+                  }),
+              },
+              "Create pairing link",
+            ),
+            pairing,
+          ),
+          h(
+            "section",
+            {},
+            h(
+              "div",
+              { class: "row", style: "justify-content:space-between" },
+              h("h2", {}, "Credentials"),
+              h("button", { onclick: credentialDialog }, "Add"),
+            ),
+            h(
+              "p",
+              { class: "hint" },
+              "Account-wide logins for agents and git. An environment's own secret with the same name wins.",
+            ),
+            state.credentials.length
+              ? h(
+                  "table",
+                  {},
+                  h(
+                    "tr",
+                    {},
+                    h("th", {}, "Name"),
+                    h("th", {}, "Delivered"),
+                    h("th", {}, "Hosts"),
+                    h("th", {}),
+                  ),
+                  state.credentials.map((secret) =>
+                    h(
+                      "tr",
+                      {},
+                      h("td", {}, secret.name),
+                      h(
+                        "td",
+                        {},
+                        secret.mode === "outbound"
+                          ? "injected on the way out"
+                          : "inside the sandbox",
+                      ),
+                      h("td", {}, secret.rules.map((rule) => rule.host).join(", ")),
+                      h(
+                        "td",
+                        {},
+                        h(
+                          "button",
+                          {
+                            class: "danger",
+                            onclick: (event) =>
+                              act(event.target, () =>
+                                call("credential.delete", { name: secret.name }),
+                              ),
+                          },
+                          "Remove",
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : h(
+                  "p",
+                  { class: "hint" },
+                  "None yet. Add your Claude, OpenAI or GitHub credential.",
+                ),
+          ),
+          h(
+            "section",
+            {},
+            h(
+              "div",
+              { class: "row", style: "justify-content:space-between" },
+              h("h2", {}, "Environments"),
+              h(
+                "button",
+                { class: "primary", onclick: () => environmentDialog() },
+                "New environment",
+              ),
+            ),
+            h("p", { class: "hint" }, "Each environment is a project in T3 Code."),
+            state.environments.length
+              ? h(
+                  "table",
+                  {},
+                  h(
+                    "tr",
+                    {},
+                    h("th", {}, "Name"),
+                    h("th", {}, "Repository"),
+                    h("th", {}, "Status"),
+                    h("th", {}, "Chats"),
+                    h("th", {}),
+                  ),
+                  state.environments.map((environment) =>
+                    h(
+                      "tr",
+                      {},
+                      h("td", {}, environment.name),
+                      h("td", {}, environment.repo || "—"),
+                      h(
+                        "td",
+                        {},
+                        statusTag(environment.status),
+                        environment.error ? h("div", { class: "error" }, environment.error) : null,
+                      ),
+                      h("td", {}, environment.chats),
+                      h(
+                        "td",
+                        {},
+                        h(
+                          "div",
+                          { class: "row" },
+                          h(
+                            "button",
+                            {
+                              disabled: environment.status === "building",
+                              onclick: () => environmentDialog(environment),
+                            },
+                            "Edit",
+                          ),
+                          h(
+                            "button",
+                            {
+                              disabled: environment.status === "building",
+                              onclick: (event) =>
+                                act(event.target, () =>
+                                  call("environment.update", {
+                                    id: environment.id,
+                                    input: { rebuild: true },
+                                  }),
+                                ),
+                            },
+                            "Rebuild",
+                          ),
+                          h(
+                            "button",
+                            {
+                              class: "danger",
+                              onclick: (event) =>
+                                confirm(`Delete ${environment.name} and all its chats?`) &&
+                                act(event.target, () =>
+                                  call("environment.delete", { id: environment.id }),
+                                ),
+                            },
+                            "Delete",
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : h("p", { class: "hint" }, "None yet."),
+          ),
+          h(
+            "section",
+            {},
+            h("h2", {}, "Sandboxes"),
+            h(
+              "p",
+              { class: "hint" },
+              "Sandboxes sleep on their own when idle and wake when a chat needs them.",
+            ),
+            h(
+              "table",
+              {},
+              h(
+                "tr",
+                {},
+                h("th", {}, "Sandbox"),
+                h("th", {}, "Environment"),
+                h("th", {}, "Kind"),
+                h("th", {}, "Status"),
+                h("th", {}, "Idle"),
+                h("th", {}),
+              ),
+              state.sandboxes
+                .filter((sandbox) => sandbox.kind !== "hub")
+                .map((sandbox) =>
+                  h(
+                    "tr",
+                    {},
+                    h("td", {}, sandbox.id),
+                    h("td", {}, sandbox.environment || "—"),
+                    h("td", {}, sandbox.kind),
+                    h("td", {}, statusTag(sandbox.status)),
+                    h("td", {}, `${sandbox.idleSeconds}s`),
+                    h(
+                      "td",
+                      {},
+                      h(
+                        "div",
+                        { class: "row" },
+                        sandbox.status === "running"
+                          ? h(
+                              "button",
+                              {
+                                onclick: (event) =>
+                                  act(event.target, () =>
+                                    call("sandbox.sleep", { id: sandbox.id }),
+                                  ),
+                              },
+                              "Sleep",
+                            )
+                          : h(
+                              "button",
+                              {
+                                onclick: (event) =>
+                                  act(event.target, () => call("sandbox.wake", { id: sandbox.id })),
+                              },
+                              "Wake",
+                            ),
+                      ),
+                    ),
+                  ),
+                ),
+            ),
+          ),
+        );
+      }
+
+      render();
+      setInterval(() => {
+        if (!document.querySelector("dialog") && localStorage.getItem("berth-admin")) render();
+      }, 10000);
+    </script>
+  </body>
+</html>

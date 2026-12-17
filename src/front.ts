@@ -1,4 +1,8 @@
 import { timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const page = readFileSync(join(import.meta.dir, "page.html"), "utf8");
 
 export interface FrontOptions {
   readonly host: string;
@@ -75,6 +79,17 @@ export function startFront(options: FrontOptions) {
     idleTimeout: 0,
     async fetch(request, server) {
       const url = new URL(request.url);
+      if (url.pathname === "/berth" || url.pathname === "/berth/") {
+        return new Response(page, {
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "content-security-policy":
+              "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+            "x-content-type-options": "nosniff",
+            "referrer-policy": "no-referrer",
+          },
+        });
+      }
       if (url.pathname === "/berth/admin") {
         const given = (request.headers.get("authorization") ?? "").replace(/^Bearer /, "");
         if (request.method !== "POST" || !sameToken(given, options.adminToken))

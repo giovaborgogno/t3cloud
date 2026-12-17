@@ -1,21 +1,12 @@
-export interface SandboxSecret {
-  readonly env: string;
-  readonly host: string;
-  readonly header: string;
-  readonly prefix: string;
-  readonly id: string;
-  readonly placeholder: string;
-}
-
 export interface SandboxSpec {
   readonly id: string;
   readonly workspace: string;
-  readonly repo?: string;
-  readonly setup?: string;
-  readonly env?: Record<string, string>;
-  readonly secrets?: readonly SandboxSecret[];
-  readonly allow?: readonly string[];
-  readonly image?: { readonly id: string; readonly workspace: string };
+  readonly repo?: string | null;
+  readonly setup?: string | null;
+  readonly env: Record<string, string>;
+  readonly rules: Record<string, Record<string, string>>;
+  readonly allow?: readonly string[] | null;
+  readonly image?: { readonly id: string; readonly workspace: string } | null;
   readonly capture?: boolean;
 }
 
@@ -39,7 +30,5 @@ export interface SandboxDriver {
   issueToken(handle: string): Promise<string>;
   isRunning(handle: string): Promise<boolean>;
   keepAlive?(handle: string): Promise<void>;
-  storeSecret?(name: string, value: string): Promise<{ id: string; placeholder: string }>;
-  forgetSecret?(id: string): Promise<void>;
   forgetImage?(id: string): Promise<void>;
 }

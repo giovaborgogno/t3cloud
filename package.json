@@ -9,7 +9,11 @@
     "routing:check": "bun run scripts/routing.ts --check"
   },
   "dependencies": {
+    "drizzle-orm": "1.0.0-rc.6",
     "e2b": "2.68.0",
     "t3": "0.1.16"
+  },
+  "devDependencies": {
+    "drizzle-kit": "1.0.0-rc.6"
   }
 }

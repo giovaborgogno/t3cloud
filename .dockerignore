@@ -1,0 +1,6 @@
+.git
+.run
+node_modules
+vendor
+dev
+*.log

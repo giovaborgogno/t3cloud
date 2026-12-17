@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -64,11 +64,13 @@ export function startHub(sandboxes: Sandboxes, port: number, secret: string) {
         out[tag] = (payload: unknown) => {
           if (tag === SHELL) return sandboxes.shell();
           const request = payload as any;
-        if (tag === "server.updateSettings")
-          return Effect.tryPromise({
-            try: () => sandboxes.updateSettings(payload),
-            catch: (error) => error,
-          }).pipe(Effect.orDie);
+          if (tag === "vcs.removeWorktree" && Sandboxes.isSessionWorkspace(request?.path))
+            return Effect.void;
+          if (tag === "server.updateSettings")
+            return Effect.tryPromise({
+              try: () => sandboxes.updateSettings(payload),
+              catch: (error) => error,
+            }).pipe(Effect.orDie);
           if (
             tag === "projects.mutate" &&
             request?.type === "project.create" &&
@@ -77,7 +79,10 @@ export function startHub(sandboxes: Sandboxes, port: number, secret: string) {
             return Effect.tryPromise({
               try: () =>
                 sandboxes
-                  .create(String(request.title ?? "project"), { mutation: request })
+                  .createEnvironment(
+                    { name: String(request.title ?? "project") },
+                    { mutation: request, wait: true },
+                  )
                   .then((created) => created.result),
               catch: (error) => error,
             }).pipe(Effect.orDie);
@@ -173,11 +178,15 @@ export function startHub(sandboxes: Sandboxes, port: number, secret: string) {
     }).pipe(Effect.provide(RpcSerialization.layerJson)) as any,
   );
 
-  NodeRuntime.runMain(
+  const fiber = Effect.runFork(
     Layer.launch(
       HttpRouter.serve(socketRoute as any).pipe(
         Layer.provide(NodeHttpServer.layer(createServer, { port, host: "127.0.0.1" })),
       ) as any,
     ) as any,
   );
+  fiber.addObserver((exit: any) => {
+    if (exit._tag === "Failure") console.error(`[berth] hub stopped: ${Cause.pretty(exit.cause)}`);
+    process.exit(1);
+  });
 }

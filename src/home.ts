@@ -47,15 +47,37 @@ export async function startHome(dir: string) {
     ["serve", "--host", "127.0.0.1", "--port", String(port), "--base-dir", baseDir],
     {
       cwd,
+      detached: true,
       stdio: ["ignore", "ignore", "inherit"],
     },
   );
+  const signal = (name: NodeJS.Signals) => {
+    try {
+      if (child.pid) process.kill(-child.pid, name);
+    } catch {}
+  };
+  const groupAlive = () => {
+    try {
+      return Boolean(child.pid) && process.kill(-(child.pid as number), 0);
+    } catch {
+      return false;
+    }
+  };
+  let stopping = false;
   child.once("exit", (code) => {
+    if (stopping) return;
     console.error(`[berth] home T3 server exited with code ${code}`);
     process.exit(1);
   });
-  const stop = () => void child.kill();
-  process.once("exit", stop);
+  const stop = async () => {
+    stopping = true;
+    signal("SIGTERM");
+    const deadline = Date.now() + 10_000;
+    while (Date.now() < deadline && groupAlive())
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    signal("SIGKILL");
+  };
+  process.once("exit", () => signal("SIGKILL"));
   const http = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline) {
@@ -64,7 +86,13 @@ export async function startHome(dir: string) {
       () => false,
     );
     if (up)
-      return { http, ws: `ws://127.0.0.1:${port}`, baseDir, token: await issueHomeToken(baseDir) };
+      return {
+        http,
+        ws: `ws://127.0.0.1:${port}`,
+        baseDir,
+        token: await issueHomeToken(baseDir),
+        stop,
+      };
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error("home T3 server did not start");
