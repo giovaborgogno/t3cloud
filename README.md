@@ -1,63 +1,137 @@
 # berth
 
-Cloud environments for T3 Code. One hub pairs with the official T3 Code apps as a single
-environment and routes each project and chat to the T3 server that owns it.
+Cloud environments for T3 Code. Each project runs in its own cloud sandbox that sleeps when
+you stop using it and wakes when you come back, with its disk and chats intact. The official
+T3 Code apps see all of it as one environment.
 
 Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.
 
-## Status
+## How it works
 
-Spike. What works today, against the official T3 Code 0.1.16 server and web interface:
+You run one process, the hub, on a machine you control. You pair T3 Code with it once, like
+any other environment. Behind it:
 
-- The hub serves all 279 T3 RPC methods without implementing any of them by hand. It loads
-  T3's own contracts and socket framing from a pinned commit (`T3_PIN`).
-- Each sandbox runs its own official `t3 serve`. The hub merges their chat lists and routes
-  calls by chat, project or workspace path. Every sandbox has a unique workspace root,
-  `/berth/<id>/workspace`, so a path names one sandbox.
-- Sandbox lifecycle with the local Docker driver: create, sleep when idle, wake on intent,
-  delete. A sleeping sandbox keeps its disk and stays in the chat list, also across a hub
-  restart. Only the methods in `src/wake.ts` wake a sandbox; any other call to a sleeping
-  sandbox waits until something wakes it. A sandbox with a running turn is not put to sleep.
-- A "home" T3 server that never sleeps answers the 131 methods that carry no routing key.
-- `routing/methods.json` is generated from the contracts. `bun run routing:check` fails when
-  T3 adds, removes or re-keys a method.
+- Every project is a sandbox running the official `t3 serve`. The hub routes each chat,
+  project and file call to the sandbox that owns it and merges their chat lists.
+- A sandbox with no activity for five minutes is paused. It is not paused while a turn is
+  running. A paused sandbox keeps its disk and stays in your chat list.
+- Opening a project or sending a message wakes its sandbox. On E2B that takes about a second.
+- Creating a project in T3 Code creates a sandbox. Deleting the project deletes it.
 
-Not built yet: drivers for hosted providers, the hub's own authentication and pairing (the
-admin endpoint and the socket trust whoever reaches the loopback port), resume cursors for
-the merged chat list, reading a sleeping chat's history without waking it, settings and
-provider sign-in shared across sandboxes, and snapshots built from a blueprint.
+The hub does not implement T3's protocol by hand. It loads T3's own contracts and socket
+framing from a pinned commit (`T3_PIN`), so it serves all 279 RPC methods.
 
-## Layout
+## Requirements
 
-- `src/hub.ts`: the hub, and its admin endpoint `POST /berth/admin`.
-- `src/sandboxes.ts`: sandbox state, the merged chat list, sleep and wake.
-- `src/drivers/`: the driver contract and the Docker driver.
-- `src/wake.ts`: the methods that wake a sleeping sandbox.
-- `images/sandbox/`: the sandbox image, an official `t3` release on Node.
-- `scripts/setup.sh`: fetches T3 Code at `T3_PIN` into `vendor/` and installs what the hub imports.
-- `scripts/routing.ts`: generates and checks the routing table.
-- `dev/`: test clients, a lifecycle check, a development HTTP front and a browser check.
+- [Bun](https://bun.sh) 1.4 or newer, Node 24 or newer, and git.
+- An [E2B](https://e2b.dev) account and API key. Sandboxes run on your account and you pay
+  E2B for them.
+- T3 Code 0.1.16 on the devices you pair.
 
-## Run
+## Set up
+
+```bash
+git clone https://github.com/giovaborgogno/berth && cd berth
+```
 
 ```bash
 bun run setup
 ```
 
 ```bash
-docker build --tag berth-sandbox:dev images/sandbox
+export E2B_API_KEY=...
 ```
 
-Start a home T3 server and issue a token for it with `t3 auth session issue --token-only`.
+Build the sandbox template once per E2B account. It holds Node, git, `t3`, Claude Code and
+Codex.
 
 ```bash
-BERTH_HOME_HTTP=http://127.0.0.1:43921 BERTH_HOME_TOKEN=... bun run hub
+bun run berth template
+```
+
+## Run
+
+Give the sandboxes the credentials your agents need, then start the hub. The hub copies
+these variables into every sandbox when they are set: `ANTHROPIC_API_KEY`,
+`CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `OPENAI_API_KEY` and `GITHUB_TOKEN`
+(used to clone and push private repositories). Change the list with `BERTH_SANDBOX_ENV`.
+
+```bash
+export CLAUDE_CODE_OAUTH_TOKEN=...
 ```
 
 ```bash
-curl -X POST 127.0.0.1:43918/berth/admin -d '{"op":"create","name":"my-project"}'
+bun run berth up
 ```
 
-The other operations are `list`, `sleep`, `wake` and `delete`, the last three with an `id`.
-`BERTH_IDLE_MS` sets how long a sandbox stays up without activity (default 300000).
-`bun run dev/lifecycle.ts` checks the whole cycle against a running hub.
+It prints a pairing link. Open it in a browser, or add it as an environment in the T3 Code
+app. Print a new link any time:
+
+```bash
+bun run berth pair
+```
+
+Create a sandbox from a repository, or create a project from T3 Code itself:
+
+```bash
+bun run berth create my-app --repo https://github.com/you/my-app.git
+```
+
+```bash
+bun run berth list
+```
+
+`berth sleep <id>`, `berth wake <id>` and `berth delete <id>` act on one sandbox.
+
+## Reach it from your phone
+
+The hub listens on `127.0.0.1:43918`. To pair a phone or another computer, put it on a
+private network you trust, such as Tailscale, and set:
+
+```bash
+BERTH_HOST=0.0.0.0 BERTH_PUBLIC_URL=http://your-machine:43918 bun run berth up
+```
+
+Do not expose the port to the open internet without TLS in front of it.
+
+## Settings
+
+| Variable                   | Default                                        | Meaning                              |
+| -------------------------- | ---------------------------------------------- | ------------------------------------ |
+| `BERTH_DRIVER`             | `e2b` when `E2B_API_KEY` is set, else `docker` | Where sandboxes run                  |
+| `BERTH_IDLE_MS`            | `300000`                                       | Idle time before a sandbox is paused |
+| `BERTH_PORT`, `BERTH_HOST` | `43918`, `127.0.0.1`                           | Where the hub listens                |
+| `BERTH_DIR`                | `~/.berth`                                     | Hub state, including sandbox tokens  |
+| `BERTH_E2B_TEMPLATE`       | `berth-sandbox`                                | E2B template name                    |
+| `BERTH_SANDBOX_ENV`        | see above                                      | Variables copied into sandboxes      |
+
+The Docker driver runs sandboxes as local containers, for trying berth without an account:
+`docker build --tag berth-sandbox:dev images/sandbox`.
+
+## Security
+
+- T3 Code clients authenticate against the hub's own T3 server, with the same pairing and
+  sessions as any T3 environment. The hub refuses a socket that server would refuse.
+- Every paired client has full access to every sandbox. There are no per-user permissions.
+- Sandbox servers are reachable at a public E2B address and protected by a T3 session token
+  that only the hub holds.
+- If the hub stops, E2B pauses each running sandbox within ten minutes.
+
+## Known limits
+
+- Provider status, models and settings shown in the app come from the hub's machine, not
+  from the sandboxes. Agents inside a sandbox sign in with the variables above.
+- T3 Code changes fast. A client much newer than `T3_PIN` may call methods the hub does not
+  know. `bun run routing:check` reports what changed after you move the pin.
+- A client that reconnects gets a fresh chat list instead of resuming from where it was.
+- No snapshots or blueprints yet: a new sandbox starts from the template plus your repository.
+
+## Layout
+
+- `src/cli.ts`: the `berth` command.
+- `src/hub.ts`: the RPC hub. `src/front.ts`: the public listener and authentication.
+- `src/home.ts`: the hub's own T3 server. `src/sandboxes.ts`: sandbox state, sleep and wake.
+- `src/drivers/`: the driver contract, and the E2B and Docker drivers.
+- `src/wake.ts`: the subscriptions that wake a sleeping sandbox.
+- `routing/methods.json`: how each T3 method is routed, generated by `scripts/routing.ts`.
+- `dev/lifecycle.ts`: checks the whole lifecycle against a running hub.
