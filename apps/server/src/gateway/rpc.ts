@@ -7,7 +7,7 @@ import { BerthError } from "@berth/contract";
 import * as schema from "../db/schema.ts";
 import { threadIdFromPath, threadRoot, type Fleet } from "../core/fleet.ts";
 import { assetThread, wrapAssetUrl } from "./assets.ts";
-import { projectIdFromPath, projectsOf, resolveProject } from "../core/projects.ts";
+import { scratchRoot, projectIdFromPath, projectsOf, resolveProject } from "../core/projects.ts";
 import type { Services } from "../core/services.ts";
 import type { ShellItem } from "../core/shell.ts";
 import { fromJson } from "../core/t3codec.ts";
@@ -259,7 +259,9 @@ export class Gateway {
   }
 
   async config(session: GatewaySession) {
+    const scratch = await scratchRoot(this.svc, session.organizationId);
     return {
+      ...(scratch ? { scratchWorkspaceRoot: scratch } : {}),
       environment: descriptor(this.svc.config),
       auth: {
         policy: "remote-reachable",

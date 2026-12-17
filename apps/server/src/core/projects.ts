@@ -94,3 +94,9 @@ export async function resolveProject(svc: Services, organizationId: string, proj
   if (anyRepository) return null;
   return { projectId, environmentId: projectId, organizationId, folder: "workspace" };
 }
+
+export async function scratchRoot(svc: Services, organizationId: string) {
+  const projects = await projectsOf(svc, organizationId);
+  const scratch = projects.find((project) => project.title === "scratch");
+  return scratch ? String(scratch.workspaceRoot) : null;
+}
