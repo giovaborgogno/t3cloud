@@ -425,10 +425,19 @@ export class Fleet {
     const token = await this.issueT3Token(account, ref, root);
     const upstream = await connectUpstream(endpoint, token);
     try {
-      const config = toJson(
-        "server.getConfig",
-        await Effect.runPromise(upstream.client["server.getConfig"]!({}) as Effect.Effect<unknown>),
-      ) as { providers: readonly Record<string, unknown>[] };
+      const checked = await Effect.runPromise(
+        (upstream.client["server.refreshProviders"]!({ cwd: workspace, fresh: true }) as Effect.Effect<unknown>).pipe(
+          Effect.timeout("90 seconds"),
+          Effect.map((answer) => toJson("server.refreshProviders", answer) as { providers: readonly Record<string, unknown>[] }),
+          Effect.catch(() => Effect.succeed(null)),
+        ),
+      );
+      const config =
+        checked ??
+        (toJson(
+          "server.getConfig",
+          await Effect.runPromise(upstream.client["server.getConfig"]!({}) as Effect.Effect<unknown>),
+        ) as { providers: readonly Record<string, unknown>[] });
       const enabled = new Set(settings.providers.enabled);
       const providers = config.providers.filter((provider) => enabled.has(String(provider.instanceId)));
       const repositories = [];

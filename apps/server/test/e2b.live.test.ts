@@ -98,6 +98,10 @@ describe.skipIf(!LIVE)("E2B, live", () => {
     expect(helloBuild.providers).toEqual(["codex"]);
     expect([...spoonBuild.providers].sort()).toEqual(["claudeAgent", "opencode"]);
 
+    const config = await rpc.call("server.getConfig", {});
+    const statuses = (config.exit!.value as { providers: Array<{ instanceId: string; message?: string }> }).providers;
+    expect(statuses.map((provider) => provider.message ?? "").filter((message) => message.includes("has not been checked"))).toEqual([]);
+
     const helloProject = await projectFor("hello");
     const spoonProject = await projectFor("spoon");
 
