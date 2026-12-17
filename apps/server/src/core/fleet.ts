@@ -774,9 +774,10 @@ export class Fleet {
       .where(eq(schema.thread.environmentId, environmentId));
     for (const thread of threads) await this.deleteThread(thread.id);
     const builds = await this.svc.db.select().from(schema.build).where(eq(schema.build.environmentId, environmentId));
-    for (const build of builds) {
-      await this.builds.get(build.id)?.catch(() => undefined);
-      if (!build.snapshotRef) continue;
+    for (const listed of builds) {
+      await this.builds.get(listed.id)?.catch(() => undefined);
+      const [build] = await this.svc.db.select().from(schema.build).where(eq(schema.build.id, listed.id));
+      if (!build?.snapshotRef) continue;
       const account = await this.account(build.organizationId).catch(() => null);
       if (account) await this.svc.provider.deleteSnapshot(account, build.snapshotRef).catch(() => undefined);
     }

@@ -50,7 +50,9 @@ describe.skipIf(!LIVE)("E2B, live", () => {
 
   afterAll(async () => {
     rpc?.close();
-    for (const id of environments) await owner.client.call(Ops.environmentsDelete, { id }).catch(() => undefined);
+    const all = owner ? await owner.client.call(Ops.environmentsList, {}).catch(() => []) : [];
+    for (const id of new Set([...environments, ...all.map((environment) => environment.id)]))
+      await owner.client.call(Ops.environmentsDelete, { id }).catch(() => undefined);
     await harness?.close();
   }, 180_000);
 

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Ops from "@berth/contract";
@@ -141,6 +141,17 @@ describe("environments", () => {
     expect((await failure(alice.client.call(Ops.environmentsGet, { id: environment.id }))).code).toBe("not_found");
     const left = await harness.berth.services.db.$client`select count(*)::int as n from build where environment_id = ${environment.id}`;
     expect(left[0].n).toBe(0);
+  }, 60_000);
+
+  test("deleting an environment while it builds still deletes the snapshot the build takes", async () => {
+    const snapshots = join(harness.config.localSandboxBase, "snapshots");
+    const running = await harness.berth.services.db.$client`select id from build where status in ('queued', 'running')`;
+    for (const row of running) await harness.berth.fleet.waitForBuild(row.id);
+    const before = existsSync(snapshots) ? readdirSync(snapshots).length : 0;
+    const created = await alice.client.call(Ops.environmentsCreate, { name: "hasty" });
+    expect(created.build?.status === "queued" || created.build?.status === "running").toBe(true);
+    await alice.client.call(Ops.environmentsDelete, { id: created.id });
+    expect(existsSync(snapshots) ? readdirSync(snapshots).length : 0).toBe(before);
   }, 60_000);
 });
 
