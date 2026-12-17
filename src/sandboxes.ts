@@ -1,0 +1,426 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as Socket from "effect/socket/Socket";
+import { WsRpcGroup } from "../vendor/t3code/packages/contracts/src/rpc.ts";
+import type { SandboxDriver } from "./drivers/types.ts";
+
+const SHELL = "orchestration.subscribeShell";
+
+type Status = "running" | "stopped" | "starting" | "stopping";
+
+interface Sandbox {
+  readonly id: string;
+  readonly name: string;
+  readonly handle: string | null;
+  readonly workspace: string | null;
+  token: string;
+  ws: string;
+  http: string;
+  status: Status;
+  lastActivity: number;
+  projects: Map<string, any>;
+  threads: Map<string, { location: "active" | "archive"; thread: any }>;
+}
+
+interface Live {
+  readonly client: any;
+  readonly scope: Scope.Closeable;
+}
+
+interface Stored {
+  id: string;
+  name: string;
+  handle: string;
+  workspace: string;
+  token: string;
+  projects?: any[];
+  threads?: Array<{ location: "active" | "archive"; thread: any }>;
+}
+
+export interface HomeServer {
+  readonly ws: string;
+  readonly http: string;
+  readonly token: string;
+}
+
+export class SandboxAsleep extends Error {
+  constructor(readonly sandboxId: string) {
+    super(`sandbox ${sandboxId} is asleep`);
+  }
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export class Sandboxes {
+  static readonly HOME = "home";
+  private readonly sandboxes = new Map<string, Sandbox>();
+  private readonly live = new Map<string, Live>();
+  private readonly transitions = new Map<string, Promise<void>>();
+  private readonly waiters = new Map<string, Array<() => void>>();
+  private readonly events = Effect.runSync(PubSub.unbounded<any>());
+  private sequence = 0;
+
+  constructor(
+    private readonly driver: SandboxDriver,
+    private readonly home: HomeServer,
+    private readonly statePath: string,
+    private readonly idleMs: number,
+  ) {}
+
+  async boot() {
+    this.sandboxes.set(
+      Sandboxes.HOME,
+      this.record(Sandboxes.HOME, "home", null, null, this.home.token, this.home),
+    );
+    await this.connect(Sandboxes.HOME);
+    const stored: Stored[] = await readFile(this.statePath, "utf8").then(JSON.parse, () => []);
+    for (const entry of stored) {
+      const sandbox = this.record(
+        entry.id,
+        entry.name,
+        entry.handle,
+        entry.workspace,
+        entry.token,
+        { ws: "", http: "" },
+      );
+      sandbox.status = "stopped";
+      for (const project of entry.projects ?? []) sandbox.projects.set(project.id, project);
+      for (const known of entry.threads ?? []) sandbox.threads.set(known.thread.id, known);
+      this.sandboxes.set(entry.id, sandbox);
+      const running = await this.driver.isRunning(entry.handle).catch(() => false);
+      if (running) await this.resume(entry.id);
+    }
+    setInterval(() => void this.sweep(), 1000);
+  }
+
+  list() {
+    return [...this.sandboxes.values()].map((sandbox) => ({
+      id: sandbox.id,
+      name: sandbox.name,
+      status: sandbox.status,
+      projects: sandbox.projects.size,
+      threads: sandbox.threads.size,
+      idleSeconds: Math.round((Date.now() - sandbox.lastActivity) / 1000),
+    }));
+  }
+
+  ownerOfThread(threadId: string) {
+    for (const sandbox of this.sandboxes.values())
+      if (sandbox.threads.has(threadId)) return sandbox.id;
+    return undefined;
+  }
+
+  ownerOfProject(projectId: string) {
+    for (const sandbox of this.sandboxes.values())
+      if (sandbox.projects.has(projectId)) return sandbox.id;
+    return undefined;
+  }
+
+  ownerOfPath(path: string) {
+    for (const sandbox of this.sandboxes.values()) {
+      for (const project of sandbox.projects.values()) {
+        if (path === project.workspaceRoot || path.startsWith(`${project.workspaceRoot}/`))
+          return sandbox.id;
+      }
+    }
+    return undefined;
+  }
+
+  touch(id: string) {
+    const sandbox = this.sandboxes.get(id);
+    if (sandbox) sandbox.lastActivity = Date.now();
+  }
+
+  statusOf(id: string) {
+    return this.sandboxes.get(id)?.status;
+  }
+
+  async client(id: string, wake: boolean): Promise<any> {
+    const sandbox = this.sandboxes.get(id);
+    if (!sandbox) throw new Error(`unknown sandbox ${id}`);
+    await this.transitions.get(id);
+    if (sandbox.status === "stopped") {
+      if (!wake) throw new SandboxAsleep(id);
+      await this.resume(id);
+    }
+    if (wake) this.touch(id);
+    return this.live.get(id)!.client;
+  }
+
+  whenRunning(id: string): Promise<any> {
+    const sandbox = this.sandboxes.get(id);
+    if (!sandbox) return Promise.reject(new Error(`unknown sandbox ${id}`));
+    if (sandbox.status === "running") return Promise.resolve(this.live.get(id)!.client);
+    return new Promise<void>((resolve) => {
+      this.waiters.set(id, [...(this.waiters.get(id) ?? []), resolve]);
+    }).then(() => this.whenRunning(id));
+  }
+
+  shell() {
+    const manager = this;
+    return Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(manager.events);
+        return Stream.concat(
+          Stream.fromIterable([manager.snapshot(), { kind: "synchronized" }]),
+          Stream.fromSubscription(subscription),
+        );
+      }),
+    );
+  }
+
+  async create(name: string) {
+    const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${crypto.randomUUID().slice(0, 6)}`;
+    const workspace = `/berth/${id}/workspace`;
+    const handle = await this.driver.create({ id, workspace });
+    const sandbox = this.record(id, name, handle, workspace, "", { ws: "", http: "" });
+    sandbox.status = "starting";
+    this.sandboxes.set(id, sandbox);
+    Object.assign(sandbox, await this.driver.endpoint(handle));
+    await this.untilHttp(`${sandbox.http}/`, {});
+    sandbox.token = await this.driver.issueToken(handle);
+    await this.untilReady(sandbox);
+    await this.connect(id);
+    await this.persist();
+    const client = this.live.get(id)!.client;
+    await Effect.runPromise(
+      client["projects.mutate"]({
+        type: "project.create",
+        commandId: crypto.randomUUID(),
+        projectId: crypto.randomUUID(),
+        title: name,
+        workspaceRoot: workspace,
+      }),
+    );
+    return { id, workspace };
+  }
+
+  async remove(id: string) {
+    const sandbox = this.sandboxes.get(id);
+    if (!sandbox?.handle) throw new Error(`unknown sandbox ${id}`);
+    await this.disconnect(id);
+    await this.driver.delete(sandbox.handle);
+    for (const [threadId, entry] of sandbox.threads)
+      this.publish({ kind: "thread.removed", location: entry.location, threadId });
+    for (const projectId of sandbox.projects.keys())
+      this.publish({ kind: "project.removed", projectId });
+    this.sandboxes.delete(id);
+    await this.persist();
+  }
+
+  suspend(id: string) {
+    return this.transition(id, async (sandbox) => {
+      if (sandbox.status !== "running" || !sandbox.handle) return;
+      sandbox.status = "stopping";
+      await this.disconnect(id);
+      await this.driver.stop(sandbox.handle);
+      sandbox.status = "stopped";
+      await this.persist();
+      console.log(`[berth] ${id} asleep`);
+    });
+  }
+
+  resume(id: string) {
+    return this.transition(id, async (sandbox) => {
+      if (sandbox.status === "running" || !sandbox.handle) return;
+      const started = Date.now();
+      sandbox.status = "starting";
+      if (!(await this.driver.isRunning(sandbox.handle))) await this.driver.start(sandbox.handle);
+      Object.assign(sandbox, await this.driver.endpoint(sandbox.handle));
+      await this.untilReady(sandbox);
+      await this.connect(id);
+      console.log(`[berth] ${id} awake in ${Date.now() - started} ms`);
+    });
+  }
+
+  private record(
+    id: string,
+    name: string,
+    handle: string | null,
+    workspace: string | null,
+    token: string,
+    endpoint: { ws: string; http: string },
+  ): Sandbox {
+    return {
+      id,
+      name,
+      handle,
+      workspace,
+      token,
+      ws: endpoint.ws,
+      http: endpoint.http,
+      status: "starting",
+      lastActivity: Date.now(),
+      projects: new Map(),
+      threads: new Map(),
+    };
+  }
+
+  private transition(id: string, step: (sandbox: Sandbox) => Promise<void>) {
+    const sandbox = this.sandboxes.get(id);
+    if (!sandbox) return Promise.reject(new Error(`unknown sandbox ${id}`));
+    const next = (this.transitions.get(id) ?? Promise.resolve()).then(() => step(sandbox));
+    const settled = next.catch(() => undefined);
+    this.transitions.set(id, settled);
+    void settled.then(() => {
+      if (this.transitions.get(id) === settled) this.transitions.delete(id);
+    });
+    return next;
+  }
+
+  private async connect(id: string) {
+    const sandbox = this.sandboxes.get(id)!;
+    const scope = Effect.runSync(Scope.make());
+    const protocol = RpcClient.layerProtocolSocket().pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          Socket.layerWebSocket(`${sandbox.ws}/ws?orchestrationProtocol=2`).pipe(
+            Layer.provide(
+              Layer.succeed(
+                Socket.WebSocketConstructor,
+                (url: string) =>
+                  new WebSocket(url, {
+                    headers: { authorization: `Bearer ${sandbox.token}` },
+                  } as any),
+              ),
+            ),
+          ),
+          RpcSerialization.layerJson,
+        ),
+      ),
+    );
+    const context = await Effect.runPromise(Layer.buildWithScope(protocol, scope));
+    const client: any = await Effect.runPromise(
+      RpcClient.make(WsRpcGroup).pipe(
+        Effect.provide(context),
+        Effect.provideService(Scope.Scope, scope),
+      ),
+    );
+    this.live.set(id, { client, scope });
+    sandbox.status = "running";
+    sandbox.lastActivity = Date.now();
+    Effect.runFork(
+      Stream.runForEach(client[SHELL]({}) as Stream.Stream<any>, (item) =>
+        Effect.sync(() => this.apply(sandbox, item)),
+      ).pipe(Effect.provideService(Scope.Scope, scope), Effect.ignore) as any,
+    );
+    for (const resolve of this.waiters.get(id) ?? []) resolve();
+    this.waiters.delete(id);
+  }
+
+  private async disconnect(id: string) {
+    const live = this.live.get(id);
+    this.live.delete(id);
+    if (live) await Effect.runPromise(Scope.close(live.scope, Exit.void));
+  }
+
+  private apply(sandbox: Sandbox, item: any) {
+    sandbox.lastActivity = Date.now();
+    if (item.kind === "snapshot") {
+      const fresh = new Map<string, { location: "active" | "archive"; thread: any }>();
+      for (const thread of item.snapshot.threads)
+        fresh.set(thread.id, { location: "active", thread });
+      for (const thread of item.snapshot.archivedThreads)
+        fresh.set(thread.id, { location: "archive", thread });
+      for (const project of item.snapshot.projects) {
+        sandbox.projects.set(project.id, project);
+        this.publish({ kind: "project.updated", project });
+      }
+      for (const [threadId, entry] of fresh) {
+        sandbox.threads.set(threadId, entry);
+        this.publish({ kind: "thread.updated", location: entry.location, thread: entry.thread });
+      }
+      return;
+    }
+    if (item.kind === "project.updated") sandbox.projects.set(item.project.id, item.project);
+    else if (item.kind === "project.removed") sandbox.projects.delete(item.projectId);
+    else if (item.kind === "thread.updated")
+      sandbox.threads.set(item.thread.id, { location: item.location, thread: item.thread });
+    else if (item.kind === "thread.patched") {
+      const known = sandbox.threads.get(item.threadId);
+      if (known) known.thread = { ...known.thread, ...item.patch };
+      if (known) known.location = item.location;
+    } else if (item.kind === "thread.removed") sandbox.threads.delete(item.threadId);
+    else return;
+    this.publish(item);
+  }
+
+  private publish(item: any) {
+    Effect.runFork(PubSub.publish(this.events, { ...item, sequence: ++this.sequence }));
+  }
+
+  private snapshot() {
+    const entries = [...this.sandboxes.values()].flatMap((sandbox) => [
+      ...sandbox.threads.values(),
+    ]);
+    return {
+      kind: "snapshot",
+      snapshot: {
+        schemaVersion: 2,
+        snapshotSequence: this.sequence,
+        threads: entries
+          .filter((entry) => entry.location === "active")
+          .map((entry) => entry.thread),
+        archivedThreads: entries
+          .filter((entry) => entry.location === "archive")
+          .map((entry) => entry.thread),
+        projects: [...this.sandboxes.values()].flatMap((sandbox) => [...sandbox.projects.values()]),
+      },
+    };
+  }
+
+  private async sweep() {
+    for (const sandbox of this.sandboxes.values()) {
+      if (!sandbox.handle || sandbox.status !== "running" || this.transitions.has(sandbox.id))
+        continue;
+      const busy = [...sandbox.threads.values()].some((entry) => entry.thread.activeRunId);
+      if (busy) sandbox.lastActivity = Date.now();
+      else if (Date.now() - sandbox.lastActivity > this.idleMs)
+        await this.suspend(sandbox.id).catch(console.error);
+    }
+  }
+
+  private async untilReady(sandbox: Sandbox) {
+    await this.untilHttp(`${sandbox.http}/api/orchestration/shell`, {
+      authorization: `Bearer ${sandbox.token}`,
+      "x-t3-orchestration-protocol": "2",
+    });
+  }
+
+  private async untilHttp(url: string, headers: Record<string, string>) {
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      const ok = await fetch(url, { headers }).then(
+        (response) => response.ok,
+        () => false,
+      );
+      if (ok) return;
+      await sleep(150);
+    }
+    throw new Error(`timed out waiting for ${url}`);
+  }
+
+  private async persist() {
+    const stored: Stored[] = [...this.sandboxes.values()]
+      .filter((sandbox) => sandbox.handle && sandbox.workspace)
+      .map((sandbox) => ({
+        id: sandbox.id,
+        name: sandbox.name,
+        handle: sandbox.handle!,
+        workspace: sandbox.workspace!,
+        token: sandbox.token,
+        projects: [...sandbox.projects.values()],
+        threads: [...sandbox.threads.values()],
+      }));
+    await mkdir(dirname(this.statePath), { recursive: true });
+    await writeFile(this.statePath, JSON.stringify(stored, null, 2), { mode: 0o600 });
+  }
+}
