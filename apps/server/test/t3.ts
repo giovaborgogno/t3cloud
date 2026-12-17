@@ -1,0 +1,59 @@
+import * as Ops from "@berth/contract";
+import type { Harness, Member } from "./harness.ts";
+import { RawRpc } from "./rpc.ts";
+
+export async function pair(harness: Harness, member: Member) {
+  const pairing = await member.client.call(Ops.connectionsCreate, {});
+  const response = await fetch(`${harness.url}/oauth/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+      subject_token: pairing.code,
+      subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap",
+      requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
+      client_label: "test",
+    }),
+  });
+  if (!response.ok) throw new Error(`pairing failed: ${response.status}`);
+  const token = ((await response.json()) as { access_token: string }).access_token;
+  return { token, code: pairing.code };
+}
+
+export async function ticket(harness: Harness, token: string) {
+  const response = await fetch(`${harness.url}/api/auth/websocket-ticket/rpc`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}` },
+  });
+  return { status: response.status, body: (await response.json()) as { ticket: string } };
+}
+
+export async function openRpc(harness: Harness, token: string) {
+  const { body } = await ticket(harness, token);
+  return RawRpc.open(`${harness.url.replace("http", "ws")}/ws?wsTicket=${body.ticket}&orchestrationProtocol=2`);
+}
+
+export async function readyEnvironment(member: Member, name: string, input: Partial<Ops.InputOf<typeof Ops.environmentsCreate>> = {}) {
+  const created = await member.client.call(Ops.environmentsCreate, { name, ...input });
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    const environment = await member.client.call(Ops.environmentsGet, { id: created.id });
+    if (environment.readyBuild) return environment;
+    if (environment.build?.status === "failed") throw new Error(`build failed: ${environment.build.error}`);
+    if (Date.now() > deadline) throw new Error("build did not finish");
+    await Bun.sleep(200);
+  }
+}
+
+export function launchPayload(projectId: string, threadId = crypto.randomUUID()) {
+  return {
+    commandId: crypto.randomUUID(),
+    threadId,
+    projectId,
+    title: "test thread",
+    modelSelection: { instanceId: "codex", model: "gpt-5" },
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    workspaceStrategy: { type: "root" },
+  };
+}

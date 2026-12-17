@@ -8,6 +8,7 @@ import type { SandboxAccount, SandboxProvider } from "../sandbox/provider.ts";
 import { SandboxCommandFailed } from "../sandbox/provider.ts";
 import { connectUpstream, shellQuote, untilHttp, type T3Client, type Upstream } from "../sandbox/upstream.ts";
 import { allowOut } from "./network.ts";
+import { toJson } from "./t3codec.ts";
 import type { Services } from "./services.ts";
 import { storableShell, type ShellHub } from "./shell.ts";
 
@@ -79,6 +80,7 @@ export class Fleet {
 
   async stop() {
     if (this.timer) clearInterval(this.timer);
+    await Promise.race([Promise.allSettled([...this.builds.values()]), Bun.sleep(15_000)]);
     for (const awake of [...this.awake.values()]) await awake.upstream.close().catch(() => undefined);
     this.awake.clear();
   }
@@ -188,7 +190,9 @@ export class Fleet {
       })
       .returning();
     const build = created!;
-    const run = this.runBuild(build).finally(() => this.builds.delete(build.id));
+    const run = this.runBuild(build)
+      .catch((error) => console.error(`[berth] build ${build.id} could not record its result`, error))
+      .finally(() => this.builds.delete(build.id));
     this.builds.set(build.id, run);
     return build;
   }
@@ -226,6 +230,7 @@ export class Fleet {
         .set({ status: "running", startedAt: new Date() })
         .where(eq(schema.build.id, build.id));
       const account = await this.account(build.organizationId);
+      await this.svc.provider.prepare(account, this.svc.config.e2bTemplate, this.svc.config.t3Version, log);
       log(`Starting a sandbox for build #${build.number}`);
       ref = await provider.create(account, {
         source: { kind: "template", name: this.svc.config.e2bTemplate },
@@ -376,9 +381,10 @@ export class Fleet {
     const token = await this.issueT3Token(account, ref, root);
     const upstream = await connectUpstream(endpoint, token);
     try {
-      const config = (await Effect.runPromise(
-        upstream.client["server.getConfig"]!({}) as Effect.Effect<{ providers: readonly { instanceId: string }[] }>,
-      )) as { providers: readonly Record<string, unknown>[] };
+      const config = toJson(
+        "server.getConfig",
+        await Effect.runPromise(upstream.client["server.getConfig"]!({}) as Effect.Effect<unknown>),
+      ) as { providers: readonly Record<string, unknown>[] };
       const enabled = new Set(settings.providers.enabled);
       const providers = config.providers.filter((provider) => enabled.has(String(provider.instanceId)));
       const repositories = [];
@@ -395,13 +401,10 @@ export class Fleet {
         const [branch, head] = git.stdout.trim().split("\n");
         repositories.push({ id, folder, branch: branch || null, head: head || null });
       }
-      return {
-        providers: JSON.parse(JSON.stringify(providers, (_key, value) => (typeof value === "bigint" ? Number(value) : value))),
-        repositories,
-      };
+      return { providers, repositories };
     } finally {
       await upstream.close().catch(() => undefined);
-      await this.svc.provider.exec(account, ref, `pkill -f "t3 serve" || true`).catch(() => undefined);
+      await this.svc.provider.exec(account, ref, `pkill -f -- ${shellQuote(`--base-dir ${root}/home`)} || true`).catch(() => undefined);
     }
   }
 
@@ -563,7 +566,13 @@ export class Fleet {
     this.settle(threadId, true);
     const shell = upstream.client["orchestration.subscribeShell"]!({}) as Stream.Stream<Record<string, unknown>>;
     Effect.runFork(
-      Stream.runForEach(shell, (item) => Effect.promise(() => this.applyShell(awake, item))).pipe(
+      Stream.runForEach(shell, (item) =>
+        Effect.promise(() =>
+          this.applyShell(awake, toJson("orchestration.subscribeShell", item) as Record<string, unknown>).catch((error) =>
+            console.error("[berth] shell update failed", error),
+          ),
+        ),
+      ).pipe(
         Effect.catchCause(() => Effect.void),
       ) as Effect.Effect<void>,
     );
@@ -595,7 +604,7 @@ export class Fleet {
     await this.svc.db
       .update(schema.thread)
       .set({
-        shell: storableShell(JSON.parse(JSON.stringify(thread))),
+        shell: storableShell(thread),
         title: cipher.seal(title, `thread-title:${awake.threadId}`),
         archived,
         lastActiveAt: new Date(),
@@ -611,7 +620,7 @@ export class Fleet {
       this.shells.publish(awake.organizationId, {
         kind: "thread.updated",
         location: "active",
-        thread: JSON.parse(JSON.stringify(thread)),
+        thread,
       });
   }
 

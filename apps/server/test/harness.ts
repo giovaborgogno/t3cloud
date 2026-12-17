@@ -1,0 +1,110 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SQL } from "bun";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { BerthClient } from "@berth/contract";
+import { readConfig, type Config } from "../src/config.ts";
+import { createBerth, serve, type Berth } from "../src/server.ts";
+
+const ADMIN_URL = process.env.BERTH_TEST_ADMIN_URL ?? "postgres://berth:berth@127.0.0.1:5433/berth";
+
+export interface Harness {
+  readonly berth: Berth;
+  readonly url: string;
+  readonly config: Config;
+  readonly signUp: (email: string, name?: string) => Promise<Member>;
+  readonly close: () => Promise<void>;
+}
+
+export interface Member {
+  readonly email: string;
+  readonly cookie: string;
+  readonly bearer: string;
+  readonly client: BerthClient;
+  readonly userId: string;
+}
+
+async function freshDatabase(name: string) {
+  const admin = new SQL(ADMIN_URL);
+  await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+  await admin.unsafe(`CREATE DATABASE "${name}"`);
+  await admin.close();
+  const url = new URL(ADMIN_URL);
+  url.pathname = `/${name}`;
+  return url.toString();
+}
+
+export async function startHarness(overrides: Record<string, string> = {}): Promise<Harness> {
+  const name = `berth_test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+  const databaseUrl = await freshDatabase(name);
+  const sandboxes = mkdtempSync(join(tmpdir(), "berth-test-"));
+  const port = 20000 + Math.floor(Math.random() * 20000);
+  const config = readConfig({
+    PORT: String(port),
+    BERTH_URL: `http://127.0.0.1:${port}`,
+    DATABASE_URL: databaseUrl,
+    BERTH_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
+    BERTH_DEV_LOGIN: "1",
+    BERTH_SANDBOX: "local",
+    BERTH_LOCAL_SANDBOX_DIR: sandboxes,
+    ...overrides,
+  });
+  const berth = await createBerth(config);
+  const fiber = serve(berth, port, "127.0.0.1");
+  const url = config.publicUrl;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const ok = await fetch(`${url}/healthz`).then((response) => response.ok, () => false);
+    if (ok) break;
+    await Bun.sleep(50);
+  }
+  const signUp = async (email: string, name = email.split("@")[0]!) => {
+    const response = await fetch(`${url}/berth/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: url },
+      body: JSON.stringify({ email, password: "correct-horse-battery", name }),
+    });
+    if (!response.ok) throw new Error(`sign-up failed: ${response.status} ${await response.text()}`);
+    const body = (await response.json()) as { token: string; user: { id: string } };
+    const cookie = response.headers
+      .getSetCookie()
+      .map((value) => value.split(";")[0])
+      .join("; ");
+    return {
+      email,
+      cookie,
+      bearer: body.token,
+      userId: body.user.id,
+      client: new BerthClient({ baseUrl: url, bearer: body.token }),
+    };
+  };
+  return {
+    berth,
+    url,
+    config,
+    signUp,
+    close: async () => {
+      await Effect.runPromise(Fiber.interrupt(fiber));
+      if (config.sandboxProvider === "local")
+        for (const sandbox of await berth.services.provider.list({ provider: "local", apiKey: "" }))
+          await berth.services.provider.kill({ provider: "local", apiKey: "" }, sandbox.ref).catch(() => undefined);
+      await berth.stop();
+      rmSync(sandboxes, { recursive: true, force: true });
+      const admin = new SQL(ADMIN_URL);
+      await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);
+      await admin.close();
+    },
+  };
+}
+
+export async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  let last = await read();
+  while (!done(last)) {
+    if (Date.now() > deadline) throw new Error(`timed out; last value: ${JSON.stringify(last)}`);
+    await Bun.sleep(100);
+    last = await read();
+  }
+  return last;
+}

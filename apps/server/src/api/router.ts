@@ -87,14 +87,26 @@ export function makeApi(svc: Services, auth: Auth, usecases: UseCases) {
       const match = route.regex.exec(path)!;
       const raw: Record<string, unknown> = {};
       route.names.forEach((name, index) => (raw[name] = decodeURIComponent(match[index + 1]!)));
+      const codec = jsonCodec(route.op.input);
+      const decode = (value: Record<string, unknown>) =>
+        Schema.decodeUnknownExit(codec)(value, { onExcessProperty: "error" });
+      let decoded;
       if (request.method === "GET" || request.method === "DELETE") {
-        for (const [key, value] of new URL(request.url).searchParams) {
-          if (route.names.includes(key)) continue;
-          try {
-            raw[key] = /^[\[{0-9tfn"-]/.test(value) && value !== "" ? JSON.parse(value) : value;
-          } catch {
-            raw[key] = value;
-          }
+        const query = [...new URL(request.url).searchParams].filter(([key]) => !route.names.includes(key));
+        const asText = { ...raw, ...Object.fromEntries(query) };
+        decoded = decode(asText);
+        if (decoded._tag === "Failure") {
+          const parsed = Object.fromEntries(
+            query.map(([key, value]) => {
+              try {
+                return [key, JSON.parse(value)];
+              } catch {
+                return [key, value];
+              }
+            }),
+          );
+          const second = decode({ ...raw, ...parsed });
+          if (second._tag === "Success") decoded = second;
         }
       } else {
         const text = await request.text();
@@ -103,8 +115,8 @@ export function makeApi(svc: Services, auth: Auth, usecases: UseCases) {
         if (typeof body !== "object" || body === null || Array.isArray(body))
           throw new BerthError("invalid_input", "The body must be a JSON object.");
         for (const [key, value] of Object.entries(body)) if (!route.names.includes(key)) raw[key] = value;
+        decoded = decode(raw);
       }
-      const decoded = Schema.decodeUnknownExit(jsonCodec(route.op.input))(raw, { onExcessProperty: "error" });
       if (decoded._tag === "Failure")
         throw new BerthError("invalid_input", String(decoded.cause).replace(/^SchemaError\(/, "").replace(/\)$/, "").slice(0, 1000));
       const output = await route.handler(actor, decoded.value);

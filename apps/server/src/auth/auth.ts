@@ -23,6 +23,7 @@ export function makeAuth(config: Config, db: Database, hooks: AuthHooks) {
     basePath: "/berth/auth",
     secret,
     trustedOrigins: [config.publicUrl],
+    advanced: { disableOriginCheck: false, disableCSRFCheck: false },
     database: drizzleAdapter(db, { provider: "pg", schema }),
     emailAndPassword: { enabled: config.devLogin, autoSignIn: true },
     socialProviders: {

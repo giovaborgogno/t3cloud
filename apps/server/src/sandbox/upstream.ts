@@ -15,7 +15,27 @@ export interface Upstream {
   readonly close: () => Promise<void>;
 }
 
-export async function connectUpstream(endpoint: SandboxEndpoint, token: string): Promise<Upstream> {
+export async function connectUpstream(endpoint: SandboxEndpoint, token: string, attempts = 20): Promise<Upstream> {
+  let last: unknown;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const upstream = await openUpstream(endpoint, token);
+    const probed = await Effect.runPromise(
+      (upstream.client["server.probe"]!({}) as Effect.Effect<unknown, unknown>).pipe(Effect.timeout("10 seconds")),
+    ).then(
+      () => true,
+      (error: unknown) => {
+        last = error;
+        return false;
+      },
+    );
+    if (probed) return upstream;
+    await upstream.close().catch(() => undefined);
+    await Bun.sleep(300);
+  }
+  throw new Error(`could not open the sandbox's T3 socket: ${String(last)}`);
+}
+
+async function openUpstream(endpoint: SandboxEndpoint, token: string): Promise<Upstream> {
   const scope = Effect.runSync(Scope.make());
   const headers = { ...endpoint.headers, authorization: `Bearer ${token}` };
   const protocol = RpcClient.layerProtocolSocket().pipe(

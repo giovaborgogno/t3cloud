@@ -28,10 +28,20 @@ if (check) {
   process.exit(0);
 }
 
+const git = (...args: string[]) => {
+  const result = Bun.spawnSync(["git", "-C", source, ...args], { env: { ...process.env, GIT_LFS_SKIP_SMUDGE: "1" } });
+  if (result.exitCode !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr.toString()}`);
+  return result.stdout.toString().trim();
+};
+mkdirSync(source, { recursive: true });
+if (!existsSync(join(source, ".git"))) {
+  git("init", "-q");
+  git("remote", "add", "origin", "https://github.com/pingdotgg/t3code");
+}
 const head = Bun.spawnSync(["git", "-C", source, "rev-parse", "HEAD"]).stdout.toString().trim();
 if (head !== pin) {
-  console.error(`vendor/t3code is at ${head || "nothing"}, expected ${pin}: run bun run setup first`);
-  process.exit(1);
+  git("fetch", "-q", "--depth", "1", "origin", pin);
+  git("checkout", "-q", "FETCH_HEAD");
 }
 
 const contracts = join(target, "contracts", "src");

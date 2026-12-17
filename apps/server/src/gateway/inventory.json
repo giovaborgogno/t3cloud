@@ -149,25 +149,6 @@
     "policy": "static",
     "stream": true
   },
-  "issueTrackers.bindProject": {
-    "key": "project",
-    "policy": "deny",
-    "stream": false
-  },
-  "issueTrackers.connect": {
-    "key": "global",
-    "policy": "deny",
-    "stream": false
-  },
-  "issueTrackers.list": {
-    "answer": {
-      "bindings": {},
-      "trackers": []
-    },
-    "key": "global",
-    "policy": "static",
-    "stream": false
-  },
   "issues.candidates": {
     "key": "project",
     "policy": "deny",
@@ -229,6 +210,25 @@
   "issues.update": {
     "key": "project",
     "policy": "deny",
+    "stream": false
+  },
+  "issueTrackers.bindProject": {
+    "key": "project",
+    "policy": "deny",
+    "stream": false
+  },
+  "issueTrackers.connect": {
+    "key": "global",
+    "policy": "deny",
+    "stream": false
+  },
+  "issueTrackers.list": {
+    "answer": {
+      "bindings": {},
+      "trackers": []
+    },
+    "key": "global",
+    "policy": "static",
     "stream": false
   },
   "mcpApps.callTool": {
@@ -359,15 +359,15 @@
     "policy": "thread",
     "stream": false
   },
-  "orchestration.searchThreadStream": {
-    "key": "thread",
-    "policy": "thread",
-    "stream": true
-  },
   "orchestration.searchThreads": {
     "key": "global",
     "policy": "native",
     "stream": false
+  },
+  "orchestration.searchThreadStream": {
+    "key": "thread",
+    "policy": "thread",
+    "stream": true
   },
   "orchestration.stopWorkflow": {
     "key": "thread",
@@ -749,12 +749,12 @@
     "policy": "deny",
     "stream": false
   },
-  "pullRequests.reviewGuide": {
+  "pullRequests.reviewerCandidates": {
     "key": "project",
     "policy": "deny",
     "stream": false
   },
-  "pullRequests.reviewerCandidates": {
+  "pullRequests.reviewGuide": {
     "key": "project",
     "policy": "deny",
     "stream": false

@@ -1,4 +1,5 @@
-import { CommandExitError, Sandbox } from "e2b";
+import { createHash } from "node:crypto";
+import { CommandExitError, Sandbox, Template } from "e2b";
 import type {
   CreateSandbox,
   ExecOptions,
@@ -13,15 +14,44 @@ export const SANDBOX_TIMEOUT_MS = 10 * 60 * 1000;
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 const TRAFFIC_HEADER = "e2b-traffic-access-token";
 
+export function templateRecipe(t3Version: string) {
+  return Template()
+    .fromNodeImage("24")
+    .aptInstall(["git", "curl", "ca-certificates", "procps", "ripgrep"])
+    .npmInstall([`t3@${t3Version}`, "@anthropic-ai/claude-code", "@openai/codex", "opencode-ai"], { g: true })
+    .runCmd("mkdir -p /berth && chmod 777 /berth", { user: "root" })
+    .runCmd("t3 --version");
+}
+
 export function e2bProvider(options: { domain?: string } = {}): SandboxProvider {
   const domain = options.domain ?? "e2b.app";
   const tokens = new Map<string, string>();
+  const templates = new Map<string, Promise<void>>();
   const opts = (account: SandboxAccount) => ({ apiKey: account.apiKey });
   const connect = (account: SandboxAccount, ref: string) =>
     Sandbox.connect(ref, { ...opts(account), timeoutMs: SANDBOX_TIMEOUT_MS });
 
   return {
     root: () => "/berth",
+    prepare(account, template, t3Version, log) {
+      const key = `${createHash("sha256").update(account.apiKey).digest("hex")}:${template}`;
+      const known = templates.get(key);
+      if (known) return known;
+      const ensure = (async () => {
+        if (await Template.exists(template, opts(account))) return;
+        log(`Building the E2B template ${template} in this E2B team. This happens once.`);
+        await Template.build(templateRecipe(t3Version), template, {
+          ...opts(account),
+          cpuCount: 2,
+          memoryMB: 4096,
+          onBuildLogs: (entry: unknown) => log(String(entry)),
+        } as never);
+        log(`E2B template ${template} is ready`);
+      })();
+      templates.set(key, ensure);
+      ensure.catch(() => templates.delete(key));
+      return ensure;
+    },
     async create(account, spec: CreateSandbox) {
       const source = spec.source.kind === "template" ? spec.source.name : spec.source.id;
       const sandbox = await Sandbox.create(source, {

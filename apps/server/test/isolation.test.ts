@@ -1,0 +1,275 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import * as Ops from "@berth/contract";
+import { BerthClient, BerthError } from "@berth/contract";
+import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
+import { startHarness, type Harness, type Member } from "./harness.ts";
+import { failureTag, type RawRpc } from "./rpc.ts";
+import { launchPayload, openRpc, pair, readyEnvironment } from "./t3.ts";
+
+const fixtures = payloads as Record<string, Record<string, unknown>>;
+
+let harness: Harness;
+let alice: Member;
+let bob: Member;
+let aliceRpc: RawRpc;
+let bobRpc: RawRpc;
+let aliceEnvironment: Ops.OutputOf<typeof Ops.environmentsGet>;
+let aliceThread: string;
+let aliceWorktree: string;
+let aliceProject: string;
+let aliceOrganization: string;
+
+async function refused(promise: Promise<unknown>, codes: string[] = ["not_found"]) {
+  const error = await promise.then(
+    () => null,
+    (failure: unknown) => failure,
+  );
+  expect(error).toBeInstanceOf(BerthError);
+  expect(codes).toContain((error as BerthError).code);
+}
+
+beforeAll(async () => {
+  harness = await startHarness({ BERTH_SIGNUP: "open" });
+  alice = await harness.signUp("alice@example.com");
+  bob = await harness.signUp("bob@example.com");
+  aliceOrganization = (await alice.client.call(Ops.accountGet, {})).organization.id;
+  await alice.client.call(Ops.credentialsSet, { name: "GITHUB_TOKEN", value: "ghp_alice_secret_value" });
+  aliceEnvironment = await readyEnvironment(alice, "alice-app", {
+    variables: [
+      { name: "PLAIN", value: "alice-plain", secret: false },
+      { name: "HIDDEN", value: "alice-hidden-value", secret: true },
+    ],
+  });
+  aliceRpc = await openRpc(harness, (await pair(harness, alice)).token);
+  bobRpc = await openRpc(harness, (await pair(harness, bob)).token);
+  const shell = await aliceRpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 1);
+  aliceProject = (shell.chunks[0] as { snapshot: { projects: Array<{ id: string; title: string }> } }).snapshot.projects.find(
+    (project) => project.title === "alice-app",
+  )!.id;
+  aliceThread = crypto.randomUUID();
+  const launched = await aliceRpc.call("orchestration.launchThread", launchPayload(aliceProject, aliceThread), 1, 60_000);
+  expect(launched.exit?._tag).toBe("Success");
+  aliceWorktree = (launched.exit!.value as { projection: { thread: { worktreePath: string } } }).projection.thread.worktreePath;
+}, 120_000);
+
+afterAll(async () => {
+  aliceRpc?.close();
+  bobRpc?.close();
+  await harness?.close();
+}, 60_000);
+
+describe("each sign-up gets its own organization", () => {
+  test("two people, two organizations, two keys, a scratch environment each", async () => {
+    const a = await alice.client.call(Ops.accountGet, {});
+    const b = await bob.client.call(Ops.accountGet, {});
+    expect(a.organization.id).not.toBe(b.organization.id);
+    const rows = await harness.berth.services.db.$client`select organization_id, wrapped_key from organization_key`;
+    expect(rows.length).toBe(2);
+    expect(rows[0].wrapped_key).not.toBe(rows[1].wrapped_key);
+    const bobEnvironments = await bob.client.call(Ops.environmentsList, {});
+    expect(bobEnvironments.map((environment) => environment.name)).toEqual(["scratch"]);
+  });
+
+  test("open sign-up without a deployment key asks for each person's own E2B key", async () => {
+    const e2b = await startHarness({ BERTH_SIGNUP: "open", BERTH_SANDBOX: "e2b", E2B_API_KEY: "deployment-key-not-shared" });
+    try {
+      const carol = await e2b.signUp("carol@example.com");
+      const account = await carol.client.call(Ops.accountGet, {});
+      expect(account.sandboxAccount.configured).toBe(false);
+      await refused(carol.client.call(Ops.buildsStart, { environmentId: "scratch" }), ["sandbox_account_missing"]);
+      await refused(carol.client.call(Ops.accountSetSandboxKey, { apiKey: "e2b_not_a_real_key_0000000000" }), ["invalid_input"]);
+    } finally {
+      await e2b.close();
+    }
+  }, 60_000);
+});
+
+describe("the REST API keeps organizations apart", () => {
+  test("Bob sees none of Alice's things", async () => {
+    expect((await bob.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["scratch"]);
+    expect(await bob.client.call(Ops.credentialsList, {})).toEqual([]);
+    expect(await bob.client.call(Ops.threadsList, {})).toEqual([]);
+    expect(await bob.client.call(Ops.connectionsList, {})).toHaveLength(1);
+  });
+
+  test("Bob cannot read, change, build, or delete Alice's environment by id or name", async () => {
+    await refused(bob.client.call(Ops.environmentsGet, { id: aliceEnvironment.id }));
+    await refused(bob.client.call(Ops.environmentsGet, { id: "alice-app" }));
+    await refused(bob.client.call(Ops.environmentsUpdate, { id: aliceEnvironment.id, name: "pwned" }));
+    await refused(bob.client.call(Ops.environmentsDelete, { id: aliceEnvironment.id }));
+    await refused(bob.client.call(Ops.buildsStart, { environmentId: aliceEnvironment.id }));
+    await refused(bob.client.call(Ops.buildsList, { environmentId: aliceEnvironment.id }));
+    await refused(bob.client.call(Ops.buildsGet, { id: aliceEnvironment.build!.id }));
+    await refused(bob.client.call(Ops.buildsLogs, { id: aliceEnvironment.build!.id }));
+    expect((await alice.client.call(Ops.environmentsGet, { id: aliceEnvironment.id })).name).toBe("alice-app");
+  });
+
+  test("Bob cannot touch Alice's thread", async () => {
+    await refused(bob.client.call(Ops.threadsGet, { id: aliceThread }));
+    await refused(bob.client.call(Ops.threadsSleep, { id: aliceThread }));
+    await refused(bob.client.call(Ops.threadsWake, { id: aliceThread }));
+    await refused(bob.client.call(Ops.threadsDelete, { id: aliceThread }));
+    expect((await alice.client.call(Ops.threadsGet, { id: aliceThread })).id).toBe(aliceThread);
+  });
+
+  test("Bob cannot delete Alice's credential or revoke her connections", async () => {
+    await bob.client.call(Ops.credentialsDelete, { name: "GITHUB_TOKEN" });
+    expect((await alice.client.call(Ops.credentialsList, {})).map((credential) => credential.name)).toEqual(["GITHUB_TOKEN"]);
+    const aliceConnection = (await alice.client.call(Ops.connectionsList, {}))[0]!;
+    await refused(bob.client.call(Ops.connectionsRevoke, { id: aliceConnection.id }));
+  });
+
+  test("Bob cannot act in Alice's organization by naming it", async () => {
+    const spoof = new BerthClient({ baseUrl: harness.url, bearer: bob.bearer, organizationId: aliceOrganization });
+    await refused(spoof.call(Ops.environmentsList, {}), ["forbidden"]);
+    await refused(spoof.call(Ops.credentialsList, {}), ["forbidden"]);
+  });
+
+  test("an API key acts only as its owner", async () => {
+    const created = await bob.client.call(Ops.apiKeysCreate, { name: "ci" });
+    const keyed = new BerthClient({ baseUrl: harness.url, apiKey: created.key });
+    expect((await keyed.call(Ops.accountGet, {})).user.email).toBe("bob@example.com");
+    await refused(keyed.call(Ops.environmentsGet, { id: aliceEnvironment.id }));
+    const aliceKeys = await alice.client.call(Ops.apiKeysList, {});
+    expect(aliceKeys).toEqual([]);
+    await refused(alice.client.call(Ops.apiKeysDelete, { id: created.id }));
+    await bob.client.call(Ops.apiKeysDelete, { id: created.id });
+    await refused(keyed.call(Ops.accountGet, {}), ["unauthenticated"]);
+  });
+
+  test("no request without a credential gets anything", async () => {
+    const anonymous = new BerthClient({ baseUrl: harness.url });
+    for (const op of [Ops.accountGet, Ops.environmentsList, Ops.credentialsList, Ops.threadsList, Ops.connectionsList]) {
+      await refused(anonymous.call(op as typeof Ops.accountGet, {}), ["unauthenticated"]);
+    }
+    const forged = new BerthClient({ baseUrl: harness.url, bearer: "forged-token" });
+    await refused(forged.call(Ops.accountGet, {}), ["unauthenticated"]);
+    const forgedKey = new BerthClient({ baseUrl: harness.url, apiKey: "berth_forged" });
+    await refused(forgedKey.call(Ops.accountGet, {}), ["unauthenticated"]);
+  });
+});
+
+describe("T3 keeps organizations apart", () => {
+  test("Bob's shell has none of Alice's projects or threads", async () => {
+    const shell = await bobRpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 1);
+    const snapshot = (shell.chunks[0] as { snapshot: { projects: Array<{ id: string }>; threads: Array<{ id: string }> } }).snapshot;
+    expect(snapshot.projects.map((project) => project.id)).not.toContain(aliceProject);
+    expect(snapshot.threads).toEqual([]);
+    const http = await fetch(`${harness.url}/api/orchestration/shell`, {
+      headers: { authorization: `Bearer ${(await pair(harness, bob)).token}`, "x-t3-orchestration-protocol": "2" },
+    });
+    const body = (await http.json()) as { projects: Array<{ id: string }>; threads: unknown[] };
+    expect(body.projects.map((project) => project.id)).not.toContain(aliceProject);
+    expect(body.threads).toEqual([]);
+  });
+
+  test("Bob cannot call any thread method on Alice's thread", async () => {
+    for (const [tag, fixture] of Object.entries(fixtures)) {
+      if (!fixture || typeof fixture !== "object" || !("threadId" in fixture)) continue;
+      const reply = await bobRpc.call(tag, { ...fixture, threadId: aliceThread });
+      const failure = failureTag(reply);
+      expect({ tag, refused: failure === "EnvironmentAuthorizationError" }).toEqual({ tag, refused: true });
+    }
+  }, 60_000);
+
+  test("Bob cannot reach Alice's workspace by path", async () => {
+    for (const tag of ["projects.listEntries", "projects.readFile", "projects.writeFile", "vcs.listRefs", "subscribeVcsStatus", "review.getDiffPreview", "vcs.refreshBranch"]) {
+      const fixture = (fixtures[tag] ?? {}) as Record<string, unknown>;
+      const reply = await bobRpc.call(tag, { ...fixture, cwd: aliceWorktree, ...(typeof fixture.path === "string" ? { path: aliceWorktree } : {}) });
+      expect({ tag, failure: failureTag(reply) }).toEqual({ tag, failure: "EnvironmentAuthorizationError" });
+    }
+  });
+
+  test("Bob cannot start a thread in Alice's project or take her thread id", async () => {
+    const inProject = await bobRpc.call("orchestration.launchThread", launchPayload(aliceProject), 1, 30_000);
+    expect(failureTag(inProject)).toBe("EnvironmentAuthorizationError");
+    const bobEnvironment = await readyEnvironment(bob, "bob-app");
+    const shell = await bobRpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 1);
+    const bobProject = (shell.chunks[0] as { snapshot: { projects: Array<{ id: string; title: string }> } }).snapshot.projects.find(
+      (project) => project.title === "bob-app",
+    )!.id;
+    expect(bobEnvironment.name).toBe("bob-app");
+    const stolen = await bobRpc.call("orchestration.launchThread", launchPayload(bobProject, aliceThread), 1, 30_000);
+    expect(failureTag(stolen)).toBe("EnvironmentAuthorizationError");
+    expect((await alice.client.call(Ops.threadsGet, { id: aliceThread })).environmentName).toBe("alice-app");
+  }, 90_000);
+
+  test("Bob cannot read Alice's thread over HTTP", async () => {
+    const token = (await pair(harness, bob)).token;
+    for (const suffix of ["", "/bounded", "/history", "/transcript"]) {
+      const response = await fetch(`${harness.url}/api/orchestration/threads/${aliceThread}${suffix}`, {
+        headers: { authorization: `Bearer ${token}`, "x-t3-orchestration-protocol": "2" },
+      });
+      expect({ suffix, status: response.status }).toEqual({ suffix, status: 404 });
+    }
+  });
+
+  test("Alice's shell events never reach Bob", async () => {
+    const bobShell = bobRpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 3, 4000).catch(() => null);
+    harness.berth.fleet.shells.publish(aliceOrganization, {
+      kind: "project.updated",
+      project: { id: "leak", title: "leak", workspaceRoot: "/berth/p/leak", defaultModelSelection: null, scripts: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+    });
+    expect(await bobShell).toBeNull();
+  });
+});
+
+describe("secrets stay sealed", () => {
+  test("credentials, secret variables, titles and tokens are encrypted at rest", async () => {
+    const db = harness.berth.services.db.$client;
+    const dump = JSON.stringify([
+      ...(await db`select * from credential`),
+      ...(await db`select * from environment_variable`),
+      ...(await db`select * from thread`),
+      ...(await db`select * from sandbox`),
+      ...(await db`select * from connection`),
+      ...(await db`select * from pairing_token`),
+      ...(await db`select * from sandbox_account`),
+    ]);
+    expect(dump).not.toContain("ghp_alice_secret_value");
+    expect(dump).not.toContain("alice-hidden-value");
+    expect(dump).not.toContain("test thread");
+    expect(dump).toContain("alice-plain");
+  });
+
+  test("the API never returns a secret's value", async () => {
+    const environment = await alice.client.call(Ops.environmentsGet, { id: aliceEnvironment.id });
+    expect(environment.variables.find((variable) => variable.name === "HIDDEN")?.value).toBeNull();
+    expect(JSON.stringify(await alice.client.call(Ops.credentialsList, {}))).not.toContain("ghp_");
+  });
+
+  test("one organization's key cannot open another's data", async () => {
+    const [aliceKey, bobKey] = await Promise.all([
+      harness.berth.services.keys.cipher(aliceOrganization),
+      harness.berth.services.keys.cipher((await bob.client.call(Ops.accountGet, {})).organization.id),
+    ]);
+    const sealed = aliceKey.seal("hello", "credential:X");
+    expect(aliceKey.open(sealed, "credential:X")).toBe("hello");
+    expect(() => bobKey.open(sealed, "credential:X")).toThrow();
+    expect(() => aliceKey.open(sealed, "credential:Y")).toThrow();
+  });
+
+  test("the sandbox gets the secrets, and they leave no trace in the build's snapshot", async () => {
+    const db = harness.berth.services.db.$client;
+    const [row] = await db`select root from sandbox where thread_id = ${aliceThread}`;
+    const env = await Bun.file(`${row.root}/env`).text();
+    expect(env).toContain("ghp_alice_secret_value");
+    expect(env).toContain("alice-hidden-value");
+    const leaked = Bun.spawnSync(["grep", "-rl", "alice-hidden-value", `${harness.config.localSandboxBase}/snapshots`]);
+    expect(leaked.stdout.toString()).toBe("");
+  }, 60_000);
+});
+
+describe("closed sign-up", () => {
+  test("the first person is the owner, later ones need the allowlist", async () => {
+    const closed = await startHarness({ BERTH_SIGNUP: "closed", BERTH_ALLOWED_EMAILS: "friend@example.com" });
+    try {
+      await closed.signUp("owner@example.com");
+      await expect(closed.signUp("stranger@example.com")).rejects.toThrow(/403|closed/i);
+      const friend = await closed.signUp("friend@example.com");
+      expect((await friend.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["scratch"]);
+    } finally {
+      await closed.close();
+    }
+  });
+});

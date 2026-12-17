@@ -8,6 +8,7 @@ import { threadIdFromPath, threadRoot, type Fleet } from "../core/fleet.ts";
 import { projectIdFromPath, projectsOf, resolveProject } from "../core/projects.ts";
 import type { Services } from "../core/services.ts";
 import type { ShellItem } from "../core/shell.ts";
+import { fromJson } from "../core/t3codec.ts";
 import inventory from "./inventory.json" with { type: "json" };
 import { descriptor } from "./descriptor.ts";
 
@@ -261,9 +262,13 @@ export class Gateway {
     return attach();
   }
 
-  private static(policy: { answer?: unknown; items?: readonly unknown[]; open?: boolean }, stream: boolean) {
-    if (!stream) return Effect.succeed(policy.answer ?? null);
-    const items = Stream.fromIterable(policy.items ?? []);
+  private static(
+    tag: string,
+    policy: { answer?: unknown; items?: readonly unknown[]; open?: boolean },
+    stream: boolean,
+  ) {
+    if (!stream) return Effect.sync(() => fromJson(tag, policy.answer ?? null));
+    const items = Stream.fromIterable(policy.items ?? []).pipe(Stream.map((item) => fromJson(tag, item)));
     return policy.open ? Stream.concat(items, Stream.never) : items;
   }
 
@@ -308,6 +313,13 @@ export class Gateway {
   }
 
   private native(session: GatewaySession, method: string, payload: Record<string, unknown>): unknown {
+    const answer = this.nativeJson(session, method, payload);
+    if (method === "orchestration.launchThread") return answer;
+    if (Effect.isEffect(answer)) return Effect.map(answer as Effect.Effect<unknown, unknown>, (value) => fromJson(method, value));
+    return (answer as Stream.Stream<unknown, unknown>).pipe(Stream.map((item) => fromJson(method, item)));
+  }
+
+  private nativeJson(session: GatewaySession, method: string, payload: Record<string, unknown>): unknown {
     switch (method) {
       case "server.getConfig":
         return Effect.promise(() => this.config(session));
@@ -373,7 +385,7 @@ export class Gateway {
       case "deny":
         return this.deny(stream, `berth does not offer ${method}.`);
       case "static":
-        return this.static(policy, stream);
+        return this.static(method, policy, stream);
       case "native":
         return this.native(session, method, payload);
       case "thread": {
@@ -402,7 +414,7 @@ export class Gateway {
     if (path !== undefined && path !== "/berth" && projectIdFromPath(path) === null)
       return this.deny(stream, `berth needs a thread for ${method}.`);
     const answer = beforeThreadAnswer(method, payload);
-    return answer ? this.static(answer, stream) : this.deny(stream, `berth needs a thread for ${method}.`);
+    return answer ? this.static(method, answer, stream) : this.deny(stream, `berth needs a thread for ${method}.`);
   }
 
   private guardThread(
@@ -433,7 +445,7 @@ export class Gateway {
         Effect.map(check, (decision) => {
           if (decision === "passive") {
             const answer = beforeThreadAnswer(method, payload);
-            return answer ? (this.static(answer, true) as Stream.Stream<unknown>) : Stream.empty;
+            return answer ? (this.static(method, answer, true) as Stream.Stream<unknown>) : Stream.empty;
           }
           return this.forward(threadId, method, payload, true) as Stream.Stream<unknown, unknown>;
         }),
@@ -442,7 +454,7 @@ export class Gateway {
       if (decision === "done") return Effect.succeed(null);
       if (decision === "passive") {
         const answer = beforeThreadAnswer(method, payload);
-        return Effect.succeed(answer && "answer" in answer ? answer.answer : null);
+        return Effect.sync(() => fromJson(method, answer && "answer" in answer ? answer.answer : null));
       }
       return this.forward(threadId, method, payload, false) as Effect.Effect<unknown, unknown>;
     });

@@ -1,5 +1,5 @@
 import { existsSync, statSync } from "node:fs";
-import { join, normalize } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import * as BunHttpServer from "@effect/platform-bun/BunHttpServer";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -47,6 +47,13 @@ function staticFile(webRoot: string, path: string) {
   return join(webRoot, "index.html");
 }
 
+function localBinPath() {
+  const t3 = Bun.resolveSync("t3/package.json", import.meta.dir);
+  const bin = join(dirname(t3), "..", ".bin");
+  if (!existsSync(join(bin, "t3"))) throw new Error(`the pinned t3 is not installed at ${bin}; run bun install`);
+  return bin;
+}
+
 export async function createBerth(config: Config): Promise<Berth> {
   const vault = new Vault(config.masterKey);
   const db = openDatabase(config.databaseUrl);
@@ -54,7 +61,7 @@ export async function createBerth(config: Config): Promise<Berth> {
   const keys = new Keys(db, vault);
   const provider =
     config.sandboxProvider === "local"
-      ? localProvider({ base: config.localSandboxBase, binPath: new URL("../node_modules/.bin", import.meta.url).pathname })
+      ? localProvider({ base: config.localSandboxBase, binPath: localBinPath() })
       : e2bProvider();
   const services: Services = { config, db, vault, keys, provider };
   const shells = new ShellHub();
@@ -110,7 +117,7 @@ export function serve(berth: Berth, port: number, hostname = "0.0.0.0") {
       return HttpServerResponse.fromWeb(response);
     }),
   );
-  const app = HttpRouter.serve(Layer.mergeAll(ws, rest) as never).pipe(
+  const app = HttpRouter.serve(Layer.mergeAll(ws, rest) as never, { disableLogger: true, disableListenLog: true }).pipe(
     Layer.provide(BunHttpServer.layer({ port, hostname, idleTimeout: 0 })),
   );
   return Effect.runFork(Layer.launch(app as never) as Effect.Effect<never>);

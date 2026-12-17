@@ -44,7 +44,15 @@ export const Network = Schema.Struct({
 
 export const RepositoryInput = Schema.Struct({
   url: RepositoryUrl,
-  ref: Schema.optionalKey(Schema.NullOr(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)))),
+  ref: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.String.check(
+        Schema.isPattern(/^[A-Za-z0-9._\/][A-Za-z0-9._\/-]{0,199}$/, {
+          message: "must be a branch, tag or commit",
+        }),
+      ),
+    ),
+  ),
   folder: Schema.optionalKey(Folder),
 });
 

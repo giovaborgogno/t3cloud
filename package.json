@@ -13,9 +13,12 @@
     "berth": "bun run apps/cli/src/main.ts",
     "check": "bun run scripts/check.ts",
     "typecheck": "bun check --no-script",
-    "test": "bun test",
+    "test": "bun test ./apps/server/test",
+    "generate": "bun run scripts/generate.ts",
+    "db:up": "docker compose up -d --wait",
     "t3:vendor": "bun run scripts/t3-vendor.ts",
     "t3:check": "bun run scripts/t3-vendor.ts --check",
+    "t3:inventory": "bun run scripts/t3-inventory.ts",
     "skills:install": "npx --yes skills@1.5.21 experimental_install",
     "skills:update": "npx --yes skills@1.5.21 update --project --yes"
   },

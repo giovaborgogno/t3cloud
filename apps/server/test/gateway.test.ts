@@ -1,0 +1,327 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import * as Schema from "effect/Schema";
+import * as RpcSchema from "effect/rpc/RpcSchema";
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
+import * as Ops from "@berth/contract";
+import { currentMethods, currentRoutes } from "../../../scripts/t3-inventory.ts";
+import routes from "../src/gateway/http-routes.json" with { type: "json" };
+import { METHODS } from "../src/gateway/rpc.ts";
+import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
+import { startHarness, type Harness, type Member } from "./harness.ts";
+import { RawRpc, failureTag } from "./rpc.ts";
+import { launchPayload, openRpc, pair, readyEnvironment, ticket } from "./t3.ts";
+
+const rpcs = (WsRpcGroup as unknown as { requests: Map<string, { successSchema: Schema.Top }> }).requests;
+const fixtures = payloads as Record<string, unknown>;
+
+function successSchema(tag: string) {
+  const schema = rpcs.get(tag)!.successSchema;
+  return RpcSchema.isStreamSchema(schema) ? (schema as unknown as { success: Schema.Top }).success : schema;
+}
+
+function decodes(tag: string, value: unknown) {
+  Schema.decodeUnknownSync(Schema.toCodecJson(successSchema(tag)) as unknown as Schema.Codec<unknown, unknown>)(value);
+}
+
+let harness: Harness;
+let alice: Member;
+let token: string;
+let rpc: RawRpc;
+
+beforeAll(async () => {
+  harness = await startHarness();
+  alice = await harness.signUp("alice@example.com");
+  token = (await pair(harness, alice)).token;
+  rpc = await openRpc(harness, token);
+});
+
+afterAll(async () => {
+  rpc?.close();
+  await harness?.close();
+}, 60_000);
+
+describe("inventory", () => {
+  test("every T3 RPC method has a policy, with the shape the contracts give it", () => {
+    const live = currentMethods();
+    expect(Object.keys(METHODS).sort()).toEqual(Object.keys(live).sort());
+    for (const [tag, shape] of Object.entries(live)) {
+      expect({ tag, key: METHODS[tag]!.key, stream: METHODS[tag]!.stream }).toEqual({ tag, ...shape });
+    }
+  });
+
+  test("every T3 HTTP route has a policy", async () => {
+    expect(Object.keys(routes).sort()).toEqual(await currentRoutes());
+  });
+
+  test("static answers decode with T3's own schemas", () => {
+    for (const [tag, policy] of Object.entries(METHODS)) {
+      if (policy.policy !== "static") continue;
+      if (policy.stream) for (const item of policy.items ?? []) decodes(tag, item);
+      else decodes(tag, policy.answer ?? null);
+    }
+  });
+});
+
+describe("T3 auth", () => {
+  test("the descriptor is public and speaks protocol 2", async () => {
+    const response = await fetch(`${harness.url}/.well-known/t3/environment`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    const body = (await response.json()) as { orchestrationProtocolVersion: number };
+    expect(body.orchestrationProtocolVersion).toBe(2);
+  });
+
+  test("a pairing code works once", async () => {
+    const { code } = await pair(harness, alice);
+    const again = await fetch(`${harness.url}/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+        subject_token: code,
+        subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap",
+      }),
+    });
+    expect(again.status).toBe(401);
+    expect(((await again.json()) as { reason: string }).reason).toBe("invalid_credential");
+  });
+
+  test("an unknown code, a wrong grant and an expired code are refused", async () => {
+    const bad = await fetch(`${harness.url}/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
+        subject_token: "nope",
+        subject_token_type: "urn:t3:params:oauth:token-type:environment-bootstrap",
+      }),
+    });
+    expect(bad.status).toBe(401);
+    const wrongGrant = await fetch(`${harness.url}/oauth/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "password", subject_token: "x" }),
+    });
+    expect(wrongGrant.status).toBe(400);
+  });
+
+  test("session answers 200 either way", async () => {
+    const anonymous = await fetch(`${harness.url}/api/auth/session`);
+    expect(anonymous.status).toBe(200);
+    expect(((await anonymous.json()) as { authenticated: boolean }).authenticated).toBe(false);
+    const signedIn = await fetch(`${harness.url}/api/auth/session`, { headers: { authorization: `Bearer ${token}` } });
+    const body = (await signedIn.json()) as { authenticated: boolean; permissions: string[] };
+    expect(body.authenticated).toBe(true);
+    expect(body.permissions).toContain("orchestration:operate");
+    expect(body.permissions).not.toContain("access:write");
+  });
+
+  test("a berth session token is not a T3 token", async () => {
+    const response = await fetch(`${harness.url}/api/auth/session`, { headers: { authorization: `Bearer ${alice.bearer}` } });
+    expect(((await response.json()) as { authenticated: boolean }).authenticated).toBe(false);
+  });
+
+  test("tickets need a bearer and are single-use", async () => {
+    const missing = await fetch(`${harness.url}/api/auth/websocket-ticket/rpc`, { method: "POST" });
+    expect(missing.status).toBe(401);
+    expect(((await missing.json()) as { reason: string }).reason).toBe("missing_credential");
+    const wrong = await fetch(`${harness.url}/api/auth/websocket-ticket`, { method: "POST", headers: { authorization: "Bearer nope" } });
+    expect(wrong.status).toBe(401);
+    const { body } = await ticket(harness, token);
+    const url = `${harness.url.replace("http", "ws")}/ws?wsTicket=${body.ticket}&orchestrationProtocol=2`;
+    const first = await RawRpc.open(url);
+    first.close();
+    await expect(RawRpc.open(url)).rejects.toThrow();
+  });
+
+  test("the socket refuses other protocols and no credential", async () => {
+    const wrongProtocol = await fetch(`${harness.url}/ws?orchestrationProtocol=1`, { headers: { authorization: `Bearer ${token}` } });
+    expect(wrongProtocol.status).toBe(426);
+    const anonymous = await fetch(`${harness.url}/ws?orchestrationProtocol=2`);
+    expect(anonymous.status).toBe(401);
+    await expect(RawRpc.open(`${harness.url.replace("http", "ws")}/ws?orchestrationProtocol=2`)).rejects.toThrow();
+  });
+
+  test("a bearer on the upgrade works, as mobile sends it", async () => {
+    const socket = await RawRpc.open(`${harness.url.replace("http", "ws")}/ws?orchestrationProtocol=2`, {
+      authorization: `Bearer ${token}`,
+    });
+    const reply = await socket.call("server.probe", {});
+    expect(reply.exit?._tag).toBe("Success");
+    socket.close();
+  });
+
+  test("revoking a connection closes its sockets and kills its token", async () => {
+    const paired = await pair(harness, alice);
+    const socket = await openRpc(harness, paired.token);
+    const connections = await alice.client.call(Ops.connectionsList, {});
+    const mine = connections.find((connection) => connection.clientLabel === "test" && connection.lastSeenAt !== null);
+    expect(mine).toBeDefined();
+    for (const connection of connections) {
+      const session = await fetch(`${harness.url}/api/auth/session`, { headers: { authorization: `Bearer ${paired.token}` } });
+      const body = (await session.json()) as { sessionId?: string };
+      if (body.sessionId === connection.id) await alice.client.call(Ops.connectionsRevoke, { id: connection.id });
+    }
+    const closed = await Promise.race([socket.closed, Bun.sleep(5000).then(() => null)]);
+    expect(closed).not.toBeNull();
+    const after = await fetch(`${harness.url}/api/auth/session`, { headers: { authorization: `Bearer ${paired.token}` } });
+    expect(((await after.json()) as { authenticated: boolean }).authenticated).toBe(false);
+  });
+
+  test("every denied HTTP route refuses, with or without a token", async () => {
+    for (const [route, policy] of Object.entries(routes)) {
+      if (policy !== "deny") continue;
+      const [method, path] = route.split(" ") as [string, string];
+      const concrete = path.replace(/:(\w+)/g, "x");
+      for (const headers of [{}, { authorization: `Bearer ${token}` }]) {
+        const response = await fetch(`${harness.url}${concrete}`, {
+          method,
+          headers: { ...headers, "content-type": "application/json" },
+          body: method === "GET" ? undefined : "{}",
+        });
+        expect({ route, ok: response.ok }).toEqual({ route, ok: false });
+        expect([401, 403, 404, 405]).toContain(response.status);
+      }
+    }
+  });
+
+  test("berth's own UI paths do not leak into T3's", async () => {
+    const response = await fetch(`${harness.url}/api/anything-else`, { headers: { authorization: `Bearer ${token}` } });
+    expect(response.status).toBe(404);
+  });
+});
+
+describe("RPC policies", () => {
+  test("every denied method fails with EnvironmentAuthorizationError", async () => {
+    for (const [tag, policy] of Object.entries(METHODS)) {
+      if (policy.policy !== "deny") continue;
+      const reply = await rpc.call(tag, fixtures[tag] ?? {});
+      expect({ tag, failure: failureTag(reply) }).toEqual({ tag, failure: "EnvironmentAuthorizationError" });
+    }
+  }, 60_000);
+
+  test("every thread method is refused for a thread that is not yours", async () => {
+    for (const [tag, policy] of Object.entries(METHODS)) {
+      if (policy.policy !== "thread") continue;
+      const payload = { ...(fixtures[tag] as Record<string, unknown>), threadId: crypto.randomUUID() };
+      const reply = await rpc.call(tag, payload);
+      expect({ tag, failure: failureTag(reply) }).toEqual({ tag, failure: "EnvironmentAuthorizationError" });
+    }
+  }, 60_000);
+
+  test("every path method is refused outside the thread workspaces", async () => {
+    for (const [tag, policy] of Object.entries(METHODS)) {
+      if (policy.policy !== "path" || policy.beforeThread) continue;
+      for (const path of ["/etc", "/berth/p/../../etc", "/berth/t/x/workspace/../../../etc", "/"]) {
+        const fixture = (fixtures[tag] ?? {}) as Record<string, unknown>;
+        const fields = ["cwd", "worktreePath", "workspaceRoot", "path"].filter((field) => typeof fixture[field] === "string");
+        const payload = { ...fixture, ...Object.fromEntries((fields.length ? fields : ["cwd"]).map((field) => [field, path])) };
+        const reply = await rpc.call(tag, payload);
+        expect({ tag, path, failure: failureTag(reply) }).toEqual({ tag, path, failure: "EnvironmentAuthorizationError" });
+      }
+    }
+  }, 60_000);
+
+  test("static methods answer what T3 expects", async () => {
+    for (const [tag, policy] of Object.entries(METHODS)) {
+      if (policy.policy !== "static") continue;
+      const want = policy.stream ? Math.max(1, (policy.items ?? []).length) : 1;
+      if (policy.stream && (policy.items ?? []).length === 0) continue;
+      const reply = await rpc.call(tag, fixtures[tag] ?? {}, want);
+      if (policy.stream) for (const chunk of reply.chunks) decodes(tag, chunk);
+      else {
+        expect({ tag, exit: reply.exit?._tag }).toEqual({ tag, exit: "Success" });
+        decodes(tag, reply.exit!.value);
+      }
+    }
+  }, 60_000);
+
+  test("config, lifecycle and the shell decode with T3's schemas", async () => {
+    const config = await rpc.call("subscribeServerConfig", {});
+    decodes("subscribeServerConfig", config.chunks[0]);
+    const lifecycle = await rpc.call("subscribeServerLifecycle", {}, 2);
+    for (const item of lifecycle.chunks) decodes("subscribeServerLifecycle", item);
+    const shell = await rpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 2);
+    for (const item of shell.chunks) decodes("orchestration.subscribeShell", item);
+    expect((shell.chunks[1] as { kind: string }).kind).toBe("synchronized");
+    for (const tag of ["server.getConfig", "server.probe", "server.getSettings", "server.refreshProviders", "orchestration.getArchivedShellSnapshot"]) {
+      const reply = await rpc.call(tag, fixtures[tag] ?? {});
+      expect({ tag, exit: reply.exit?._tag }).toEqual({ tag, exit: "Success" });
+      decodes(tag, reply.exit!.value);
+    }
+  });
+
+  test("T3 cannot change provider settings", async () => {
+    const reply = await rpc.call("server.updateSettings", fixtures["server.updateSettings"]);
+    expect(failureTag(reply)).toBe("EnvironmentAuthorizationError");
+  });
+
+  test("the project screen answers before a thread exists, without a sandbox", async () => {
+    const shell = await rpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 1);
+    const project = (shell.chunks[0] as { snapshot: { projects: Array<{ workspaceRoot: string }> } }).snapshot.projects[0]!;
+    for (const tag of ["vcs.listRefs", "projects.searchEntries", "projects.listEntries", "projects.readFile", "review.getDiffPreview", "vcs.refreshStatus"]) {
+      const payload = { ...(fixtures[tag] as Record<string, unknown>), cwd: project.workspaceRoot };
+      const reply = await rpc.call(tag, payload);
+      expect({ tag, exit: reply.exit?._tag }).toEqual({ tag, exit: "Success" });
+      decodes(tag, reply.exit!.value);
+    }
+    const status = await rpc.call("subscribeVcsStatus", { cwd: project.workspaceRoot });
+    decodes("subscribeVcsStatus", status.chunks[0]);
+  });
+});
+
+describe("threads", () => {
+  test("launch, forward, sleep, wake and delete", async () => {
+    const environment = await readyEnvironment(alice, "app", { providers: ["codex"] });
+    const shell = await rpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 1);
+    const project = (shell.chunks[0] as { snapshot: { projects: Array<{ id: string; title: string }> } }).snapshot.projects.find(
+      (candidate) => candidate.title === "app",
+    )!;
+    const threadId = crypto.randomUUID();
+    const launched = await rpc.call("orchestration.launchThread", launchPayload(project.id, threadId), 1, 60_000);
+    expect(launched.exit?._tag).toBe("Success");
+    decodes("orchestration.launchThread", launched.exit!.value);
+    const worktree = (launched.exit!.value as { projection: { thread: { worktreePath: string } } }).projection.thread.worktreePath;
+    expect(worktree).toContain(`/t/${threadId}/workspace/workspace`);
+
+    const taken = await rpc.call("orchestration.launchThread", launchPayload(project.id, threadId), 1, 60_000);
+    expect(failureTag(taken)).toBe("EnvironmentAuthorizationError");
+
+    const entries = await rpc.call("projects.listEntries", { cwd: worktree });
+    expect(entries.exit?._tag).toBe("Success");
+
+    const detail = await fetch(`${harness.url}/api/orchestration/threads/${threadId}`, {
+      headers: { authorization: `Bearer ${token}`, "x-t3-orchestration-protocol": "2" },
+    });
+    expect(detail.status).toBe(200);
+
+    const after = await rpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 1);
+    decodes("orchestration.subscribeShell", after.chunks[0]);
+    const shellThreads = (after.chunks[0] as { snapshot: { threads: Array<{ id: string; title: string }> } }).snapshot.threads;
+    expect(shellThreads.map((thread) => thread.id)).toContain(threadId);
+
+    const listed = await alice.client.call(Ops.threadsList, { environmentId: environment.id });
+    expect(listed.map((thread) => thread.id)).toEqual([threadId]);
+    expect(listed[0]!.sandbox?.state).toBe("awake");
+
+    const slept = await alice.client.call(Ops.threadsSleep, { id: threadId });
+    expect(slept.sandbox?.state).toBe("asleep");
+    const passive = await rpc.call("vcs.refreshBranch", { cwd: worktree });
+    expect(passive.exit?._tag).toBe("Success");
+    expect((await alice.client.call(Ops.threadsGet, { id: threadId })).sandbox?.state).toBe("asleep");
+
+    const woke = await rpc.call("projects.listEntries", { cwd: worktree }, 1, 60_000);
+    expect(woke.exit?._tag).toBe("Success");
+    expect((await alice.client.call(Ops.threadsGet, { id: threadId })).sandbox?.state).toBe("awake");
+
+    await alice.client.call(Ops.threadsDelete, { id: threadId });
+    expect(await alice.client.call(Ops.threadsList, {})).toEqual([]);
+    const gone = await rpc.call("projects.listEntries", { cwd: worktree });
+    expect(failureTag(gone)).toBe("EnvironmentAuthorizationError");
+  }, 120_000);
+
+  test("launching in a project that is not yours is refused", async () => {
+    const reply = await rpc.call("orchestration.launchThread", launchPayload(crypto.randomUUID()), 1, 30_000);
+    expect(failureTag(reply)).toBe("EnvironmentAuthorizationError");
+  });
+});

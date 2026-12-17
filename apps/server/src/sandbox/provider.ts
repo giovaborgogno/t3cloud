@@ -45,6 +45,7 @@ export interface ListedSandbox {
 
 export interface SandboxProvider {
   readonly root: (ref: string) => string;
+  prepare(account: SandboxAccount, template: string, t3Version: string, log: (line: string) => void): Promise<void>;
   create(account: SandboxAccount, spec: CreateSandbox): Promise<string>;
   exec(account: SandboxAccount, ref: string, command: string, options?: ExecOptions): Promise<ExecResult>;
   spawn(account: SandboxAccount, ref: string, command: string): Promise<void>;

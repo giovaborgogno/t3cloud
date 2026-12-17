@@ -39,7 +39,7 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
     const known = sandboxes.get(ref);
     if (known) return known;
     if (!/^local-[a-f0-9-]{12}$/.test(ref) || !existsSync(rootOf(ref))) return null;
-    spawnSync("pkill", ["-f", `--base-dir ${rootOf(ref)}/home`]);
+    spawnSync("pkill", ["-9", "-f", `--base-dir ${rootOf(ref)}/home`]);
     const restored: LocalSandbox = { ref, port: await freePort(), metadata: {}, state: "paused", processes: new Set() };
     sandboxes.set(ref, restored);
     return restored;
@@ -56,17 +56,24 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
     BERTH_T3_HOST: "127.0.0.1",
     GIT_TERMINAL_PROMPT: "0",
   });
-  const stopAll = (sandbox: LocalSandbox) => {
+  const stopAll = async (sandbox: LocalSandbox) => {
     for (const child of sandbox.processes) {
       try {
-        if (child.pid) process.kill(-child.pid, "SIGTERM");
+        if (child.pid) process.kill(-child.pid, "SIGKILL");
       } catch {}
     }
     sandbox.processes.clear();
+    const pattern = `--base-dir ${rootOf(sandbox.ref)}/home`;
+    spawnSync("pkill", ["-9", "-f", pattern]);
+    for (let attempt = 0; attempt < 50; attempt++) {
+      if (spawnSync("pgrep", ["-f", pattern]).status !== 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   };
 
   return {
     root: (ref) => rootOf(ref),
+    async prepare() {},
     async create(_account, spec: CreateSandbox) {
       const ref = `local-${crypto.randomUUID().slice(0, 12)}`;
       const root = rootOf(ref);
@@ -146,7 +153,7 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
     },
     async pause(_account, ref) {
       const sandbox = await need(ref);
-      stopAll(sandbox);
+      await stopAll(sandbox);
       sandbox.state = "paused";
     },
     async resume(_account, ref) {
@@ -156,7 +163,7 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
     async kill(_account, ref) {
       const sandbox = await restore(ref);
       if (!sandbox) return;
-      stopAll(sandbox);
+      await stopAll(sandbox);
       sandbox.state = "gone";
       sandboxes.delete(ref);
       rmSync(rootOf(ref), { recursive: true, force: true });

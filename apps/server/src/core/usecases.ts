@@ -242,9 +242,10 @@ export class UseCases {
     return out;
   }
 
-  private checkVariables(variables: readonly { name: string; value?: string; secret: boolean }[]) {
+  private checkVariables(variables: readonly { name: string; value?: string; secret: boolean }[], requireValues = false) {
     const names = new Set<string>();
     for (const variable of variables) {
+      if (requireValues && variable.value === undefined) throw new BerthError("invalid_input", `${variable.name} needs a value.`);
       if (names.has(variable.name)) throw new BerthError("invalid_input", `The variable ${variable.name} appears twice.`);
       names.add(variable.name);
       if (variable.name.startsWith("BERTH")) throw new BerthError("invalid_input", "Variable names starting with BERTH are reserved.");
@@ -306,7 +307,7 @@ export class UseCases {
 
   async environmentsCreate(actor: Actor, input: In<typeof Ops.environmentsCreate>) {
     const repositories = this.checkRepositories(input.repositories ?? []);
-    this.checkVariables(input.variables ?? []);
+    this.checkVariables(input.variables ?? [], true);
     const [taken] = await this.svc.db
       .select({ id: schema.environment.id })
       .from(schema.environment)

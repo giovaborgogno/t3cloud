@@ -15,7 +15,12 @@ export class BerthClient {
   constructor(private readonly options: ClientOptions) {}
 
   async call<Op extends Operation>(op: Op, input: InputOf<Op>): Promise<OutputOf<Op>> {
-    const encoded = Schema.encodeUnknownSync(jsonCodec(op.input))(input) as Record<string, unknown>;
+    let encoded: Record<string, unknown>;
+    try {
+      encoded = Schema.encodeUnknownSync(jsonCodec(op.input))(input) as Record<string, unknown>;
+    } catch (error) {
+      throw new BerthError("invalid_input", error instanceof Error ? error.message : String(error));
+    }
     const params = new Set(pathParams(op.path));
     const url = new URL(`/berth/v1${fillPath(op.path, encoded)}`, this.options.baseUrl);
     const rest: Record<string, unknown> = {};
