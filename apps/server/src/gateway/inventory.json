@@ -20,7 +20,7 @@
   },
   "assets.createUrl": {
     "key": "global",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "assets.persistChatAttachments": {

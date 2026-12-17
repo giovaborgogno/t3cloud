@@ -3,6 +3,7 @@ import * as schema from "../db/schema.ts";
 import { hashToken, newToken } from "../core/usecases.ts";
 import type { Fleet } from "../core/fleet.ts";
 import type { Services } from "../core/services.ts";
+import { unwrapAssetPath } from "./assets.ts";
 import { descriptor } from "./descriptor.ts";
 import type { Gateway, GatewaySession } from "./rpc.ts";
 
@@ -250,6 +251,43 @@ export class T3Http {
     });
   }
 
+  private async asset(request: Request, path: string) {
+    const target = unwrapAssetPath(this.svc.config.masterKey ?? "", path);
+    if (!target) return notFound();
+    const [row] = await this.svc.db.select({ id: schema.thread.id }).from(schema.thread).where(eq(schema.thread.id, target.threadId));
+    if (!row) return notFound();
+    const { endpoint } = await this.fleet.endpointFor(target.threadId);
+    this.fleet.touch(target.threadId);
+    const forwarded: Record<string, string> = { ...endpoint.headers };
+    for (const name of ["range", "if-none-match", "if-modified-since"]) {
+      const value = request.headers.get(name);
+      if (value) forwarded[name] = value;
+    }
+    const upstream = await fetch(`${endpoint.http}${target.upstreamPath}`, {
+      method: request.method,
+      headers: forwarded,
+      signal: AbortSignal.timeout(THREAD_ROUTE_TIMEOUT_MS),
+    });
+    const headers = new Headers();
+    for (const name of [
+      "content-type",
+      "content-length",
+      "content-range",
+      "accept-ranges",
+      "cache-control",
+      "etag",
+      "last-modified",
+      "content-disposition",
+      "x-content-type-options",
+    ]) {
+      const value = upstream.headers.get(name);
+      if (value) headers.set(name, value);
+    }
+    headers.set("x-content-type-options", "nosniff");
+    headers.set("content-security-policy", "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+    return new Response(request.method === "HEAD" ? null : upstream.body, { status: upstream.status, headers });
+  }
+
   private async shell(request: Request) {
     if (request.headers.get("x-t3-orchestration-protocol") !== "2") return json({ code: "orchestration_protocol_incompatible", orchestrationProtocolVersion: 2 }, 426);
     const session = await this.sessionFromBearer(request);
@@ -268,6 +306,7 @@ export class T3Http {
         return await this.ticket(request);
       if (path === "/api/auth/clients/revoke") return forbidden("Manage T3 connections in berth's settings.");
       if (path === "/api/orchestration/shell" && request.method === "GET") return await this.shell(request);
+      if (path.startsWith("/api/assets/") && (request.method === "GET" || request.method === "HEAD")) return await this.asset(request, path);
       const thread = /^\/api\/orchestration\/threads\/([A-Za-z0-9_-]{1,80})(\/bounded|\/history|\/transcript)?$/.exec(path);
       if (thread && request.method === "GET") return await this.threadRoute(request, thread[1]!, thread[2] ?? "");
       return notFound();

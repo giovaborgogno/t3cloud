@@ -345,6 +345,22 @@ describe("threads", () => {
     expect(woke.exit?._tag).toBe("Success");
     expect((await alice.client.call(Ops.threadsGet, { id: threadId })).sandbox?.state).toBe("awake");
 
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="red"/></svg>';
+    expect((await rpc.call("projects.writeFile", { cwd: worktree, relativePath: "shot.svg", contents: svg })).exit?._tag).toBe("Success");
+    const minted = await rpc.call("assets.createUrl", { resource: { _tag: "workspace-file", threadId, path: "shot.svg" } });
+    expect(minted.exit?._tag).toBe("Success");
+    const relativeUrl = (minted.exit!.value as { relativeUrl: string }).relativeUrl;
+    expect(relativeUrl).toMatch(/^\/api\/assets\/b1\./);
+    const image = await fetch(`${harness.url}${relativeUrl}`);
+    expect(image.status).toBe(200);
+    expect(await image.text()).toContain("<svg");
+    const forged = relativeUrl.replace(/\.([A-Za-z0-9_-]+)\//, ".AAAA$1/");
+    expect((await fetch(`${harness.url}${forged}`)).status).toBe(404);
+    const stranger = await rpc.call("assets.createUrl", { resource: { _tag: "workspace-file", threadId: crypto.randomUUID(), path: "shot.svg" } });
+    expect(failureTag(stranger)).toBe("EnvironmentAuthorizationError");
+    const draft = await rpc.call("assets.createUrl", { resource: { _tag: "draft-workspace-file", cwd: "/etc", path: "passwd" } });
+    expect(failureTag(draft)).toBe("EnvironmentAuthorizationError");
+
     for (let slashes = 1; slashes <= 40; slashes++) await rpc.call("vcs.refreshBranch", { cwd: worktree + "/".repeat(slashes) });
     expect(harness.berth.gateway.rememberedCount()).toBeLessThanOrEqual(32);
 

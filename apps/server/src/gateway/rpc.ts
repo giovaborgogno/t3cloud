@@ -6,6 +6,7 @@ import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import { BerthError } from "@berth/contract";
 import * as schema from "../db/schema.ts";
 import { threadIdFromPath, threadRoot, type Fleet } from "../core/fleet.ts";
+import { assetThread, wrapAssetUrl } from "./assets.ts";
 import { projectIdFromPath, projectsOf, resolveProject } from "../core/projects.ts";
 import type { Services } from "../core/services.ts";
 import type { ShellItem } from "../core/shell.ts";
@@ -526,6 +527,7 @@ export class Gateway {
     const stream = policy.stream;
     const payload = (rawPayload && typeof rawPayload === "object" ? rawPayload : {}) as Record<string, unknown>;
     if (JSON.stringify(rawPayload ?? null).length > MAX_PAYLOAD_BYTES) return this.deny(stream, "berth: the request is too large.");
+    if (method === "assets.createUrl") return this.assetUrl(session, method, payload);
     switch (policy.policy) {
       case "deny":
         return this.deny(stream, `berth does not offer ${method}.`);
@@ -546,6 +548,29 @@ export class Gateway {
         return this.pathless(method, payload, policy, stream, path);
       }
     }
+  }
+
+  private assetUrl(session: GatewaySession, method: string, payload: Record<string, unknown>) {
+    const target = assetThread(payload.resource);
+    if (!target) return this.deny(false, "berth does not serve that kind of asset.");
+    let threadId: string | null;
+    let path: string | undefined;
+    if ("threadId" in target) threadId = target.threadId;
+    else {
+      if (!safePath(target.cwd)) return this.deny(false, "berth needs a thread for that asset.");
+      threadId = threadIdFromPath(target.cwd);
+      path = target.cwd;
+    }
+    if (!threadId) return this.deny(false, "berth needs a thread for that asset.");
+    const key = this.svc.config.masterKey ?? "";
+    const owner = threadId;
+    return (this.guardThread(session, owner, method, payload, false, path) as Effect.Effect<unknown, unknown>).pipe(
+      Effect.flatMap((result) => {
+        const value = result as { relativeUrl?: unknown };
+        const wrapped = typeof value?.relativeUrl === "string" ? wrapAssetUrl(key, owner, value.relativeUrl) : null;
+        return wrapped ? Effect.succeed({ ...value, relativeUrl: wrapped }) : Effect.fail(denied("berth could not serve that asset."));
+      }),
+    );
   }
 
   private pathless(

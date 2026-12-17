@@ -180,6 +180,17 @@ describe("T3 keeps organizations apart", () => {
     }
   });
 
+  test("Bob cannot get a link to a file in Alice's thread", async () => {
+    for (const resource of [
+      { _tag: "workspace-file", threadId: aliceThread, path: "README.md" },
+      { _tag: "media-file", threadId: aliceThread, path: "README.md" },
+      { _tag: "draft-workspace-file", cwd: aliceWorktree, path: "README.md" },
+    ]) {
+      const reply = await bobRpc.call("assets.createUrl", { resource });
+      expect({ tag: resource._tag, failure: failureTag(reply) }).toEqual({ tag: resource._tag, failure: "EnvironmentAuthorizationError" });
+    }
+  });
+
   test("Bob cannot start a thread in Alice's project or take her thread id", async () => {
     const inProject = await bobRpc.call("orchestration.launchThread", launchPayload(aliceProject), 1, 30_000);
     expect(failureTag(inProject)).toBe("EnvironmentAuthorizationError");
