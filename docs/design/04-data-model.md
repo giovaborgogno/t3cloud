@@ -31,7 +31,7 @@ audit_event   organization, actor, action, target, time
 | `environment_secret`     | `environment_id`, `name`, `value` (encrypted), `delivery`, `rules`                                                                                                                                                                       |
 | `build`                  | `environment_id`, `number`, `status` (`queued` `running` `ready` `failed` `canceled`), `settings` (frozen copy of the recipe, secret names only), `snapshot_ref`, `template_ref`, `t3_version`, `manifest`, `error`, `started_by`, times |
 | `connection`             | `environment_id`, `user_id`, `client_label`, `t3_session_id`, `scopes`, `last_seen_at`, `revoked_at`                                                                                                                                     |
-| `chat`                   | `environment_id`, `t3_thread_id`, `project_id`, `owner_user_id`, `title` (see below), `build_id`, `created_at`, `last_active_at`, `archived_at`                                                                                          |
+| `chat`                   | `environment_id`, `t3_thread_id`, `project_id`, `owner_user_id`, `shell` (T3's thread shell, encrypted; see below), `build_id`, `created_at`, `last_active_at`, `archived_at`                                                                                          |
 | `sandbox`                | `chat_id` or `build_id`, `provider_ref`, `state` (`starting` `awake` `asleep` `deleting` `gone`), `endpoint`, `t3_token` (encrypted), `last_activity_at`                                                                                 |
 | `audit_event`            | `organization_id`, `actor` (user, API key or system), `action`, `target`, `data`, `at`                                                                                                                                                   |
 
@@ -40,9 +40,10 @@ audit_event   organization, actor, action, target, time
 - **Chat messages and tool output.** They live in the chat's sandbox, inside its T3 server.
   If a sandbox is lost, its chat's history is lost with it. Replaying a chat into a new
   sandbox would need berth to keep the events; that is a later, opt-in feature, not v2.
-- **Chat titles, maybe.** T3 derives a title from the first message, so a title is a piece of
-  content. Options: store it (plain or encrypted with the organization's key), or keep only
-  the id and ask the sandbox for the title when it wakes. Open question Q2.
+- **Chat content, except the shell.** T3's sidebar needs each chat's thread shell, which
+  holds a title and a summary of the latest visible message. berth stores the latest shell
+  encrypted with the organization's key, or a redacted one (placeholder title, no summary)
+  if the owner prefers. Open question Q2.
 - **Secret values in plain text,** anywhere: not in the database, not in logs, not in builds'
   frozen settings, not in snapshots.
 - **Setup output beyond the build log's retention.** Build logs can contain whatever the

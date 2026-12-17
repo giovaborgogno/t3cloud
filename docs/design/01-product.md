@@ -55,7 +55,8 @@ from an agent through MCP.
 
 1. Name.
 2. Repositories: zero or more, each with an optional branch and folder name.
-3. Setup script: bash, runs once per build in `/workspace`, with every repository cloned.
+3. Setup script: bash, runs once per build in the workspace folder, with every repository
+   cloned into it.
 4. Variables (plain) and secrets (encrypted; inside the sandbox, or injected on the way out).
 5. Network: full internet, or a list of allowed hosts.
 6. Agent providers: which ones the environment offers and their settings.
@@ -69,7 +70,7 @@ new chats use the new build.
 - First message of a new chat: berth starts a sandbox from the latest good build.
 - Idle for the environment's idle time (5 minutes by default): the sandbox sleeps.
 - Message, terminal or file action in that chat: the sandbox wakes.
-- Opening a chat wakes its sandbox; T3 shows its cached messages meanwhile.
+- Opening a chat wakes its sandbox. In v1's test it was awake in under a second.
 - Deleting the chat in T3 Code: berth deletes the sandbox.
 - Pinned chats and archived chats keep their sandbox asleep; nothing is deleted by berth on
   its own unless the organization sets a retention (open question Q6).
@@ -124,5 +125,9 @@ data model is final.
    `chat.start_ref`.
 5. **Can a chat move to another environment or build?** Proposed: no. A chat lives and dies
    with its sandbox.
-6. **What does an organization pay for, later?** Sandbox time, builds, seats. Affects usage
+6. **Which credentials does a build use?** A build's snapshot is shared by every member of
+   the environment, so whatever a build clones or writes with a personal token becomes
+   readable by all of them. Proposed: builds use shared credentials only; personal ones
+   reach a chat at its start and are never in a snapshot.
+7. **What does an organization pay for, later?** Sandbox time, builds, seats. Affects usage
    tables only when berth runs sandboxes on its own account.

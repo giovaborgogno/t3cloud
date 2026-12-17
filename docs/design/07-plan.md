@@ -31,6 +31,10 @@ ADR.
 7. **Sandbox URL protection.** Whether E2B can require more than the T3 token to reach a
    sandbox's port. (Q4)
 8. **Hosting.** Wildcard DNS and TLS on the intended host (Render or another). (Q8)
+9. **Dependencies.** Build T3's contracts and its Effect into berth without v1's symlinks,
+   and find out whether T3's patch to Effect matters.
+10. **Workspace paths.** Rename, symlink or bind mount the snapshot's workspace under a
+    chat-unique root, with a setup script that creates a Python virtual environment.
 
 Done when: every item has a finding, and the decisions marked "Proposed" in the
 [README](README.md#decisions) are confirmed or replaced.
@@ -74,7 +78,7 @@ proven by tests that try.
 | #   | Question                                                                                               | Settled by           |
 | --- | ------------------------------------------------------------------------------------------------------ | -------------------- |
 | Q1  | Can `app.t3.codes` reach a berth host (CORS, mixed content), including `http://*.localhost`?           | Phase 0, item 2      |
-| Q2  | Store chat titles (plain or encrypted), or ask the sandbox when it wakes?                              | Owner                |
+| Q2  | Store each chat's thread shell (title, latest message summary) encrypted, or a redacted one? | Owner                |
 | Q3  | Do T3's desktop and phone apps accept any https host as an environment, and `*.localhost`?             | Phase 0, item 2      |
 | Q4  | Can E2B restrict a sandbox's public port beyond the T3 token?                                          | Phase 0, item 7      |
 | Q5  | Are a project's scripts and settings per environment or per member?                                    | Owner, after phase 0 |

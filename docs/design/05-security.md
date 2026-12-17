@@ -82,7 +82,7 @@ contract names its permission; the core checks it before doing anything.
 | ------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | A member reaches the server's machine through T3 | No T3 server and no execution on the server; unknown calls are denied.                 |
 | A member reads another organization's data       | Organization from the credential; repositories scope every query.                      |
-| A member reads another member's chat             | Chats are private to their owner; the gateway checks ownership on every chat call.     |
+| A member reads another member's chat             | If chats are private (product choice 2), the gateway checks ownership on every chat call. |
 | A leaked pairing link                            | One-time, short-lived, bound to the member and environment; revocable connections.     |
 | A malicious setup script or agent                | Runs in its own VM with only its environment's secrets; outbound secrets stay outside. |
 | Abuse of berth-paid sandboxes (mining, spam)     | Not possible while organizations bring their own key (D9); quotas when berth pays.     |

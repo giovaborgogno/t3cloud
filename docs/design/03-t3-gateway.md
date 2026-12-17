@@ -91,10 +91,17 @@ an environment wakes nothing. A chat's own screens are answered by its sandbox.
 
 ## Projects and repositories
 
-- Every repository of an environment is a T3 project. Its workspace root is
-  `/workspace/<folder>` inside every chat sandbox of that environment.
-- An environment with no repository has one project, `workspace`, at `/workspace`, with an
-  empty git repository so T3's git panel works.
+- Every repository of an environment is a T3 project. An environment with no repository has
+  one project, `workspace`, with an empty git repository so T3's git panel works.
+- Paths must tell the gateway which chat a call belongs to, because 29 methods carry only a
+  path. So each chat sandbox has the workspace under a root unique to the chat, as in v1
+  (`/berth/<chat>/workspace/<folder>`). The project's root that the T3 client sees is
+  berth's, and each chat's thread points at its own folder (v1 rewrites the thread's
+  workspace strategy to an existing worktree at that path).
+- The build runs the setup script in a fixed folder; each chat sandbox exposes the snapshot's
+  workspace under its unique root. v1 renames the folder, which breaks absolute paths a setup
+  script bakes in (Python virtual environments, for example). Phase 0 picks between renaming,
+  a symlink and a bind mount.
 - Starting a chat in a project starts a sandbox that has every repository on disk; the chat's
   working directory is that project's folder.
 - Project ids are berth's, stable for the environment's life. Project metadata (title, root,
@@ -108,9 +115,12 @@ berth stores them per environment or per member.
 - Creating a thread (`orchestration.launchThread` and the first `dispatchCommand`) is the
   moment berth starts a sandbox. The gateway records the chat in its index, rewrites the
   workspace strategy to the project's folder in the new sandbox, and forwards.
-- The thread list is `native`, from berth's chat index: id, project, owner, title, times.
-  Messages are not stored by berth (D4). They come from the sandbox when it is awake, and
-  from the T3 client's own cache meanwhile.
+- The thread list is `native`. T3 needs a full thread shell per chat, including a title and
+  a summary of the latest visible message. berth keeps the latest shell each sandbox reports
+  (v1 already does), encrypted with the organization's key, so the sidebar works with every
+  sandbox asleep. The alternative is a redacted shell (a placeholder title, no message
+  summary) and the real one only while the sandbox is awake. Open question Q2.
+- Messages are not stored by berth (D4). They come from the sandbox when it is awake.
 - Deleting a thread deletes its sandbox. The worktree removal T3 sends after a delete is
   answered as done.
 

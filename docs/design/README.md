@@ -49,12 +49,17 @@ stops being true, revisit the sections that cite it.
   `https://host/e/<id>` and `https://host` are the same environment. Hence D2's hostname.
 - Every T3 server answers `GET /.well-known/t3/environment` with an `environmentId`, a label
   and its server version. The client refuses to reuse saved credentials when the id changes.
-- The T3 client caches threads per environment in IndexedDB
-  (`apps/web/src/connection/storage.ts`), so a reopened chat can show cached messages while
-  its sandbox wakes.
+- The T3 client keeps a per-environment cache in IndexedDB
+  (`apps/web/src/connection/storage.ts`). Whether it shows a chat's messages from that cache
+  while the sandbox wakes is not verified.
 - T3 has a hosted web app at `https://app.t3.codes` that pairs with remote environments
-  (`apps/web/src/hostedPairing.ts`), next to the desktop and mobile apps. berth does not need
-  to serve T3's UI.
+  (`apps/web/src/hostedPairing.ts`), next to the desktop and mobile apps. If those apps can
+  reach a berth host (open questions Q1 and Q3), berth does not need to serve T3's UI. If
+  not, berth serves T3's pinned web build as static files, which executes nothing on the
+  server.
+- The sidebar shows each chat from a thread shell (`OrchestrationV2ThreadShell` in
+  `packages/contracts/src/orchestrationV2.ts`). It requires a title and holds a summary of
+  the latest visible message, which is chat content (see [Data model](04-data-model.md)).
 - T3's protocol at the pin has 279 RPC methods (`routing/methods.json`): 63 keyed by thread,
   56 by project, 29 by path, 131 with no key.
 - E2B keeps paused sandboxes until they are killed, unless a retention is set, and does not

@@ -24,6 +24,14 @@ contracts: two schema systems and two error models in one server. Effect Schema 
 Standard Schema, so this choice can be revisited if Effect's HTTP or MCP tooling falls short
 in phase 0.
 
+### Getting T3's contracts and Effect
+
+v1 reaches T3's contracts through a checkout of T3 Code at the pin (`scripts/setup.sh`) and
+symlinks into its `node_modules`, including T3's patched Effect (`effect@4.2.0` with a pnpm
+patch). v2 needs a clean way to build and ship them: depend on a published
+`@t3tools/contracts` if T3 publishes one, or vendor the package at the pin and build it as
+part of berth. Whether T3's Effect patch matters to berth is a phase 0 finding.
+
 ### UI libraries
 
 - **shadcn/ui** is the base: forms, tables, dialogs, tabs, toasts.
@@ -78,7 +86,9 @@ Every capability is one operation in `packages/contract`. An operation declares:
   arguments;
 - whether it is an MCP tool, and its hints (read-only, destructive, idempotent).
 
-Each client is an adapter over that list, so adding an operation adds it everywhere:
+Each client is an adapter over that list, so adding an operation adds it everywhere. Effect
+gives the REST server, the OpenAPI document and the typed client from `HttpApi`; the CLI and
+MCP adapters are berth's own code that walks the same list:
 
 ```
                        packages/contract (operations)
@@ -86,7 +96,7 @@ Each client is an adapter over that list, so adding an operation adds it everywh
      ┌───────────────┬─────────────┼───────────────┬────────────────┐
      ▼               ▼             ▼               ▼                ▼
  REST API        OpenAPI doc     sdk client      CLI commands     MCP tools
- (HttpApi)       (generated)     (HttpApiClient) (generated)      (generated)
+ (HttpApi)       (generated)     (HttpApiClient) (adapter)        (adapter)
      │                                ▲               │                │
      ▼                                │               └──── call ──────┘
  packages/core use cases          web UI uses it        the sdk (HTTP), or core in-process for stdio
