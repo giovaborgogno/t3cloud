@@ -52,7 +52,26 @@ export class UseCases {
       name: "scratch",
       createdBy: user.id,
     });
+    await this.buildNeverBuilt(organizationId, user.id);
     return organizationId;
+  }
+
+  private async buildNeverBuilt(organizationId: string, userId: string) {
+    const environments = await this.svc.db
+      .select({ id: schema.environment.id })
+      .from(schema.environment)
+      .where(eq(schema.environment.organizationId, organizationId));
+    for (const environment of environments) {
+      const [built] = await this.svc.db
+        .select({ id: schema.build.id })
+        .from(schema.build)
+        .where(eq(schema.build.environmentId, environment.id))
+        .limit(1);
+      if (built) continue;
+      await this.fleet.startBuild(organizationId, environment.id, userId).catch((error) => {
+        if (!(error instanceof BerthError && error.code === "sandbox_account_missing")) throw error;
+      });
+    }
   }
 
   private async environmentRow(actor: Actor, idOrName: string) {
@@ -104,6 +123,7 @@ export class UseCases {
       .insert(schema.sandboxAccount)
       .values({ organizationId: actor.organizationId, apiKey })
       .onConflictDoUpdate({ target: schema.sandboxAccount.organizationId, set: { apiKey, updatedAt: new Date() } });
+    await this.buildNeverBuilt(actor.organizationId, actor.userId);
     return { ok: true as const };
   }
 

@@ -268,8 +268,10 @@ describe("closed sign-up", () => {
       await expect(closed.signUp("stranger@example.com")).rejects.toThrow(/403|closed/i);
       const friend = await closed.signUp("friend@example.com");
       expect((await friend.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["scratch"]);
+      const scratch = (await friend.client.call(Ops.environmentsList, {}))[0]!;
+      expect(scratch.build).not.toBeNull();
     } finally {
       await closed.close();
     }
-  });
+  }, 60_000);
 });
