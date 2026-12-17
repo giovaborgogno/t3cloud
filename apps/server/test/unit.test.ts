@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { operations, pathParams } from "@berth/contract";
 import { allowOut, gitHosts } from "../src/core/network.ts";
 import { maskSecrets, threadIdFromPath } from "../src/core/fleet.ts";
+import { templateName } from "../src/sandbox/e2b.ts";
 import { projectIdFromPath } from "../src/core/projects.ts";
 import { storableShell } from "../src/core/shell.ts";
 import { modelProviders, normalizedPath, safePath } from "../src/gateway/rpc.ts";
@@ -76,6 +77,16 @@ describe("paths", () => {
     expect(safePath("relative")).toBe(false);
     expect(safePath("/a/./b")).toBe(false);
     expect(safePath("/a/b")).toBe(true);
+  });
+});
+
+describe("sandbox size", () => {
+  test("each size and recipe gets its own E2B template", () => {
+    const small = templateName("berth-t3-0-1-16", { cpus: 2, memoryGb: 4, diskGb: 10 });
+    const large = templateName("berth-t3-0-1-16", { cpus: 8, memoryGb: 8, diskGb: 25 });
+    expect(small).not.toBe(large);
+    expect(small).not.toBe("berth-t3-0-1-16");
+    expect(large).toMatch(/^berth-t3-0-1-16-.*8cpu-8gb-25gbdisk$/);
   });
 });
 

@@ -1509,6 +1509,33 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 1440
+                  },
+                  "resources": {
+                    "type": "object",
+                    "properties": {
+                      "cpus": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 32
+                      },
+                      "memoryGb": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 128
+                      },
+                      "diskGb": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200
+                      }
+                    },
+                    "required": [
+                      "cpus",
+                      "memoryGb",
+                      "diskGb"
+                    ],
+                    "additionalProperties": true,
+                    "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. E2B limits these per team (8 vCPUs, 8 GB and 25 GB of free disk unless E2B support raises them); a build asking for more fails with E2B's reason."
                   }
                 },
                 "required": [
@@ -1726,6 +1753,33 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "resources": {
+                      "type": "object",
+                      "properties": {
+                        "cpus": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32
+                        },
+                        "memoryGb": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 128
+                        },
+                        "diskGb": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 200
+                        }
+                      },
+                      "required": [
+                        "cpus",
+                        "memoryGb",
+                        "diskGb"
+                      ],
+                      "additionalProperties": true,
+                      "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. E2B limits these per team (8 vCPUs, 8 GB and 25 GB of free disk unless E2B support raises them); a build asking for more fails with E2B's reason."
+                    },
                     "readyBuild": {
                       "anyOf": [
                         {
@@ -1804,6 +1858,7 @@
                     "providers",
                     "variables",
                     "idleMinutes",
+                    "resources",
                     "readyBuild"
                   ],
                   "additionalProperties": true
@@ -2119,6 +2174,33 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "resources": {
+                      "type": "object",
+                      "properties": {
+                        "cpus": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32
+                        },
+                        "memoryGb": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 128
+                        },
+                        "diskGb": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 200
+                        }
+                      },
+                      "required": [
+                        "cpus",
+                        "memoryGb",
+                        "diskGb"
+                      ],
+                      "additionalProperties": true,
+                      "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. E2B limits these per team (8 vCPUs, 8 GB and 25 GB of free disk unless E2B support raises them); a build asking for more fails with E2B's reason."
+                    },
                     "readyBuild": {
                       "anyOf": [
                         {
@@ -2197,6 +2279,7 @@
                     "providers",
                     "variables",
                     "idleMinutes",
+                    "resources",
                     "readyBuild"
                   ],
                   "additionalProperties": true
@@ -2417,6 +2500,33 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 1440
+                  },
+                  "resources": {
+                    "type": "object",
+                    "properties": {
+                      "cpus": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 32
+                      },
+                      "memoryGb": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 128
+                      },
+                      "diskGb": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200
+                      }
+                    },
+                    "required": [
+                      "cpus",
+                      "memoryGb",
+                      "diskGb"
+                    ],
+                    "additionalProperties": true,
+                    "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. E2B limits these per team (8 vCPUs, 8 GB and 25 GB of free disk unless E2B support raises them); a build asking for more fails with E2B's reason."
                   }
                 },
                 "required": [],
@@ -2632,6 +2742,33 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "resources": {
+                      "type": "object",
+                      "properties": {
+                        "cpus": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 32
+                        },
+                        "memoryGb": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 128
+                        },
+                        "diskGb": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 200
+                        }
+                      },
+                      "required": [
+                        "cpus",
+                        "memoryGb",
+                        "diskGb"
+                      ],
+                      "additionalProperties": true,
+                      "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. E2B limits these per team (8 vCPUs, 8 GB and 25 GB of free disk unless E2B support raises them); a build asking for more fails with E2B's reason."
+                    },
                     "readyBuild": {
                       "anyOf": [
                         {
@@ -2710,6 +2847,7 @@
                     "providers",
                     "variables",
                     "idleMinutes",
+                    "resources",
                     "readyBuild"
                   ],
                   "additionalProperties": true

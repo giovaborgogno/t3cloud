@@ -15,6 +15,7 @@ import {
   Ok,
   ProviderKind,
   RepositoryInput,
+  Resources,
   SetupScript,
   Thread,
   VariableInput,
@@ -170,6 +171,7 @@ const EnvironmentFields = {
   providers: Schema.optionalKey(Schema.Array(ProviderKind)),
   variables: Schema.optionalKey(Schema.Array(VariableInput).check(Schema.isMaxLength(200))),
   idleMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))),
+  resources: Schema.optionalKey(Resources),
 };
 
 export const environmentsCreate = operation({

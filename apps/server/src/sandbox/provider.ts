@@ -45,7 +45,13 @@ export interface ListedSandbox {
 
 export interface SandboxProvider {
   readonly root: (ref: string) => string;
-  prepare(account: SandboxAccount, template: string, t3Version: string, log: (line: string) => void): Promise<void>;
+  prepare(
+    account: SandboxAccount,
+    template: string,
+    t3Version: string,
+    resources: SandboxResources,
+    log: (line: string) => void,
+  ): Promise<string>;
   create(account: SandboxAccount, spec: CreateSandbox): Promise<string>;
   exec(account: SandboxAccount, ref: string, command: string, options?: ExecOptions): Promise<ExecResult>;
   spawn(account: SandboxAccount, ref: string, command: string): Promise<void>;
@@ -68,4 +74,10 @@ export class SandboxCommandFailed extends Error {
   ) {
     super(`command failed with exit code ${result.exitCode}: ${(result.stderr || result.stdout).trim().slice(-2000)}`);
   }
+}
+
+export interface SandboxResources {
+  readonly cpus: number;
+  readonly memoryGb: number;
+  readonly diskGb: number;
 }

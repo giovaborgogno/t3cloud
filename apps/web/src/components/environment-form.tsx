@@ -25,7 +25,7 @@ import { Input, Textarea } from "./ui/input.tsx";
 import { ErrorState } from "./ui/states.tsx";
 import { Switch } from "./ui/switch.tsx";
 
-type Section = "network" | "setupScript" | "variables" | "providers";
+type Section = "network" | "setupScript" | "variables" | "providers" | "resources";
 
 export function EnvironmentForm({
   initial,
@@ -60,6 +60,7 @@ export function EnvironmentForm({
       else if (problems.setupScript) setOpen("setupScript");
       else if (Object.keys(problems.variables).length) setOpen("variables");
       else if (problems.providers) setOpen("providers");
+      else if (problems.resources) setOpen("resources");
       return;
     }
     const contractProblem = environmentId
@@ -133,6 +134,15 @@ export function EnvironmentForm({
           invalid={Boolean(shown?.providers)}
         >
           <ProvidersPanel draft={draft} error={shown?.providers ?? null} onChange={(providers) => setDraft({ ...draft, providers })} />
+        </Row>
+        <Row
+          title="Sandbox size"
+          summary={summary.resources}
+          open={open === "resources"}
+          onOpenChange={toggle("resources")}
+          invalid={Boolean(shown?.resources)}
+        >
+          <ResourcesPanel draft={draft} error={shown?.resources ?? null} onChange={(resources) => setDraft({ ...draft, resources })} />
         </Row>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-3 border-t px-4 py-3">
@@ -560,6 +570,50 @@ function ProvidersPanel({
         );
       })}
       {error ? <FieldError>{error}</FieldError> : null}
+    </div>
+  );
+}
+
+const resourceFields = [
+  { key: "cpus", label: "vCPUs" },
+  { key: "memoryGb", label: "Memory (GB)" },
+  { key: "diskGb", label: "Free disk (GB)" },
+] as const;
+
+function ResourcesPanel({
+  draft,
+  error,
+  onChange,
+}: {
+  readonly draft: Draft;
+  readonly error: string | null;
+  readonly onChange: (resources: Draft["resources"]) => void;
+}) {
+  return (
+    <div className="grid gap-3">
+      <div className="grid gap-3 sm:grid-cols-3">
+        {resourceFields.map((field) => (
+          <Field key={field.key} label={field.label} htmlFor={`resources-${field.key}`}>
+            <Input
+              id={`resources-${field.key}`}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              value={draft.resources[field.key]}
+              aria-invalid={Boolean(error) || undefined}
+              className="tabular-nums"
+              onChange={(event) => onChange({ ...draft.resources, [field.key]: event.target.value })}
+            />
+          </Field>
+        ))}
+      </div>
+      {error ? (
+        <FieldError>{error}</FieldError>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          Every thread's sandbox gets this much. E2B caps it per team, usually at 8 vCPUs, 8 GB and 25 GB of free disk. A new size builds its E2B template once.
+        </p>
+      )}
     </div>
   );
 }

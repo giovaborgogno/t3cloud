@@ -108,6 +108,17 @@ export const EnvironmentSummary = Schema.Struct({
   createdAt: Timestamp,
 });
 
+export const Resources = Schema.Struct({
+  cpus: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 })),
+  memoryGb: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 128 })),
+  diskGb: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })),
+}).annotate({
+  description:
+    "What each sandbox of the environment gets: vCPUs, memory and free disk. E2B limits these per team (8 vCPUs, 8 GB and 25 GB of free disk unless E2B support raises them); a build asking for more fails with E2B's reason.",
+});
+
+export const DEFAULT_RESOURCES = { cpus: 2, memoryGb: 4, diskGb: 10 } as const;
+
 export const Environment = Schema.Struct({
   ...EnvironmentSummary.fields,
   setupScript: Schema.String,
@@ -115,6 +126,7 @@ export const Environment = Schema.Struct({
   providers: Schema.Array(ProviderKind),
   variables: Schema.Array(Variable),
   idleMinutes: Schema.Int,
+  resources: Resources,
   readyBuild: Schema.NullOr(BuildSummary),
 });
 

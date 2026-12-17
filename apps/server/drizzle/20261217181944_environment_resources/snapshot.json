@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5cb4179a-61f7-4c67-8afa-c6323b45de77",
+  "prevIds": [
+    "6f890698-b61d-4052-8291-c9724fe7f082"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "environment",
+        "resources"
+      ],
+      "writes": [
+        "s|col|public.environment.resources",
+        "n|col|public.environment.resources",
+        "e|col|public.environment.resources"
+      ],
+      "reads": [
+        "n|tbl|public.environment",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "environment",
+        "name": "resources",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{\"cpus\":2,\"memoryGb\":4,\"diskGb\":10}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

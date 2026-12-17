@@ -1,4 +1,6 @@
 import {
+  DEFAULT_RESOURCES,
+  Resources,
   environmentsCreate,
   environmentsUpdate,
   Folder,
@@ -45,6 +47,33 @@ export interface Draft {
   readonly network: { readonly mode: "full" | "limited"; readonly hosts: string; readonly packageManagers: boolean };
   readonly variables: readonly VariableDraft[];
   readonly providers: readonly ProviderKind[];
+  readonly resources: { readonly cpus: string; readonly memoryGb: string; readonly diskGb: string };
+}
+
+const resourceText = (resources: { cpus: number; memoryGb: number; diskGb: number }) => ({
+  cpus: String(resources.cpus),
+  memoryGb: String(resources.memoryGb),
+  diskGb: String(resources.diskGb),
+});
+
+const resourceValue = (draft: Draft) => ({
+  cpus: Number(draft.resources.cpus),
+  memoryGb: Number(draft.resources.memoryGb),
+  diskGb: Number(draft.resources.diskGb),
+});
+
+const resourceLimits = [
+  { key: "cpus", label: "vCPUs", max: 32 },
+  { key: "memoryGb", label: "Memory", max: 128 },
+  { key: "diskGb", label: "Free disk", max: 200 },
+] as const;
+
+function resourcesProblem(draft: Draft) {
+  for (const limit of resourceLimits) {
+    const value = Number(draft.resources[limit.key]);
+    if (!Number.isInteger(value) || value < 1 || value > limit.max) return `${limit.label} must be a whole number from 1 to ${limit.max}`;
+  }
+  return problem(Resources, resourceValue(draft));
 }
 
 let counter = 0;
@@ -58,6 +87,7 @@ export function emptyDraft(): Draft {
     network: { mode: "full", hosts: "", packageManagers: true },
     variables: [],
     providers: ["claudeAgent", "codex"],
+    resources: resourceText(DEFAULT_RESOURCES),
   };
 }
 
@@ -84,6 +114,7 @@ export function draftFrom(environment: EnvironmentValue): Draft {
       stored: variable.secret,
     })),
     providers: [...environment.providers],
+    resources: resourceText(environment.resources),
   };
 }
 
@@ -109,6 +140,7 @@ function recipe(draft: Draft) {
         : { name: variable.name.trim(), secret: variable.secret, value: variable.value },
     ),
     providers: [...draft.providers],
+    resources: resourceValue(draft),
   };
 }
 
@@ -127,6 +159,7 @@ export interface DraftProblems {
   readonly setupScript: string | null;
   readonly variables: Record<string, { name?: string; value?: string }>;
   readonly providers: string | null;
+  readonly resources: string | null;
   readonly count: number;
 }
 
@@ -159,7 +192,8 @@ export function check(draft: Draft): DraftProblems {
     if (nameProblem || valueProblem) variables[variable.key] = { name: note(nameProblem), value: note(valueProblem) };
   }
   const providers = draft.providers.length === 0 ? note("Pick at least one provider") ?? null : null;
-  return { name, repositories, hosts, setupScript, variables, providers, count };
+  const resources = note(resourcesProblem(draft)) ?? null;
+  return { name, repositories, hosts, setupScript, variables, providers, resources, count };
 }
 
 export function parseDotEnv(text: string) {
@@ -193,6 +227,7 @@ export function summaries(draft: Draft) {
         : [plain ? `${plain} ${plain === 1 ? "variable" : "variables"}` : null, secrets ? `${secrets} ${secrets === 1 ? "secret" : "secrets"}` : null]
             .filter(Boolean)
             .join(", "),
+    resources: `${draft.resources.cpus} vCPUs · ${draft.resources.memoryGb} GB memory · ${draft.resources.diskGb} GB disk`,
     providers: draft.providers.length === 0 ? "None" : draft.providers.map((provider) => providerLabels[provider].name).join(", "),
   };
 }

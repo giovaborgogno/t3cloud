@@ -244,6 +244,7 @@ export class UseCases {
         secret: variable.secret,
       })),
       idleMinutes: Math.round(environment.idleMs / 60_000),
+      resources: { ...environment.resources },
     };
   }
 
@@ -342,6 +343,7 @@ export class UseCases {
         ...(input.network ? { network: { ...input.network, hosts: [...input.network.hosts] } } : {}),
         ...(input.providers ? { providers: { enabled: [...new Set(input.providers)] } } : {}),
         ...(input.idleMinutes ? { idleMs: input.idleMinutes * 60_000 } : {}),
+        ...(input.resources ? { resources: { ...input.resources } } : {}),
         createdBy: actor.userId,
       })
       .returning();
@@ -374,6 +376,7 @@ export class UseCases {
         ...(input.network ? { network: { ...input.network, hosts: [...input.network.hosts] } } : {}),
         ...(input.providers ? { providers: { enabled: [...new Set(input.providers)] } } : {}),
         ...(input.idleMinutes ? { idleMs: input.idleMinutes * 60_000 } : {}),
+        ...(input.resources ? { resources: { ...input.resources } } : {}),
         updatedAt: new Date(),
       })
       .where(eq(schema.environment.id, environment.id));
@@ -397,6 +400,7 @@ export class UseCases {
       input.setupScript !== undefined ||
       input.network !== undefined ||
       input.providers !== undefined ||
+      input.resources !== undefined ||
       input.variables !== undefined;
     if (changesBuild)
       await this.fleet.startBuild(actor.organizationId, environment.id, actor.userId).catch((error) => {

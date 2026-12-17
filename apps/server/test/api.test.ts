@@ -60,8 +60,24 @@ describe("environments", () => {
       (await failure(alice.client.call(Ops.environmentsCreate, { name: "x", network: { mode: "limited", hosts: ["not a host"], packageManagers: true } })))
         .code,
     ).toBe("invalid_input");
+    expect(
+      (await failure(alice.client.call(Ops.environmentsCreate, { name: "x", resources: { cpus: 0, memoryGb: 4, diskGb: 10 } }))).code,
+    ).toBe("invalid_input");
     expect((await alice.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["scratch"]);
   });
+
+  test("an environment's sandbox size is kept, defaults to 2 vCPUs, 4 GB and 10 GB, and changing it rebuilds", async () => {
+    const plain = await readyEnvironment(alice, "sized-default");
+    expect(plain.resources).toEqual({ cpus: 2, memoryGb: 4, diskGb: 10 });
+    const big = { cpus: 8, memoryGb: 8, diskGb: 25 };
+    const updated = await alice.client.call(Ops.environmentsUpdate, { id: plain.id, resources: big });
+    expect(updated.resources).toEqual(big);
+    expect(updated.build!.id).not.toBe(plain.readyBuild!.id);
+    await harness.berth.fleet.waitForBuild(updated.build!.id);
+    const rows = await harness.berth.services.db.$client`select settings from build where id = ${updated.build!.id}`;
+    expect(rows[0].settings.resources).toEqual(big);
+    await alice.client.call(Ops.environmentsDelete, { id: plain.id });
+  }, 60_000);
 
   test("unknown fields are refused rather than ignored", async () => {
     const response = await fetch(`${harness.url}/berth/v1/environments`, {

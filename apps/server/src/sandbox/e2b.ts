@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { CommandExitError, Sandbox, Template } from "e2b";
 import type {
+  SandboxResources,
   CreateSandbox,
   ExecOptions,
   ExecResult,
@@ -17,36 +18,48 @@ const TRAFFIC_HEADER = "e2b-traffic-access-token";
 export function templateRecipe(t3Version: string) {
   return Template()
     .fromNodeImage("24")
-    .aptInstall(["git", "curl", "ca-certificates", "procps", "ripgrep"])
+    .aptInstall(["git", "curl", "ca-certificates", "procps", "ripgrep", "sudo"])
+    .runCmd("echo 'user ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/berth-user && chmod 440 /etc/sudoers.d/berth-user", { user: "root" })
     .npmInstall([`t3@${t3Version}`, "@anthropic-ai/claude-code", "@openai/codex", "opencode-ai"], { g: true })
     .runCmd("mkdir -p /berth && chmod 777 /berth", { user: "root" })
     .runCmd("t3 --version");
 }
 
+export function templateName(base: string, resources: SandboxResources) {
+  return `${base}-r${TEMPLATE_RECIPE_VERSION}-${resources.cpus}cpu-${resources.memoryGb}gb-${resources.diskGb}gbdisk`;
+}
+
+const TEMPLATE_RECIPE_VERSION = 2;
+
 export function e2bProvider(options: { domain?: string } = {}): SandboxProvider {
   const domain = options.domain ?? "e2b.app";
   const tokens = new Map<string, string>();
-  const templates = new Map<string, Promise<void>>();
+  const templates = new Map<string, Promise<string>>();
   const opts = (account: SandboxAccount) => ({ apiKey: account.apiKey });
   const connect = (account: SandboxAccount, ref: string) =>
     Sandbox.connect(ref, { ...opts(account), timeoutMs: SANDBOX_TIMEOUT_MS });
 
   return {
     root: () => "/berth",
-    prepare(account, template, t3Version, log) {
+    prepare(account, base, t3Version, resources, log) {
+      const template = templateName(base, resources);
       const key = `${createHash("sha256").update(account.apiKey).digest("hex")}:${template}`;
       const known = templates.get(key);
       if (known) return known;
       const ensure = (async () => {
-        if (await Template.exists(template, opts(account))) return;
-        log(`Building the E2B template ${template} in this E2B team. This happens once.`);
+        if (await Template.exists(template, opts(account))) return template;
+        log(
+          `Building the E2B template ${template} (${resources.cpus} vCPUs, ${resources.memoryGb} GB memory, ${resources.diskGb} GB free disk) in this E2B team. This happens once per size.`,
+        );
         await Template.build(templateRecipe(t3Version), template, {
           ...opts(account),
-          cpuCount: 2,
-          memoryMB: 4096,
+          cpuCount: resources.cpus,
+          memoryMB: resources.memoryGb * 1024,
+          minFreeDiskMb: resources.diskGb * 1024,
           onBuildLogs: (entry: unknown) => log(String(entry)),
         } as never);
         log(`E2B template ${template} is ready`);
+        return template;
       })();
       templates.set(key, ensure);
       ensure.catch(() => templates.delete(key));

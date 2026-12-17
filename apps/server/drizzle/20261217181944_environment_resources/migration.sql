@@ -1,0 +1,1 @@
+ALTER TABLE "environment" ADD COLUMN "resources" jsonb DEFAULT '{"cpus":2,"memoryGb":4,"diskGb":10}' NOT NULL;

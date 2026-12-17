@@ -1,3 +1,4 @@
+import { DEFAULT_RESOURCES } from "@berth/contract";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
@@ -187,6 +188,7 @@ export class Fleet {
       setupScript: environment.setupScript,
       network: environment.network,
       providers: environment.providers,
+      resources: environment.resources,
       repositories: environment.repositories.map((repository) => ({
         id: repository.id,
         url: repository.url,
@@ -254,10 +256,18 @@ export class Fleet {
         .set({ status: "running", startedAt: new Date() })
         .where(eq(schema.build.id, build.id));
       const account = await this.account(build.organizationId);
-      await this.svc.provider.prepare(account, this.svc.config.e2bTemplate, this.svc.config.t3Version, log);
+      const template = await this.svc.provider.prepare(
+        account,
+        this.svc.config.e2bTemplate,
+        this.svc.config.t3Version,
+        settings.resources ?? DEFAULT_RESOURCES,
+        log,
+      );
+      if (template !== build.templateRef)
+        await this.svc.db.update(schema.build).set({ templateRef: template }).where(eq(schema.build.id, build.id));
       log(`Starting a sandbox for build #${build.number}`);
       ref = await provider.create(account, {
-        source: { kind: "template", name: this.svc.config.e2bTemplate },
+        source: { kind: "template", name: template },
         metadata: { berth: "build", berthBuild: build.id, berthOrganization: build.organizationId },
         network: this.networkFor(settings),
       });

@@ -89,8 +89,9 @@ that opens its own panel, so a new environment is a name and a click.
    providers' APIs and the repositories' git host. There is no "no internet" option,
    because an agent with no route to its model can't work.
 4. **Setup script.** Bash, up to 64 KB, typed or uploaded. The panel says when it runs (once
-   per build, in the folder that holds the repositories), that its result is kept for every
-   new thread, and that it can read the variables and secrets.
+   per build, in the folder that holds the repositories, as root like other cloud
+   environments), that its result is kept for every new thread, and that it can read the
+   variables and secrets. Threads run as an ordinary user with passwordless `sudo`.
 5. **Variables**, one list as in Vercel. Each row is a name, a value and a Secret switch.
    Pasting `.env` text adds one row per line, and a choice above them marks the pasted rows
    as variables or secrets; any row can be switched after. A variable's value stays visible;
@@ -98,7 +99,12 @@ that opens its own panel, so a new environment is a name and a click.
    back into a variable asks for its value again.
 6. **Agent providers**: which ones the environment offers and their settings. A first
    version; this panel needs a proper design later.
-7. Save. A build starts. Its status and live log show on the environment's page; when it
+7. **Sandbox size**: vCPUs, memory and free disk for every thread's sandbox, 2 vCPUs, 4 GB
+   and 10 GB by default. E2B fixes the size in the template, so berth builds one template per
+   size in the person's E2B team, once. E2B caps the size per team (8 vCPUs, 8 GB and 25 GB
+   of free disk unless its support raises them); a build asking for more fails with E2B's
+   reason.
+8. Save. A build starts. Its status and live log show on the environment's page; when it
    ends, new threads use it.
 
 Editing starts a new build. Threads that already exist keep their sandbox and their disk; only

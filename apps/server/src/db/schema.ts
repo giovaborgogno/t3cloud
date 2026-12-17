@@ -38,7 +38,14 @@ export interface ProviderSettings {
   readonly enabled: readonly string[];
 }
 
+export interface Resources {
+  readonly cpus: number;
+  readonly memoryGb: number;
+  readonly diskGb: number;
+}
+
 export interface BuildSettings {
+  readonly resources?: Resources;
   readonly name: string;
   readonly setupScript: string;
   readonly network: Network;
@@ -88,6 +95,7 @@ export const environment = pgTable(
       .default({ mode: "full", hosts: [], packageManagers: true }),
     providers: jsonb("providers").$type<ProviderSettings>().notNull().default({ enabled: ["claudeAgent", "codex"] }),
     idleMs: integer("idle_ms").notNull().default(300_000),
+    resources: jsonb("resources").$type<Resources>().notNull().default({ cpus: 2, memoryGb: 4, diskGb: 10 }),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

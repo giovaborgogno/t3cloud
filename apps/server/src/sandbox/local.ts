@@ -74,7 +74,9 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
 
   return {
     root: (ref) => rootOf(ref),
-    async prepare() {},
+    async prepare(_account, template) {
+      return template;
+    },
     async create(_account, spec: CreateSandbox) {
       const ref = `local-${crypto.randomUUID().slice(0, 12)}`;
       const root = rootOf(ref);

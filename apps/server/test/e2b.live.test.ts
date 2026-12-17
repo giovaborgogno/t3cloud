@@ -72,7 +72,8 @@ describe.skipIf(!LIVE)("E2B, live", () => {
       name: "spoon",
       repositories: [{ url: "octocat/Spoon-Knife", folder: "spoon" }],
       setupScript:
-        'echo "$GREETING" > spoon/greeting.txt; (curl -s -o /dev/null -m 10 -w "%{http_code}" https://example.com || echo blocked) > spoon/network.txt; (claude --version || echo none) > spoon/tools.txt 2>&1; apt-get install -y -q jq >/dev/null && id -u > spoon/setup-user.txt',
+        'echo "$GREETING" > spoon/greeting.txt; (curl -s -o /dev/null -m 10 -w "%{http_code}" https://example.com || echo blocked) > spoon/network.txt; (claude --version || echo none) > spoon/tools.txt 2>&1; apt-get install -y -q jq >/dev/null && id -u > spoon/setup-user.txt; nproc > spoon/cpus.txt; free -g | awk "NR==2{print \\$2}" > spoon/memory.txt; df -BG --output=avail / | tail -1 | tr -dc 0-9 > spoon/disk.txt; su user -c "sudo -n true" && echo yes > spoon/sudo.txt',
+      resources: { cpus: 4, memoryGb: 8, diskGb: 20 },
       variables: [{ name: "GREETING", value: "hola desde spoon", secret: false }],
       network: { mode: "limited", hosts: [], packageManagers: true },
       providers: ["claudeAgent", "opencode"],
@@ -115,6 +116,10 @@ describe.skipIf(!LIVE)("E2B, live", () => {
     const spoonTree = (launchedSpoon.exit!.value as { projection: { thread: { worktreePath: string } } }).projection.thread.worktreePath;
     expect((await readFile(spoonTree, "greeting.txt")).trim()).toBe("hola desde spoon");
     expect((await readFile(spoonTree, "setup-user.txt")).trim()).toBe("0");
+    expect((await readFile(spoonTree, "cpus.txt")).trim()).toBe("4");
+    expect(Number((await readFile(spoonTree, "memory.txt")).trim())).toBeGreaterThanOrEqual(7);
+    expect(Number((await readFile(spoonTree, "disk.txt")).trim())).toBeGreaterThanOrEqual(18);
+    expect((await readFile(spoonTree, "sudo.txt")).trim()).toBe("yes");
     const rewrite = await rpc.call("projects.writeFile", { cwd: spoonTree, relativePath: "setup-user.txt", contents: "thread" }, 1, 60_000);
     expect(rewrite.exit?._tag).toBe("Success");
     expect(await readFile(spoonTree, "setup-user.txt")).toBe("thread");
