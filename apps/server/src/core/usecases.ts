@@ -4,7 +4,7 @@ import type * as Ops from "@berth/contract";
 import { createHash, randomBytes } from "node:crypto";
 import * as schema from "../db/schema.ts";
 import type { Fleet } from "./fleet.ts";
-import { projectsOf } from "./projects.ts";
+import { DEFAULT_ENVIRONMENT, projectsOf } from "./projects.ts";
 import type { Actor, Services } from "./services.ts";
 
 type In<Op> = InputOf<Op>;
@@ -49,7 +49,7 @@ export class UseCases {
     await this.svc.keys.create(organizationId);
     await this.svc.db.insert(schema.environment).values({
       organizationId,
-      name: "scratch",
+      name: DEFAULT_ENVIRONMENT,
       createdBy: user.id,
     });
     await this.buildNeverBuilt(organizationId, user.id);

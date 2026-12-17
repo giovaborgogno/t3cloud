@@ -244,9 +244,9 @@ describe("RPC policies", () => {
     const shell = await rpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 2);
     for (const item of shell.chunks) decodes("orchestration.subscribeShell", item);
     expect((shell.chunks[1] as { kind: string }).kind).toBe("synchronized");
-    const scratchRoot = (config.chunks[0] as { config: { scratchWorkspaceRoot?: string } }).config.scratchWorkspaceRoot;
+    const fallbackRoot = (config.chunks[0] as { config: { scratchWorkspaceRoot?: string } }).config.scratchWorkspaceRoot;
     const projects = (shell.chunks[0] as { snapshot: { projects: Array<{ title: string; workspaceRoot: string }> } }).snapshot.projects;
-    expect(scratchRoot).toBe(projects.find((project) => project.title === "scratch")!.workspaceRoot);
+    expect(fallbackRoot).toBe(projects.find((project) => project.title === "default")!.workspaceRoot);
     for (const tag of ["server.getConfig", "server.probe", "server.getSettings", "server.refreshProviders", "orchestration.getArchivedShellSnapshot"]) {
       const reply = await rpc.call(tag, fixtures[tag] ?? {});
       expect({ tag, exit: reply.exit?._tag }).toEqual({ tag, exit: "Success" });

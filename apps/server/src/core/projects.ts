@@ -95,8 +95,10 @@ export async function resolveProject(svc: Services, organizationId: string, proj
   return { projectId, environmentId: projectId, organizationId, folder: "workspace" };
 }
 
-export async function scratchRoot(svc: Services, organizationId: string) {
+export const DEFAULT_ENVIRONMENT = "default";
+
+export async function defaultEnvironmentRoot(svc: Services, organizationId: string) {
   const projects = await projectsOf(svc, organizationId);
-  const scratch = projects.find((project) => project.title === "scratch");
-  return scratch ? String(scratch.workspaceRoot) : null;
+  const found = projects.find((project) => project.title === DEFAULT_ENVIRONMENT);
+  return found ? String(found.workspaceRoot) : null;
 }

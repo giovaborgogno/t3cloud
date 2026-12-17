@@ -30,7 +30,7 @@ T3 Code app
     │   └── thread "add billing"        ← sandbox B
     ├── project "acme-api / web"        ← environment acme-api, repository 2
     │   └── thread "new navbar"         ← sandbox C (has both repositories on disk)
-    └── project "scratch"               ← environment with no repositories
+    └── project "default"               ← environment with no repositories
 ```
 
 ## Personal first, teams optional
@@ -61,10 +61,10 @@ Most people use berth alone, so berth must feel like a personal tool:
 ### First run
 
 1. Sign in with Google or GitHub. berth creates a personal organization and an environment
-   called `scratch` with no repositories.
+   called `default` with no repositories.
 2. Add one agent credential (a Claude subscription token or an OpenAI key, for example).
 3. Connect T3 Code, once per device: one button that opens T3's hosted pairing page for
-   berth (`app.t3.codes/pair`). `scratch` shows up in T3 Code as a project.
+   berth (`app.t3.codes/pair`). `default` shows up in T3 Code as a project, and a T3 thread started with no project runs in it.
 4. Start a thread. The first build needs a sandbox account, so berth asks for the E2B key
    there if it does not have it, with one sentence on why. On a self-hosted berth the key
    is a deployment variable and this step does not exist.
@@ -146,7 +146,7 @@ not.
 ┌ Sidebar ─────────┐┌ Environments ─────────────────────────────── [New environment] ┐
 │ Your name        ││ Name       Repositories   Build          Threads (awake)        │
 │ Environments     ││ acme-api   api, web       ready 2h ago   3 (1)      [Connect]   │
-│ Credentials      ││ scratch    (none)         ready 1d ago   1 (0)      [Connect]   │
+│ Credentials      ││ default    (none)         ready 1d ago   1 (0)      [Connect]   │
 │ Settings         ││ data-jobs  jobs           failed         0          [Connect]   │
 └──────────────────┘└─────────────────────────────────────────────────────────────────┘
 ```

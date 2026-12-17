@@ -57,7 +57,7 @@ describe("berth CLI", () => {
     expect(created.code).toBe(0);
     expect(JSON.parse(created.stdout).name).toBe("cli-env");
     const listed = JSON.parse((await berth(["environments", "list", "--json"], env)).stdout) as Array<{ name: string }>;
-    expect(listed.map((environment) => environment.name)).toEqual(["scratch", "cli-env"]);
+    expect(listed.map((environment) => environment.name)).toEqual(["default", "cli-env"]);
     const got = JSON.parse((await berth(["environments", "get", "cli-env"], env)).stdout);
     expect(got.variables).toEqual([{ name: "A", value: "1", secret: false }]);
   });
@@ -119,7 +119,7 @@ describe("berth CLI", () => {
     send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "environments_list", arguments: {} } });
     const listed = (await next()).result;
     expect(listed.isError).toBeUndefined();
-    expect(listed.structuredContent.items.map((environment: { name: string }) => environment.name)).toContain("scratch");
+    expect(listed.structuredContent.items.map((environment: { name: string }) => environment.name)).toContain("default");
     send({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "environments_get", arguments: { id: "nope" } } });
     const missing = (await next()).result;
     expect(missing.isError).toBe(true);

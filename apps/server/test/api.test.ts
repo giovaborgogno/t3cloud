@@ -31,7 +31,7 @@ afterAll(async () => {
 describe("environments", () => {
   test("create checks its input and names", async () => {
     expect((await failure(alice.client.call(Ops.environmentsCreate, { name: " spaced " }))).code).toBe("invalid_input");
-    expect((await failure(alice.client.call(Ops.environmentsCreate, { name: "scratch" }))).code).toBe("conflict");
+    expect((await failure(alice.client.call(Ops.environmentsCreate, { name: "default" }))).code).toBe("conflict");
     expect(
       (await failure(alice.client.call(Ops.environmentsCreate, { name: "x", repositories: [{ url: "file:///etc" }] }))).code,
     ).toBe("invalid_input");
@@ -63,7 +63,7 @@ describe("environments", () => {
     expect(
       (await failure(alice.client.call(Ops.environmentsCreate, { name: "x", resources: { cpus: 0, memoryGb: 4, diskGb: 10 } }))).code,
     ).toBe("invalid_input");
-    expect((await alice.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["scratch"]);
+    expect((await alice.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["default"]);
   });
 
   test("an environment's sandbox size is kept, defaults to 2 vCPUs, 4 GB and 10 GB, and changing it rebuilds", async () => {
@@ -84,7 +84,7 @@ describe("environments", () => {
     const refused = await failure(alice.client.call(Ops.environmentsCreate, { name: "huge", resources: { cpus: 16, memoryGb: 16, diskGb: 25 } }));
     expect(refused.code).toBe("invalid_input");
     expect(refused.message).toContain("16 vCPUs");
-    expect((await failure(alice.client.call(Ops.environmentsUpdate, { id: "scratch", resources: { cpus: 8, memoryGb: 8, diskGb: 50 } }))).code).toBe(
+    expect((await failure(alice.client.call(Ops.environmentsUpdate, { id: "default", resources: { cpus: 8, memoryGb: 8, diskGb: 50 } }))).code).toBe(
       "invalid_input",
     );
   });

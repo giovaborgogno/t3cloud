@@ -59,7 +59,7 @@ afterAll(async () => {
 }, 60_000);
 
 describe("each sign-up gets its own organization", () => {
-  test("two people, two organizations, two keys, a scratch environment each", async () => {
+  test("two people, two organizations, two keys, a default environment each", async () => {
     const a = await alice.client.call(Ops.accountGet, {});
     const b = await bob.client.call(Ops.accountGet, {});
     expect(a.organization.id).not.toBe(b.organization.id);
@@ -67,7 +67,7 @@ describe("each sign-up gets its own organization", () => {
     expect(rows.length).toBe(2);
     expect(rows[0].wrapped_key).not.toBe(rows[1].wrapped_key);
     const bobEnvironments = await bob.client.call(Ops.environmentsList, {});
-    expect(bobEnvironments.map((environment) => environment.name)).toEqual(["scratch"]);
+    expect(bobEnvironments.map((environment) => environment.name)).toEqual(["default"]);
   });
 
   test("open sign-up without a deployment key asks for each person's own E2B key", async () => {
@@ -76,7 +76,7 @@ describe("each sign-up gets its own organization", () => {
       const carol = await e2b.signUp("carol@example.com");
       const account = await carol.client.call(Ops.accountGet, {});
       expect(account.sandboxAccount.configured).toBe(false);
-      await refused(carol.client.call(Ops.buildsStart, { environmentId: "scratch" }), ["sandbox_account_missing"]);
+      await refused(carol.client.call(Ops.buildsStart, { environmentId: "default" }), ["sandbox_account_missing"]);
       await refused(carol.client.call(Ops.accountSetSandboxKey, { apiKey: "e2b_not_a_real_key_0000000000" }), ["invalid_input"]);
     } finally {
       await e2b.close();
@@ -86,7 +86,7 @@ describe("each sign-up gets its own organization", () => {
 
 describe("the REST API keeps organizations apart", () => {
   test("Bob sees none of Alice's things", async () => {
-    expect((await bob.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["scratch"]);
+    expect((await bob.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["default"]);
     expect(await bob.client.call(Ops.credentialsList, {})).toEqual([]);
     expect(await bob.client.call(Ops.threadsList, {})).toEqual([]);
     expect(await bob.client.call(Ops.connectionsList, {})).toHaveLength(1);
@@ -278,9 +278,9 @@ describe("closed sign-up", () => {
       await closed.signUp("owner@example.com");
       await expect(closed.signUp("stranger@example.com")).rejects.toThrow(/403|closed/i);
       const friend = await closed.signUp("friend@example.com");
-      expect((await friend.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["scratch"]);
-      const scratch = (await friend.client.call(Ops.environmentsList, {}))[0]!;
-      expect(scratch.build).not.toBeNull();
+      expect((await friend.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["default"]);
+      const fallback = (await friend.client.call(Ops.environmentsList, {}))[0]!;
+      expect(fallback.build).not.toBeNull();
     } finally {
       await closed.close();
     }

@@ -107,7 +107,7 @@ What phases 1 and 2 were built on. Items with no finding here were not run.
   server watching every awake sandbox.
 - The gateway with the generated inventory (RPC methods and HTTP routes), deny by default,
   native answers from Postgres and the manifest.
-- Environments with zero or more repositories, and a `scratch` environment from the start.
+- Environments with zero or more repositories, and a `default` environment from the start.
 - The CLI with `berth mcp` and a personal API key; a web UI with three screens
   (Environments, Credentials, Settings).
 - The Docker image; v1 is retired.
