@@ -2,8 +2,8 @@
 
 The gateway makes each berth environment look like a T3 Code server, without running one.
 It speaks T3's protocol using T3's own contracts (`@t3tools/contracts`, Effect Schema, from
-the commit in `T3_PIN`), answers what it can from Postgres, forwards a chat's calls to that
-chat's sandbox, and refuses everything else.
+the commit in `T3_PIN`), answers what it can from Postgres, forwards a thread's calls to that
+thread's sandbox, and refuses everything else.
 
 ## Hostnames and identity
 
@@ -40,7 +40,7 @@ default environment, and every other environment shows up as a project. What T3 
       providers and models.
     - Whether the picker and the composer follow that per-folder answer, rather than the
       host-wide config, is a phase 0 check.
-    - If they do, D7 survives in practice. If not, an environment can only refuse a chat on
+    - If they do, D7 survives in practice. If not, an environment can only refuse a thread on
       a provider it does not allow, after the picker has offered it.
   - **Repositories are unaffected.** An environment can still show one project per
     repository (D3), each labeled with its environment. Alternatively, an environment can be
@@ -73,7 +73,7 @@ phase 0.
 
 A bearer session maps to exactly one member and one environment. Every call the gateway
 handles is checked against them: the member must still belong to the organization, the
-environment must still exist, and chat calls must target a chat the member may use.
+environment must still exist, and thread calls must target a thread the member may use.
 
 The exact request and response shapes come from T3's contracts and its server at the pin.
 Phase 0 reads them and records them in the gateway's inventory (below).
@@ -86,10 +86,10 @@ policy:
 
 | Policy   | Meaning                                                                                         | Examples                                                                                   |
 | -------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `chat`   | Belongs to one chat. Forward to that chat's sandbox; wake it if the method is in the wake list. | `orchestration.dispatchCommand`, `terminal.open` with a chat's cwd, `vcs.status` in a chat |
+| `thread`   | Belongs to one thread. Forward to that thread's sandbox; wake it if the method is in the wake list. | `orchestration.dispatchCommand`, `terminal.open` with a thread's cwd, `vcs.status` in a thread |
 | `native` | Answered by berth from Postgres or the build's manifest.                                        | server config, provider list, project list, thread list, settings, keybindings             |
 | `static` | A fixed answer: an empty list, "not supported", a feature turned off.                           | usage sources, device hub, previews, integrations berth does not offer                     |
-| `deny`   | Refused with a clear error.                                                                     | a terminal, file read or git call with no chat; anything not classified                    |
+| `deny`   | Refused with a clear error.                                                                     | a terminal, file read or git call with no thread; anything not classified                    |
 
 Rules:
 
@@ -98,13 +98,13 @@ Rules:
 - **The inventory is generated and checked.** A script reads the contracts at `T3_PIN`,
   lists every method and route, and fails CI when one has no policy (v1's
   `bun run routing:check` is the start of this).
-- **A chat call is only forwarded to that chat's sandbox.** The owner is found by thread id,
-  then by a path inside the chat's workspace. A path outside every chat workspace is denied,
+- **A thread call is only forwarded to that thread's sandbox.** The owner is found by thread id,
+  then by a path inside the thread's workspace. A path outside every thread workspace is denied,
   not sent elsewhere. This closes v1's hole, where such calls ran on the server.
 
 ## Manifest
 
-Without a sandbox per environment, the screens T3 shows before a chat exists need answers.
+Without a sandbox per environment, the screens T3 shows before a thread exists need answers.
 In v1's test, opening a project's "New thread" screen called `projects.readFile`,
 `review.getDiffPreview`, `subscribeVcsStatus`, `server.refreshProviders` and
 `server.getProviderRuntimeModeLimits`.
@@ -119,14 +119,14 @@ sandbox, and stores it with the build:
 - anything else phase 0 finds T3 needs before the first message.
 
 The gateway answers the project screen from the manifest, so connecting T3 Code and browsing
-an environment wakes nothing. A chat's own screens are answered by its sandbox.
+an environment wakes nothing. A thread's own screens are answered by its sandbox.
 
 ## Providers
 
 - Provider settings (enabled providers, binary options, models, environment variables for
   the agent) belong to the environment.
 - Changing them in T3 Code's settings (`server.updateSettings`) saves them to the
-  environment; berth pushes them to awake sandboxes and new chats get them at start. The
+  environment; berth pushes them to awake sandboxes and new threads get them at start. The
   manifest's provider list is refreshed on the next build, or on demand.
 - Credentials are not provider settings: they come from berth's credentials and reach the
   sandbox as described in [Security](05-security.md#secrets).
@@ -135,16 +135,16 @@ an environment wakes nothing. A chat's own screens are answered by its sandbox.
 
 - Every repository of an environment is a T3 project. An environment with no repository has
   one project, `workspace`, with an empty git repository so T3's git panel works.
-- Paths must tell the gateway which chat a call belongs to, because 29 methods carry only a
-  path. So each chat sandbox has the workspace under a root unique to the chat, as in v1
-  (`/berth/<chat>/workspace/<folder>`). The project's root that the T3 client sees is
-  berth's, and each chat's thread points at its own folder (v1 rewrites the thread's
+- Paths must tell the gateway which thread a call belongs to, because 29 methods carry only a
+  path. So each thread sandbox has the workspace under a root unique to the thread, as in v1
+  (`/berth/<thread>/workspace/<folder>`). The project's root that the T3 client sees is
+  berth's, and each thread points at its own folder (v1 rewrites the thread's
   workspace strategy to an existing worktree at that path).
-- The build runs the setup script in a fixed folder; each chat sandbox exposes the snapshot's
+- The build runs the setup script in a fixed folder; each thread sandbox exposes the snapshot's
   workspace under its unique root. v1 renames the folder, which breaks absolute paths a setup
   script bakes in (Python virtual environments, for example). Phase 0 picks between renaming,
   a symlink and a bind mount.
-- Starting a chat in a project starts a sandbox that has every repository on disk; the chat's
+- Starting a thread in a project starts a sandbox that has every repository on disk; the thread's
   working directory is that project's folder.
 - Project ids are berth's, stable for the environment's life. Project metadata (title, root,
   scripts) is `native`.
@@ -152,24 +152,24 @@ an environment wakes nothing. A chat's own screens are answered by its sandbox.
 Open: a project's scripts and settings that T3 stores per project. Phase 0 decides whether
 berth stores them per environment or per member.
 
-## Chats
+## Threads
 
 - Creating a thread (`orchestration.launchThread` and the first `dispatchCommand`) is the
-  moment berth starts a sandbox. The gateway records the chat in its index, rewrites the
+  moment berth starts a sandbox. The gateway records the thread in its index, rewrites the
   workspace strategy to the project's folder in the new sandbox, and forwards.
 - The thread list is `native`, so the sidebar works with every sandbox asleep. berth keeps
-  a thread shell per chat with only what the sidebar needs:
+  a thread shell per thread with only what the sidebar needs:
   - **Stored:**
     - the title, encrypted with the organization's key;
     - ids, project, provider and model, runtime and interaction modes, branch;
     - status, run timestamps and flags, and the PR and issue links.
   - **Set to `null` in berth's copy:** the latest visible message, the last error text and the
-    pending runtime request. They are chat content, and the schema allows `null` for each.
+    pending runtime request. They are thread content, and the schema allows `null` for each.
     The client already shows shells with no latest message, for drafts.
-  - While a chat's sandbox is awake, the gateway passes the sandbox's live shell through
+  - While a thread's sandbox is awake, the gateway passes the sandbox's live shell through
     unchanged. Only the copy berth stores, and serves while the sandbox sleeps, is reduced.
 - The title is generated by the provider inside the sandbox after the first message, and
-  changes when the person renames the chat (`thread.metadata.update`) or regenerates the
+  changes when the person renames the thread (`thread.metadata.update`) or regenerates the
   title. The gateway watches the shell events a sandbox streams while it is awake
   (`thread.metadata-updated` and the shell stream) and updates berth's copy. A rename sent
   while the sandbox sleeps wakes it, like any other command, so the sandbox's own copy stays
@@ -183,7 +183,7 @@ berth stores them per environment or per member.
 - berth pins one T3 version (`T3_PIN`): the contracts the gateway uses and the `t3` package in
   the sandbox template.
 - Upgrading means: move the pin, regenerate the inventory, classify new methods, rebuild the
-  template, run the gateway's contract tests. New builds use the new template; old chats keep
+  template, run the gateway's contract tests. New builds use the new template; old threads keep
   their sandbox until they end.
 - T3 apps update on their own. If a client is ahead of the pin by a breaking protocol change,
   it fails against berth the same way it fails against any older T3 server. Track T3's

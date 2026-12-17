@@ -29,7 +29,7 @@ the symptoms: nothing on the server executes user input.
 
 | Caller            | How it authenticates                                                                                            |
 | ----------------- | --------------------------------------------------------------------------------------------------------------- |
-| Web UI            | Better Auth session cookie after GitHub sign-in.                                                                |
+| Web UI            | Better Auth session cookie after Google or GitHub sign-in.                                                      |
 | CLI               | `berth login` uses the device authorization grant: the CLI shows a code, the person approves it in the browser. |
 | Scripts and CI    | Organization API keys (Better Auth API key plugin), scoped to permissions.                                      |
 | MCP clients       | OAuth 2.1 with berth as the authorization server (Better Auth MCP plugin).                                      |
@@ -47,8 +47,8 @@ contract names its permission; the core checks it before doing anything.
 | Manage members, API keys                      | ✓     | ✓     |                                |
 | Create and edit environments                  | ✓     | ✓     | if allowed by the organization |
 | Manage shared credentials                     | ✓     | ✓     |                                |
-| Personal credentials, connect, chat           | ✓     | ✓     | ✓                              |
-| See all sandboxes (not chat content)          | ✓     | ✓     | own only                       |
+| Personal credentials, connect, thread           | ✓     | ✓     | ✓                              |
+| See all sandboxes (not thread content)          | ✓     | ✓     | own only                       |
 
 ## Secrets
 
@@ -58,7 +58,7 @@ contract names its permission; the core checks it before doing anything.
   re-encrypts only that organization.
 - **Delivery.**
   - `inside`: written to the sandbox's environment file at start. The agent can read it.
-    Never written into a snapshot: builds remove it before the snapshot, chats get it at start.
+    Never written into a snapshot: builds remove it before the snapshot, threads get it at start.
   - `outbound`: the sandbox gets a placeholder; the provider's egress replaces the header on
     requests to the listed hosts (E2B network rules). The real value never enters the sandbox.
 - **Git.** A credential helper in the template hands `GITHUB_TOKEN` to git for github.com, in
@@ -68,7 +68,7 @@ contract names its permission; the core checks it before doing anything.
 
 ## Sandboxes
 
-- Each chat has its own micro-VM. Chats do not share disks or processes.
+- Each thread has its own micro-VM. Threads do not share disks or processes.
 - A sandbox's T3 server is reachable at the provider's public URL; it is protected by the T3
   token only berth holds. Open question Q4: whether E2B can restrict that URL further (for
   example a required traffic token), which would add a second layer.
@@ -82,7 +82,7 @@ contract names its permission; the core checks it before doing anything.
 | ------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | A member reaches the server's machine through T3 | No T3 server and no execution on the server; unknown calls are denied.                 |
 | A member reads another organization's data       | Organization from the credential; repositories scope every query.                      |
-| A member reads another member's chat             | If chats are private (product choice 2), the gateway checks ownership on every chat call. |
+| A member reads another member's thread             | If threads are private (product choice 2), the gateway checks ownership on every thread call. |
 | A leaked pairing link                            | One-time, short-lived, bound to the member and environment; revocable connections.     |
 | A malicious setup script or agent                | Runs in its own VM with only its environment's secrets; outbound secrets stay outside. |
 | Abuse of berth-paid sandboxes (mining, spam)     | Not possible while organizations bring their own key (D9); quotas when berth pays.     |

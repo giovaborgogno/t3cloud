@@ -15,7 +15,7 @@ ADR.
 1. **Gateway without a T3 server.** A stub that serves the descriptor and T3's auth routes on
    a hostname, and logs every call. Connect the T3 desktop app, the phone app and
    `app.t3.codes` to it. Record every method and route the client calls on: connect, project
-   screen, new chat, open chat, settings. This is the input for the inventory's policies and
+   screen, new thread, open thread, settings. This is the input for the inventory's policies and
    the manifest.
 2. **Hosted app reachability.** Whether `app.t3.codes` can reach a berth host (CORS, cookies,
    and `http://*.localhost` for local use). (Q1, Q3)
@@ -26,7 +26,7 @@ ADR.
 5. **Contract to clients.** One operation, end to end: Effect `HttpApi` route, OpenAPI
    document, `HttpApiClient`, a generated CLI command and an MCP tool through `McpServer`.
    Decide here whether Effect's tooling holds (Q10) or the oRPC alternative is taken.
-6. **Auth.** Better Auth with Drizzle 1.0 on Bun: GitHub sign-in, organizations, API keys, a
+6. **Auth.** Better Auth with Drizzle 1.0 on Bun: Google and GitHub sign-in, organizations, API keys, a
    device code login from a CLI, and an MCP client completing OAuth. (Q9)
 7. **Sandbox URL protection.** Whether E2B can require more than the T3 token to reach a
    sandbox's port. (Q4)
@@ -34,7 +34,7 @@ ADR.
 9. **Dependencies.** Build T3's contracts and its Effect into berth without v1's symlinks,
    and find out whether T3's patch to Effect matters.
 10. **Workspace paths.** Rename, symlink or bind mount the snapshot's workspace under a
-    chat-unique root, with a setup script that creates a Python virtual environment.
+    thread-unique root, with a setup script that creates a Python virtual environment.
 
 Done when: every item has a finding, and the decisions marked "Proposed" in the
 [README](README.md#decisions) are confirmed or replaced.
@@ -43,24 +43,24 @@ Done when: every item has a finding, and the decisions marked "Proposed" in the
 
 - The repository layout of [Stack](06-stack.md#repository-layout); `contract`, `core`, `db`,
   `vault`, `sandbox`, `gateway`, `sdk`.
-- Builds without a lasting sandbox; manifest; chats with their own sandboxes; sleep and wake;
+- Builds without a lasting sandbox; manifest; threads with their own sandboxes; sleep and wake;
   cleanup worker.
 - The gateway with the generated inventory, deny by default, native answers from Postgres and
   the manifest.
 - Environments with zero or more repositories; providers per environment.
 - CLI and a minimal web UI: environments, builds, credentials, connect, sandboxes.
-- One organization, one owner, sign-in with GitHub.
+- Personal organizations only, sign-in with Google or GitHub.
 - The Docker image; v1 is retired.
 
-Done when: a person self-hosts berth, connects T3 Code, chats in two environments with
+Done when: a person self-hosts berth, connects T3 Code, threads in two environments with
 different repositories and providers, and no T3 call can reach the server's machine (a test
 suite tries every `deny` and unclassified method).
 
-## Phase 2: many organizations
+## Phase 2: teams
 
 - Better Auth organizations, roles, invitations; a data key per organization.
 - Each organization's own sandbox account (bring your own E2B key).
-- Personal and shared credentials; private chats.
+- Personal and shared credentials; private threads.
 - API keys, the MCP server with OAuth, `berth mcp` over stdio.
 - Audit log and the Activity screen.
 
@@ -71,18 +71,18 @@ proven by tests that try.
 
 - Sandboxes on berth's own provider account, with quotas, usage metering and billing.
 - Abuse controls for berth-paid sandboxes.
-- Optional, opt-in: keep chat events so a lost chat can be replayed into a new sandbox.
+- Optional, opt-in: keep thread events so a lost thread can be replayed into a new sandbox.
 
 ## Open questions
 
 | #   | Question                                                                                               | Settled by           |
 | --- | ------------------------------------------------------------------------------------------------------ | -------------------- |
 | Q1  | Can `app.t3.codes` reach a berth host (CORS, mixed content), including `http://*.localhost`?           | Phase 0, item 2      |
-| Q2  | Settled: keep the title (encrypted) and metadata; content fields are `null`. See [T3 gateway](03-t3-gateway.md#chats). | Owner |
+| Q2  | Settled: keep the title (encrypted) and metadata; content fields are `null`. See [T3 gateway](03-t3-gateway.md#threads). | Owner |
 | Q3  | Do T3's desktop and phone apps accept any https host as an environment, and `*.localhost`?             | Phase 0, item 2      |
 | Q4  | Can E2B restrict a sandbox's public port beyond the T3 token?                                          | Phase 0, item 7      |
 | Q5  | Are a project's scripts and settings per environment or per member?                                    | Owner, after phase 0 |
-| Q6  | Does berth ever delete old chats' sandboxes on its own (a retention per organization)?                 | Owner                |
+| Q6  | Does berth ever delete old threads' sandboxes on its own (a retention per organization)?                 | Owner                |
 | Q7  | How long are build logs kept?                                                                          | Owner                |
 | Q8  | Does the hosting choice support wildcard domains with TLS?                                             | Phase 0, item 8      |
 | Q9  | Do Better Auth's plugins work with Drizzle 1.0 on Bun (the MCP plugin needs a fetch transport on Bun)? | Phase 0, item 6      |

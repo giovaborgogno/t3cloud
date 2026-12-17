@@ -97,12 +97,6 @@
       "skillPath": "skills/mobile-native/SKILL.md",
       "computedHash": "9d8d07aaacf5c5dc0b3a2a5c3be393df001b3033aa274058bf7312a808513210"
     },
-    "pick-ui-library": {
-      "source": "emilkowalski/skills",
-      "sourceType": "github",
-      "skillPath": "skills/pick-ui-library/SKILL.md",
-      "computedHash": "0ceb444bb5b30ffb8eb4d080134bbfc898c9c155e0fba0e4198a36bbf468d346"
-    },
     "prototype": {
       "source": "emilkowalski/skills",
       "sourceType": "github",

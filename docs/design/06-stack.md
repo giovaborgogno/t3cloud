@@ -34,7 +34,11 @@ part of berth. Whether T3's Effect patch matters to berth is a phase 0 finding.
 
 ### UI libraries
 
-- **shadcn/ui** is the base: forms, tables, dialogs, tabs, toasts.
+- **shadcn/ui** is the base: forms, tables, dialogs, tabs, toasts. Its components are built
+  on Base UI, shadcn's default for new projects since July 2026
+  (ui.shadcn.com/docs/changelog/2026-07-base-ui-default).
+- **State:** TanStack Query holds everything that comes from the API. No client state
+  library until a screen needs one.
 - **Vercel's UI SDK** (Vercel Labs, beta, headless behaviors with React, Vue, Svelte and
   other adapters, made to be used by coding agents): a candidate for interaction behaviors
   shadcn lacks. Its docs say nothing about shadcn, and its APIs may change before general
@@ -123,7 +127,7 @@ Operations at the start (all scoped to the caller's organization):
 | environments | list, get, create, update, delete                                |
 | builds       | list, get, logs (stream), start, cancel                          |
 | connections  | create pairing link, list, revoke                                |
-| chats        | list (metadata only), get, delete                                |
+| threads        | list (metadata only), get, delete                                |
 | sandboxes    | list, get, sleep, wake, delete                                   |
 | activity     | list audit events                                                |
 
@@ -162,8 +166,7 @@ berth mcp                           MCP over stdio for local agents
   (`bun run skills:install` restores them, `bun run skills:update` updates them). Never edit
   them by hand. The UI ones are Emil Kowalski's (`emilkowalski/skills`) and
   `make-interfaces-feel-better` (`jakubkrehel/make-interfaces-feel-better`).
-- When a skill's advice conflicts with this document, this document wins. For example,
-  `pick-ui-library` suggests base-ui and zustand; berth uses shadcn/ui and TanStack Query.
+- When a skill's advice conflicts with this document, this document wins.
 - pstack (`cursor/plugins`) is declared in `.claude/settings.json` as a Claude Code plugin.
   Each person installs it once (`claude plugin install pstack@cursor-plugins --scope
   project`); in Cursor, `/add-plugin pstack`.
