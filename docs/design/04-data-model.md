@@ -33,7 +33,7 @@ audit_event   organization, actor, action, target, time
 | `connection`             | `environment_id`, `user_id`, `client_label`, `t3_session_id`, `scopes`, `last_seen_at`, `revoked_at`                                                                                                                                     |
 | `thread`                   | `environment_id`, `t3_thread_id`, `project_id`, `owner_user_id`, `shell` (T3's thread shell with content fields set to `null`, title encrypted; see below), `build_id`, `created_at`, `last_active_at`, `archived_at`                                                                                          |
 | `sandbox`                | `thread_id` or `build_id`, `provider_ref`, `state` (`starting` `awake` `asleep` `deleting` `gone`), `endpoint`, `t3_token` (encrypted), `last_activity_at`                                                                                 |
-| `audit_event`            | `organization_id`, `actor` (user, API key or system), `action`, `target`, `data`, `at`                                                                                                                                                   |
+| `audit_event`            | `organization_id`, `actor` (user, API key or system), `action`, `target`, `data`, `at`. Added in phase 3, if a team asks for it. |
 
 ## What berth does not store
 

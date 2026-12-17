@@ -14,6 +14,10 @@
 | Connection      | A member's pairing of one T3 Code app with one environment.                                                   |
 | Sandbox account | The provider account sandboxes run on: the organization's own E2B key, later berth's.                         |
 
+A person working alone needs only three of these: environment, thread and credential. The
+UI shows a build as an environment's state and a sandbox as a thread's state, and hides
+organizations and members until a team exists.
+
 An environment appears in T3 Code as one environment (a machine, in T3's words). Its
 repositories appear as projects inside it. Its threads are T3's threads.
 
@@ -54,30 +58,52 @@ Most people use berth alone, so berth must feel like a personal tool:
 
 ### First run
 
-1. Sign in with Google or GitHub. berth creates a personal organization.
-2. Add the sandbox account: paste an E2B API key. berth checks it and builds its template.
-3. Add credentials: Claude subscription token, OpenAI key, GitHub token. Personal by default.
-4. Create an environment (below).
-5. Connect T3 Code: berth shows a pairing link, a QR code for the phone app and a button for
-   `app.t3.codes`. The environment shows up in T3 Code.
-6. Start a thread in T3 Code. berth starts a sandbox from the build and the agent runs there.
+1. Sign in with Google or GitHub. berth creates a personal organization and an environment
+   called `scratch` with no repositories.
+2. Add one agent credential (a Claude subscription token or an OpenAI key, for example).
+3. Connect T3 Code: one button that opens T3's hosted pairing page for berth
+   (`app.t3.codes/pair`). `scratch` shows up in T3 Code.
+4. Start a thread. The first build needs a sandbox account, so berth asks for the E2B key
+   there if it does not have it, with one sentence on why. On a self-hosted berth the key
+   is a deployment variable and this step does not exist.
+5. Add repositories when you want them: a GitHub token, then an environment with repos.
 
 The same steps work from the CLI (`berth login`, `berth env create`, `berth connect`) and
 from an agent through MCP.
 
 ### Create or edit an environment
 
+One page, one form. Only the name is required:
+
 1. Name.
-2. Repositories: zero or more, each with an optional branch and folder name.
+2. Repositories: zero or more URLs. Each is cloned on its default branch into a folder named
+   after it.
 3. Setup script: bash, runs once per build in the workspace folder, with every repository
    cloned into it.
-4. Variables (plain) and secrets (encrypted; inside the sandbox, or injected on the way out).
-5. Network: full internet, or a list of allowed hosts.
+4. Variables: one list. A row marked secret is encrypted and write-only. A secret goes into
+   the sandbox by default; "inject on the way out" with a list of hosts is a per-row option.
+5. Network: full internet by default; "restrict to these hosts" is an option.
 6. Agent providers: which ones the environment offers and their settings.
-7. Save. A build starts; its log streams live. When it ends, new threads use it.
+7. Save. A build starts. Its status and live log show on the same page; when it ends, new
+   threads use it.
 
 Editing starts a new build. Threads that already exist keep their sandbox and their disk; only
 new threads use the new build.
+
+### States people see
+
+Every environment and every thread is in one of these, and T3 Code or berth's page says which:
+
+| State     | Environment                       | Thread                                                         |
+| --------- | --------------------------------- | -------------------------------------------------------------- |
+| building  | first build running, live log     | waits for the build, then starts                               |
+| ready     | a good build exists               | asleep or awake; opening it wakes it                           |
+| failed    | the last build failed, log, retry | the thread can't start; the error says why and links the log  |
+| waking    |                                   | the sandbox is resuming; if it fails, the error says why       |
+| gone      |                                   | the sandbox was lost; its history is lost with it              |
+
+A thread built from an older build says so, with a button to start a new thread on the
+latest one.
 
 ### Thread lifecycle
 
@@ -86,8 +112,8 @@ new threads use the new build.
 - Message, terminal or file action in that thread: the sandbox wakes.
 - Opening a thread wakes its sandbox. In v1's test it was awake in under a second.
 - Deleting the thread in T3 Code: berth deletes the sandbox.
-- Pinned threads and archived threads keep their sandbox asleep; nothing is deleted by berth on
-  its own unless the organization sets a retention (open question Q6).
+- Pinned threads and archived threads keep their sandbox asleep. berth never deletes a
+  sandbox on its own, because that would delete the thread's history.
 
 ## Screens
 
@@ -96,28 +122,24 @@ later and may change; the list of screens and what they need from the data model
 not.
 
 ```
-┌ Sidebar ─────────┐┌ Environments ───────────────────────────────── [New environment] ┐
-│ acme ▾           ││ Name       Repositories        Last build      Threads  Connect     │
-│ Environments     ││ acme-api   api, web            ready 2h ago    3      [Connect]   │
-│ Credentials      ││ scratch    (none)              ready 1d ago    1      [Connect]   │
-│ Sandboxes        ││ data-jobs  jobs                failed          0      [Connect]   │
-│ Activity         │└───────────────────────────────────────────────────────────────────┘
-│ Settings         │
-└──────────────────┘
+┌ Sidebar ─────────┐┌ Environments ─────────────────────────────── [New environment] ┐
+│ Your name        ││ Name       Repositories   Build          Threads (awake)        │
+│ Environments     ││ acme-api   api, web       ready 2h ago   3 (1)      [Connect]   │
+│ Credentials      ││ scratch    (none)         ready 1d ago   1 (0)      [Connect]   │
+│ Settings         ││ data-jobs  jobs           failed         0          [Connect]   │
+└──────────────────┘└─────────────────────────────────────────────────────────────────┘
 ```
 
-| Screen          | Shows                                                                              | Does                                            |
-| --------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------- |
-| Sign in         | Google or GitHub sign-in                                                           | Signs in, approves a CLI login code (`/device`) |
-| Onboarding      | Checklist: sandbox account, credentials, first environment, connect T3 Code        | Links to each step                              |
-| Environments    | Name, repositories, last build, thread count                                         | Create, open, connect                           |
-| Environment     | Tabs: General, Repositories, Setup, Variables and secrets, Network, Agents, Builds | Edit (starts a build), rebuild, delete, connect |
-| Build           | Status, live log, the snapshot it produced, which settings it used                 | Cancel, retry                                   |
-| Connect T3 Code | Pairing link (hidden until revealed), QR code, "Open in app.t3.codes", connections | Create a link, revoke a connection              |
-| Credentials     | Personal and shared, how each is delivered, hosts it is injected on                | Add from presets, rotate, remove                |
-| Sandboxes       | Every sandbox: environment, thread, owner, state, idle time, build                   | Sleep, wake, delete                             |
-| Activity        | Audit log: who changed what, builds, connections                                   | Filter                                          |
-| Settings        | Sandbox account, API keys, usage; for a team also members, invitations and roles   | Invite, change role, rotate keys                |
+| Screen       | Shows                                                                                | Does                                             |
+| ------------ | ------------------------------------------------------------------------------------ | ------------------------------------------------ |
+| Sign in      | Google or GitHub sign-in                                                             | Signs in, approves a CLI login code (`/device`)  |
+| Environments | Name, repositories, build state, threads and how many are awake                      | Create, open, connect T3 Code                    |
+| Environment  | One form (above), build status and live log, its threads with their sandbox state    | Edit (starts a build), rebuild, delete; sleep, wake or delete a thread's sandbox |
+| Credentials  | Presets and status                                                                   | Add, rotate, remove                              |
+| Settings     | Sandbox account, API key; for a team also members and invitations                    | Invite, remove, rotate the key                   |
+
+Later, when a team needs them: an Activity screen (audit log) and a screen listing every
+sandbox across environments.
 
 Library: shadcn/ui on React (see [Stack](06-stack.md#web-ui)).
 
@@ -130,18 +152,20 @@ data model is final.
    wins over a shared one with the same name. Then commits and agent usage are attributed to
    the person who threads. Needs `credential.owner_user_id` nullable (null means shared).
 2. **Who sees whose threads?** Proposed: threads are private to the member who started them;
-   owners and admins see sandboxes (not content) in the Sandboxes screen. Needs
+   owners and admins see sandboxes (not content) on the environment page. Needs
    `thread.owner_user_id` and per-user filtering in the gateway.
 3. **Are builds immutable?** Proposed: yes. A build records the settings it used; editing an
    environment makes a new build. Needs `build.settings` as a frozen copy.
-4. **Branch per thread?** Proposed: a thread starts on the repository's default branch and the
-   agent creates branches. A "start this thread on branch X" option would need
-   `thread.start_ref`.
+4. **Branch per thread?** Proposed: T3 already has a branch picker for a new thread
+   (`BranchToolbarBranchSelector.tsx`); the gateway honors what the person picks, and the
+   default branch otherwise. berth adds no branch option of its own.
 5. **Can a thread move to another environment or build?** Proposed: no. A thread lives and dies
    with its sandbox.
 6. **Which credentials does a build use?** A build's snapshot is shared by every member of
    the environment, so whatever a build clones or writes with a personal token becomes
-   readable by all of them. Proposed: builds use shared credentials only; personal ones
-   reach a thread at its start and are never in a snapshot.
+   readable by all of them. Proposed: in a team, builds use shared credentials only;
+   personal ones reach a thread at its start and are never in a snapshot. In a personal
+   organization every credential is the organization's, so this rule never blocks a solo
+   user's first build.
 7. **What does an organization pay for, later?** Sandbox time, builds, seats. Affects usage
    tables only when berth runs sandboxes on its own account.

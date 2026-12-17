@@ -8,7 +8,7 @@
 | Effect system | Effect 4, the version T3's contracts use at the pin                                               | The gateway must use T3's contracts, which are Effect Schema; one schema system across berth.               |
 | Contract      | Effect Schema + `HttpApi`                                                                         | One definition gives the REST API, its OpenAPI document and the typed SDK every client uses (below).        |
 | Database      | Postgres, Drizzle 1.0 (RC today)                                                                  | v1 already uses it; migrations in the repository.                                                           |
-| Auth          | Better Auth with the organization, API key, device authorization and MCP plugins, Drizzle adapter | Open source and runs inside berth, so self-hosting needs no third-party account (Clerk would).              |
+| Auth          | Better Auth with the organization, API key and device authorization plugins, Drizzle adapter         | Open source and runs inside berth, so self-hosting needs no third-party account (Clerk would).              |
 | Sandboxes     | E2B, behind a provider interface                                                                  | Pause and resume with disk, snapshots, egress rules with header injection. Others can follow.               |
 | Web UI        | Vite, React 19, TanStack Router and Query, Tailwind, shadcn/ui                                    | A static app the server serves; shadcn components are source in the repository, easy for agents to edit.    |
 | CLI           | Effect's `cli` module, calling the API through the SDK                                            | Same schemas and errors as the server; no logic of its own.                                                 |
@@ -28,9 +28,15 @@ in phase 0.
 
 v1 reaches T3's contracts through a checkout of T3 Code at the pin (`scripts/setup.sh`) and
 symlinks into its `node_modules`, including T3's patched Effect (`effect@4.2.0` with a pnpm
-patch). v2 needs a clean way to build and ship them: depend on a published
-`@t3tools/contracts` if T3 publishes one, or vendor the package at the pin and build it as
-part of berth. Whether T3's Effect patch matters to berth is a phase 0 finding.
+patch). `@t3tools/contracts` is a private package (`"private": true`), so it cannot be a
+dependency. v2 commits a copy of it at the pin under `t3/`, with T3's MIT license:
+
+- `bun run t3:vendor` copies it from the pinned commit, and a check fails when the copy and
+  `T3_PIN` disagree. Installs, tests and the Docker build then need no network.
+- `bun run t3:upgrade` moves the pin, vendors, regenerates the inventory and lists the
+  methods and routes with no policy, so classifying them is the only manual step.
+- T3's patch to Effect only backports MCP error codes in type declarations. Phase 0 checks
+  whether the contracts type-check without it, and drops it if they do.
 
 ### UI libraries
 
@@ -51,31 +57,33 @@ part of berth. Whether T3's Effect patch matters to berth is a phase 0 finding.
 
 ```
 berth/
-├── AGENTS.md                  map of the repository for agents
+├── AGENTS.md                  map of the repository for agents (CLAUDE.md imports it)
 ├── apps/
-│   ├── server/                the deployable: control-plane API, auth, MCP, gateway, workers, static UI
-│   ├── web/                   the UI (Vite, React, shadcn)
-│   └── cli/                   the `berth` command (also `berth mcp` over stdio)
+│   ├── server/                the deployable: API, auth, gateway, workers, static UI
+│   │   └── src/
+│   │       ├── core/          use cases against ports; no I/O of its own
+│   │       ├── db/            Drizzle schema, migrations, repositories
+│   │       ├── auth/          Better Auth configuration and access control
+│   │       ├── vault/         envelope encryption
+│   │       ├── sandbox/       E2B driver and an in-memory fake
+│   │       └── gateway/       T3 protocol: inventory, policies, native handlers, routing
+│   ├── web/                   the UI (Vite, React, shadcn/ui)
+│   └── cli/                   the `berth` command, including `berth mcp`
 ├── packages/
-│   ├── contract/              operations: schemas, errors, permissions, HTTP and CLI and MCP metadata
-│   ├── core/                  use cases against ports; no I/O of its own
-│   ├── db/                    Drizzle schema, migrations, repositories
-│   ├── auth/                  Better Auth configuration and access control
-│   ├── vault/                 envelope encryption
-│   ├── sandbox/               provider interface, E2B driver, in-memory fake for tests
-│   ├── gateway/               T3 protocol: inventory, policies, native handlers, routing
-│   └── sdk/                   typed client from the contract, used by web, CLI and MCP
-├── t3/                        T3 pin, generated inventory, template definition
+│   └── contract/              operations, schemas, errors, permissions, and the SDK
+├── t3/                        T3 pin, vendored contracts, generated inventory, template
 ├── docs/
 │   ├── design/                this document
 │   ├── decisions/             ADRs
-│   └── reference/             generated: OpenAPI, CLI reference, MCP tool list
-└── .agents/skills/            procedures: add an operation, upgrade T3, add a provider driver
+│   └── reference/             generated: the operation catalog and OpenAPI
+└── .agents/skills/            procedures, first-party and pinned third-party
 ```
 
-Dependencies point inward: apps depend on packages; `core` depends on `contract` and on port
-interfaces only; drivers (`db`, `sandbox`, `vault`) implement ports and are provided as
-Effect layers in `apps/server`.
+One shared package, because the web UI and the CLI need the contract and nothing else of
+the server. Everything else is folders in `apps/server`. Dependencies point inward (`core`
+depends on `contract` and on port interfaces only), and a test checks the imports, not
+package boundaries. Effect is used where T3's contracts and berth's HTTP, CLI and MCP edges
+need it; the rest of the server is plain TypeScript where Effect adds nothing.
 
 ## The contract
 
@@ -109,27 +117,39 @@ single SDK call:
 ```
 
 - The web UI has no private endpoints.
-- The CLI prints human output by default and the operation's output schema with `--json`, so
-  agents can parse it. Errors are typed and map to exit codes.
-- The MCP server runs two ways, both calling the API with the caller's own credential:
-  - `berth mcp` over stdio, inside the CLI and with its login, for local agents;
-  - a hosted endpoint at `/mcp` for remote clients. It is the same tool set, authorized with
-    OAuth, and it calls the API with that token.
-- A parity test fails if an operation lacks a route, a CLI command or an MCP decision, or if
-  the generated references in `docs/reference/` are stale.
+- The MCP server is `berth mcp`, over stdio, inside the CLI and with its credential. A
+  hosted `/mcp` with OAuth comes when a remote client needs it.
+- The CLI command path comes from the operation id (`environments.create` is
+  `berth environments create`, with `env` as an alias), so there is one name per thing.
+- One generated catalog of operations (`docs/reference/operations.json`) feeds the OpenAPI
+  document, the CLI help and the MCP tool list. A check fails when it is stale.
+
+Conventions every operation follows, so an agent can rely on them:
+
+- **One error shape** in REST, `--json` and MCP: a stable `code`, a `message` and
+  `retryable`. Each code maps to one CLI exit code.
+- **Headless first.** `BERTH_API_KEY` authenticates any command; `--org` or `BERTH_ORG`
+  picks the organization (no hidden "current organization" for agents). With no terminal,
+  nothing prompts; destructive commands need `--yes`.
+- **Safe to retry.** Creating operations take an idempotency key. `builds.start` returns the
+  running build if there is one.
+- **Long work is polled.** `builds.get` returns the status and a log cursor, `builds.logs`
+  returns the lines after a cursor, and `--wait` in the CLI polls and exits with the build's
+  result.
 
 Operations at the start (all scoped to the caller's organization):
 
-| Group        | Operations                                                       |
-| ------------ | ---------------------------------------------------------------- |
-| organization | get, update, set sandbox account, members, invitations, API keys |
-| credentials  | list, create, rotate, delete (values write-only)                 |
-| environments | list, get, create, update, delete                                |
-| builds       | list, get, logs (stream), start, cancel                          |
-| connections  | create pairing link, list, revoke                                |
-| threads        | list (metadata only), get, delete                                |
-| sandboxes    | list, get, sleep, wake, delete                                   |
-| activity     | list audit events                                                |
+| Group        | Operations                                               |
+| ------------ | -------------------------------------------------------- |
+| account      | get, set sandbox account, API key                        |
+| credentials  | list, create, rotate, delete (values write-only)         |
+| environments | list, get, create, update, delete                        |
+| builds       | list, get, logs (after a cursor), start                  |
+| connections  | create pairing link, list, revoke                        |
+| threads      | list (metadata only), get, delete                        |
+| sandboxes    | get (state, last wake, last error), logs, sleep, wake    |
+
+Teams add members and invitations; an audit log comes when a team asks for it.
 
 ## Web UI
 
@@ -137,17 +157,16 @@ Operations at the start (all scoped to the caller's organization):
   `/api/auth` with the session cookie.
 - Server state through TanStack Query over the sdk; forms validated with the contract's
   schemas, so the UI and the API agree on every rule.
-- Live updates (build logs, sandbox states) over server-sent events from the API.
+- Live state (build logs, sandbox states) by polling with TanStack Query.
 
 ## CLI
 
 ```
-berth login                         device code sign-in
-berth org use acme
+berth login                         device code sign-in (agents use BERTH_API_KEY)
 berth env create --name acme-api --repo github.com/acme/api --repo github.com/acme/web --setup ./setup.sh
-berth env build acme-api --follow   streams the build log
-berth connect acme-api              prints a pairing link and a QR code
-berth sandboxes list --json
+berth builds start acme-api --wait  polls until the build ends; exit code says how
+berth connect acme-api              prints a pairing link
+berth threads list --json
 berth mcp                           MCP over stdio for local agents
 ```
 
@@ -158,8 +177,13 @@ berth mcp                           MCP over stdio for local agents
   up to date, T3 inventory complete).
 - Generated files are committed and checked: OpenAPI, CLI reference, MCP tool list, T3
   inventory. An agent reads them instead of guessing.
+- The local loop: `docker compose up` starts Postgres; `bun run dev` starts the server and
+  the UI with the in-memory sandbox fake and seeded environments, so every screen works
+  without an E2B key. Starting a real thread needs a sandbox, so it needs an E2B key.
 - Tests run without network by default: the sandbox fake and a local Postgres. Tests against
   E2B run only with a key.
+- The v2 image holds the server and the static UI only. Agent CLIs live in the sandbox
+  template.
 - Procedures live as skills in `.agents/skills/`: add an operation, upgrade T3, add a
   sandbox provider, add a credential preset.
 - Third-party skills are installed with the `skills` CLI and pinned in `skills-lock.json`

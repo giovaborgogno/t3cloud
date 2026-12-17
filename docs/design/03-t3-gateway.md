@@ -78,6 +78,17 @@ environment must still exist, and thread calls must target a thread the member m
 The exact request and response shapes come from T3's contracts and its server at the pin.
 Phase 0 reads them and records them in the gateway's inventory (below).
 
+Keep T3's auth small, because it is the hardest part to emulate (T3's server auth has token
+renewal, proof-of-possession and per-use tickets):
+
+- The descriptor advertises only the capabilities berth implements
+  (`ExecutionEnvironmentCapabilities`), so clients pair with a plain bearer. The same
+  capabilities turn off T3 features berth does not offer (issues, pull requests, storage
+  cleanup and others), which removes their handlers.
+- Bearer only. The cookie route (`/api/auth/browser-session`), device approval, relay, peer
+  links and guest shares are denied by name.
+- Bearer and refresh tokens are stored hashed; WebSocket tickets are single-use.
+
 ## Every method has a policy
 
 `routing/methods.json` today classifies the 279 RPC methods by the key that finds their
@@ -96,8 +107,13 @@ Rules:
 - **Deny by default.** A method or route missing from the inventory is refused. Upgrading
   T3 can therefore never open a new way into the server.
 - **The inventory is generated and checked.** A script reads the contracts at `T3_PIN`,
-  lists every method and route, and fails CI when one has no policy (v1's
-  `bun run routing:check` is the start of this).
+  lists every RPC method and every HTTP route (`environmentHttp.ts` also has the shell,
+  thread snapshots and history, projects and uploads), and fails CI when one has no policy.
+  v1's `bun run routing:check` is the start of this; it covers RPC methods only.
+- **Everything a sandbox sends is untrusted.** A setup script or an agent controls the T3
+  server in its sandbox. The gateway decodes each message with T3's schema, keeps only the
+  thread and project ids of that sandbox, caps sizes, and never takes URLs or hosts from a
+  sandbox or a manifest.
 - **A thread call is only forwarded to that thread's sandbox.** The owner is found by thread id,
   then by a path inside the thread's workspace. A path outside every thread workspace is denied,
   not sent elsewhere. This closes v1's hole, where such calls ran on the server.
@@ -124,10 +140,14 @@ an environment wakes nothing. A thread's own screens are answered by its sandbox
 ## Providers
 
 - Provider settings (enabled providers, binary options, models, environment variables for
-  the agent) belong to the environment.
-- Changing them in T3 Code's settings (`server.updateSettings`) saves them to the
-  environment; berth pushes them to awake sandboxes and new threads get them at start. The
-  manifest's provider list is refreshed on the next build, or on demand.
+  the agent) belong to the environment and are edited in berth, by those who may edit the
+  environment. New threads get them at start.
+- `server.updateSettings` from T3 Code is refused. T3's provider settings include
+  `binaryPath` and `launchArgs` (`packages/contracts/src/settings.ts`): whoever sets them
+  chooses what runs in every thread of the environment, with the personal credentials of
+  the person who started it.
+- Provider status in the manifest comes from the credentials berth holds, not from what the
+  build saw.
 - Credentials are not provider settings: they come from berth's credentials and reach the
   sandbox as described in [Security](05-security.md#secrets).
 
@@ -157,17 +177,22 @@ berth stores them per environment or per member.
 - Creating a thread (`orchestration.launchThread` and the first `dispatchCommand`) is the
   moment berth starts a sandbox. The gateway records the thread in its index, rewrites the
   workspace strategy to the project's folder in the new sandbox, and forwards.
-- The thread list is `native`, so the sidebar works with every sandbox asleep. berth keeps
-  a thread shell per thread with only what the sidebar needs:
-  - **Stored:**
-    - the title, encrypted with the organization's key;
-    - ids, project, provider and model, runtime and interaction modes, branch;
-    - status, run timestamps and flags, and the PR and issue links.
-  - **Set to `null` in berth's copy:** the latest visible message, the last error text and the
-    pending runtime request. They are thread content, and the schema allows `null` for each.
-    The client already shows shells with no latest message, for drafts.
-  - While a thread's sandbox is awake, the gateway passes the sandbox's live shell through
-    unchanged. Only the copy berth stores, and serves while the sandbox sleeps, is reduced.
+- T3 generates thread ids in the client (`newThreadId`). The gateway refuses an id that
+  already exists, so nobody can aim calls at someone else's thread.
+- The thread list is `native`, so the sidebar works with every sandbox asleep. berth stores
+  an allowlist of shell fields:
+  - the title, encrypted with the organization's key;
+  - ids, project, provider and model, runtime and interaction modes, branch;
+  - status, run, archive, pin and settle timestamps and flags, and the PR and issue links.
+
+  Every other field is omitted, or `null` where the schema requires it: the latest visible
+  message, errors, the pending runtime request, the goal, tags, handoff and tool overrides.
+  The client already shows shells with no latest message, for drafts.
+- The gateway owns the shell stream it gives each client. `subscribeShell` takes an
+  `afterSequence`, and the client drops events at or below its cursor. So the gateway
+  numbers events itself, answers every subscription with a full snapshot of that member's
+  threads, and then merges in what awake sandboxes send, after decoding it. v1's hub works
+  this way.
 - The title is generated by the provider inside the sandbox after the first message, and
   changes when the person renames the thread (`thread.metadata.update`) or regenerates the
   title. The gateway watches the shell events a sandbox streams while it is awake
@@ -185,6 +210,9 @@ berth stores them per environment or per member.
 - Upgrading means: move the pin, regenerate the inventory, classify new methods, rebuild the
   template, run the gateway's contract tests. New builds use the new template; old threads keep
   their sandbox until they end.
+- A thread's sandbox keeps the T3 it was built with, while the gateway moves to new pins.
+  When the pin moves, a sandbox gets the pinned `t3` on its next wake (phase 0 checks that
+  this keeps the thread's history).
 - T3 apps update on their own. If a client is ahead of the pin by a breaking protocol change,
   it fails against berth the same way it fails against any older T3 server. Track T3's
   releases and keep the pin close; the gateway reports its version in the descriptor so the
