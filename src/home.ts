@@ -64,8 +64,39 @@ export async function createPairing(baseDir: string) {
   return JSON.parse(stdout).credential as string;
 }
 
+async function leftoverServers(baseDir: string) {
+  const { stdout } = await run("ps", ["-eo", "pid=,command="]).catch(() => ({ stdout: "" }));
+  const flag = `--base-dir ${baseDir}`;
+  return stdout.split("\n").flatMap((line) => {
+    const match = line.trim().match(/^(\d+)\s+(.*)$/);
+    if (!match) return [];
+    const [, pid, command] = match;
+    const at = command.indexOf(flag);
+    const ownsBaseDir = at >= 0 && /^(\s|$)/.test(command.slice(at + flag.length));
+    return ownsBaseDir && / serve /.test(command) && Number(pid) !== process.pid ? [Number(pid)] : [];
+  });
+}
+
+async function stopLeftoverServers(baseDir: string) {
+  const pids = await leftoverServers(baseDir);
+  if (!pids.length) return;
+  console.log(`[berth] stopping the T3 server an earlier run left behind on ${baseDir}`);
+  const send = (name: NodeJS.Signals) => {
+    for (const pid of pids)
+      try {
+        process.kill(pid, name);
+      } catch {}
+  };
+  send("SIGTERM");
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline && (await leftoverServers(baseDir)).length)
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  send("SIGKILL");
+}
+
 export async function startHome(dir: string) {
   const baseDir = join(dir, "home");
+  await stopLeftoverServers(baseDir);
   const cwd = join(dir, "home-workspace");
   mkdirSync(baseDir, { recursive: true });
   mkdirSync(cwd, { recursive: true });
