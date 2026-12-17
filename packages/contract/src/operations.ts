@@ -1,6 +1,5 @@
 import * as Schema from "effect/Schema";
 import { operation } from "./operation.ts";
-import { RAISED_CPU_CHOICES, RAISED_MEMORY_CHOICES, SandboxPlan } from "./sizes.ts";
 import {
   Account,
   ApiKey,
@@ -29,7 +28,7 @@ export const accountGet = operation({
   id: "account.get",
   summary: "Show who you are signed in as and your organization",
   description:
-    "Returns the signed-in person, the organization the call acts on, and whether a sandbox account (an E2B API key) is set.",
+    "Returns the signed-in person, the organization the call acts on, whether a sandbox account (an E2B API key) is set, and the largest sandbox that account may run.",
   method: "GET",
   path: "/account",
   input: Schema.Struct({}),
@@ -50,24 +49,6 @@ export const accountSetSandboxKey = operation({
   output: Ok,
   permission: "organization:admin",
   cli: { args: ["apiKey"] },
-  mcp: { idempotent: true },
-});
-
-export const accountSetSandboxPlan = operation({
-  id: "account.setSandboxPlan",
-  summary: "Say which E2B plan the sandbox key is on",
-  description:
-    "Sets which E2B plan the organization's sandboxes run on, which decides the sandbox sizes environments may pick. For raised, give the vCPUs and memory E2B support granted.",
-  method: "POST",
-  path: "/account/sandbox-plan",
-  input: Schema.Struct({
-    plan: SandboxPlan,
-    cpus: Schema.optionalKey(Schema.Literals(RAISED_CPU_CHOICES)),
-    memoryGb: Schema.optionalKey(Schema.Literals(RAISED_MEMORY_CHOICES)),
-  }),
-  output: Ok,
-  permission: "organization:admin",
-  cli: { args: ["plan"] },
   mcp: { idempotent: true },
 });
 
@@ -424,7 +405,6 @@ export const repositoriesAvailable = operation({
 export const operations = [
   accountGet,
   accountSetSandboxKey,
-  accountSetSandboxPlan,
   apiKeysList,
   apiKeysCreate,
   apiKeysDelete,

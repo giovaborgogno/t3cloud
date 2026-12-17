@@ -45,6 +45,7 @@ export interface ListedSandbox {
 
 export interface SandboxProvider {
   readonly root: (ref: string) => string;
+  limits(account: SandboxAccount): Promise<SandboxResources>;
   prepare(
     account: SandboxAccount,
     template: string,

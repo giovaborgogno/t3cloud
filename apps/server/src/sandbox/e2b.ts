@@ -25,6 +25,38 @@ export function templateRecipe(t3Version: string) {
     .runCmd("t3 --version");
 }
 
+const LIMITS_TTL_MS = 10 * 60_000;
+const IMPOSSIBLE_MEMORY_MB = 1024 * 1024;
+const IMPOSSIBLE_DISK_MB = 100 * 1024 * 1024;
+
+async function refusalOf(apiKey: string, size: { cpuCount: number; memoryMB: number; minFreeDiskMb?: number }) {
+  try {
+    await Template.build(Template().fromBaseImage().runCmd("true"), "berth-limits-probe", { apiKey, ...size } as never);
+  } catch (error) {
+    return String(error instanceof Error ? error.message : error);
+  }
+  throw new Error("E2B accepted a template size berth chose to be impossible");
+}
+
+export function limitFrom(message: string, pattern: RegExp) {
+  const match = pattern.exec(message);
+  return match ? Number(match[1]) : null;
+}
+
+export async function readTeamLimits(apiKey: string): Promise<SandboxResources> {
+  const [cpu, memory, disk] = await Promise.all([
+    refusalOf(apiKey, { cpuCount: 32, memoryMB: IMPOSSIBLE_MEMORY_MB }),
+    refusalOf(apiKey, { cpuCount: 1, memoryMB: IMPOSSIBLE_MEMORY_MB }),
+    refusalOf(apiKey, { cpuCount: 1, memoryMB: 512, minFreeDiskMb: IMPOSSIBLE_DISK_MB }),
+  ]);
+  const cpus = limitFrom(cpu, /CPU count can't be higher than (\d+)/) ?? (/Memory can't be higher/.test(cpu) ? 32 : null);
+  const memoryMb = limitFrom(memory, /Memory can't be higher than (\d+) MiB/);
+  const diskMb = limitFrom(disk, /free disk can't be higher than (\d+) MiB/);
+  if (cpus === null || memoryMb === null || diskMb === null)
+    throw new Error(`E2B did not say its limits in a way berth reads: ${[cpu, memory, disk].join(" | ").slice(0, 500)}`);
+  return { cpus, memoryGb: Math.floor(memoryMb / 1024), diskGb: Math.floor(diskMb / 1024) };
+}
+
 export function templateName(base: string, resources: SandboxResources) {
   return `${base}-r${TEMPLATE_RECIPE_VERSION}-${resources.cpus}cpu-${resources.memoryGb}gb-${resources.diskGb}gbdisk`;
 }
@@ -35,12 +67,22 @@ export function e2bProvider(options: { domain?: string } = {}): SandboxProvider 
   const domain = options.domain ?? "e2b.app";
   const tokens = new Map<string, string>();
   const templates = new Map<string, Promise<string>>();
+  const limits = new Map<string, { value: Promise<SandboxResources>; expires: number }>();
   const opts = (account: SandboxAccount) => ({ apiKey: account.apiKey });
   const connect = (account: SandboxAccount, ref: string) =>
     Sandbox.connect(ref, { ...opts(account), timeoutMs: SANDBOX_TIMEOUT_MS });
 
   return {
     root: () => "/berth",
+    limits(account) {
+      const key = createHash("sha256").update(account.apiKey).digest("hex");
+      const known = limits.get(key);
+      if (known && known.expires > Date.now()) return known.value;
+      const value = readTeamLimits(account.apiKey);
+      limits.set(key, { value, expires: Date.now() + LIMITS_TTL_MS });
+      value.catch(() => limits.delete(key));
+      return value;
+    },
     prepare(account, base, t3Version, resources, log) {
       const template = templateName(base, resources);
       const key = `${createHash("sha256").update(account.apiKey).digest("hex")}:${template}`;

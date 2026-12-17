@@ -56,6 +56,18 @@ describe.skipIf(!LIVE)("E2B, live", () => {
     await harness?.close();
   }, 180_000);
 
+  test("berth reads the E2B team's limits without building anything", async () => {
+    const listed = async () =>
+      (await (await fetch("https://api.e2b.app/templates", { headers: { "X-API-Key": process.env.E2B_API_KEY ?? "" } })).json()) as unknown[];
+    const before = (await listed()).length;
+    const limits = (await owner.client.call(Ops.accountGet, {})).sandboxAccount.limits;
+    expect(limits?.cpus).toBeGreaterThanOrEqual(2);
+    expect(limits?.memoryGb).toBeGreaterThanOrEqual(2);
+    expect(limits?.diskGb).toBeGreaterThanOrEqual(5);
+    console.log(`[live] the E2B team may run ${limits?.cpus} vCPUs, ${limits?.memoryGb} GB, ${limits?.diskGb} GB of disk`);
+    expect((await listed()).length).toBe(before);
+  });
+
   test("two environments with different repositories, variables, networks and providers", async () => {
     const hello = await owner.client.call(Ops.environmentsCreate, {
       name: "hello",

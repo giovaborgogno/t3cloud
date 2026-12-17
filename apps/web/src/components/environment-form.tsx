@@ -5,13 +5,12 @@ import {
   diskChoices,
   environmentsCreate,
   environmentsUpdate,
-  limitsFor,
+  FALLBACK_LIMITS,
   memoryChoices,
   ProviderKinds,
   repositoriesAvailable,
   sizeProblem,
 } from "@berth/contract";
-import { Link } from "@tanstack/react-router";
 import { ChevronRight, Lock, Plus, X } from "lucide-react";
 import { useId, useMemo, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
 import { useOp } from "../lib/api.ts";
@@ -588,7 +587,8 @@ function ProvidersPanel({
 
 function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly onChange: (resources: Draft["resources"]) => void }) {
   const account = useOp(accountGet, {}, { staleTime: 60_000 });
-  const limits = account.data?.sandboxAccount.limits ?? limitsFor("hobby");
+  const known = account.data?.sandboxAccount.limits ?? null;
+  const limits = known ?? FALLBACK_LIMITS;
   const { cpus, memoryGb, diskGb } = draft.resources;
   const withCurrent = (choices: readonly number[], current: number) =>
     choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b);
@@ -600,7 +600,6 @@ function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly o
     onChange({ ...draft.resources, cpus: next, memoryGb: memory });
   };
   const refusal = sizeProblem(limits, draft.resources);
-  const planName = { hobby: "Hobby", pro: "Pro", raised: "Pro with raised limits" }[limits.plan];
   return (
     <div className="grid gap-4">
       <Field label="vCPUs">
@@ -631,12 +630,11 @@ function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly o
         <FieldError>{refusal}</FieldError>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Every thread's sandbox gets this much. The sizes follow your E2B plan, {planName}: up to {limits.cpus} vCPUs, {limits.memoryGb} GB
-          and {limits.diskGb} GB of disk. Change the plan in{" "}
-          <Link to="/settings" className="underline underline-offset-2 hover:text-foreground">
-            Settings
-          </Link>
-          . A new size builds its E2B template once.
+          Every thread's sandbox gets this much.{" "}
+          {known
+            ? `Your E2B team may run up to ${known.cpus} vCPUs, ${known.memoryGb} GB and ${known.diskGb} GB of disk; E2B support can raise that.`
+            : "berth could not read your E2B team's limits yet, so it offers the sizes every team may run."}{" "}
+          A new size builds its E2B template once.
         </p>
       )}
     </div>

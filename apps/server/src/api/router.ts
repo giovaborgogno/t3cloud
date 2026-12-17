@@ -31,7 +31,6 @@ export function makeApi(svc: Services, auth: Auth, usecases: UseCases) {
   const handlers: Record<AnyOperation["id"], Handler> = {
     "account.get": (actor) => usecases.account(actor),
     "account.setSandboxKey": (actor, input) => usecases.setSandboxKey(actor, input),
-    "account.setSandboxPlan": (actor, input) => usecases.setSandboxPlan(actor, input),
     "apiKeys.list": (actor) => listKeys(svc, actor),
     "apiKeys.create": async (actor, input) => {
       const created = await auth.api.createApiKey({ body: { name: input.name, userId: actor.userId } });

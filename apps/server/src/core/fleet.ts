@@ -122,6 +122,14 @@ export class Fleet {
     );
   }
 
+  async sandboxLimits(organizationId: string) {
+    const account = await this.account(organizationId).catch((error) => {
+      if (error instanceof BerthError && error.code === "sandbox_account_missing") return null;
+      throw error;
+    });
+    return account ? this.svc.provider.limits(account) : null;
+  }
+
   private async sandboxEnv(organizationId: string, settings: BuildSettings, environmentId: string, secrets: string[] = []) {
     const cipher = await this.svc.keys.cipher(organizationId);
     const values: Record<string, string> = {};

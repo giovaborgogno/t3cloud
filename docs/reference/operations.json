@@ -2,7 +2,7 @@
   {
     "id": "account.get",
     "summary": "Show who you are signed in as and your organization",
-    "description": "Returns the signed-in person, the organization the call acts on, and whether a sandbox account (an E2B API key) is set.",
+    "description": "Returns the signed-in person, the organization the call acts on, whether a sandbox account (an E2B API key) is set, and the largest sandbox that account may run.",
     "method": "GET",
     "path": "/berth/v1/account",
     "permission": "organization:read",
@@ -76,40 +76,38 @@
               "type": "boolean"
             },
             "limits": {
-              "type": "object",
-              "properties": {
-                "plan": {
-                  "type": "string",
-                  "enum": [
-                    "hobby",
-                    "pro",
-                    "raised"
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "cpus": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "memoryGb": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "diskGb": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "cpus",
+                    "memoryGb",
+                    "diskGb"
                   ],
-                  "description": "The E2B plan the organization's key belongs to: hobby (8 vCPUs, 8 GB, 25 GB of free disk), pro (8 vCPUs, 8 GB, 50 GB) or raised (Pro with higher limits that E2B support granted)."
+                  "additionalProperties": true,
+                  "description": "The largest sandbox the organization's E2B team may run, as E2B reports it for the team's key."
                 },
-                "cpus": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "memoryGb": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
-                },
-                "diskGb": {
-                  "type": "integer",
-                  "minimum": -9007199254740991,
-                  "maximum": 9007199254740991
+                {
+                  "type": "null"
                 }
-              },
-              "required": [
-                "plan",
-                "cpus",
-                "memoryGb",
-                "diskGb"
-              ],
-              "additionalProperties": true
+              ]
             }
           },
           "required": [
@@ -156,73 +154,6 @@
       },
       "required": [
         "apiKey"
-      ],
-      "additionalProperties": false
-    },
-    "output": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean",
-          "enum": [
-            true
-          ]
-        }
-      },
-      "required": [
-        "ok"
-      ],
-      "additionalProperties": true
-    }
-  },
-  {
-    "id": "account.setSandboxPlan",
-    "summary": "Say which E2B plan the sandbox key is on",
-    "description": "Sets which E2B plan the organization's sandboxes run on, which decides the sandbox sizes environments may pick. For raised, give the vCPUs and memory E2B support granted.",
-    "method": "POST",
-    "path": "/berth/v1/account/sandbox-plan",
-    "permission": "organization:admin",
-    "cli": {
-      "args": [
-        "plan"
-      ]
-    },
-    "mcp": {
-      "idempotent": true
-    },
-    "input": {
-      "$schema": "https://json-schema.org/draft/2020-12/schema",
-      "type": "object",
-      "properties": {
-        "plan": {
-          "type": "string",
-          "enum": [
-            "hobby",
-            "pro",
-            "raised"
-          ],
-          "description": "The E2B plan the organization's key belongs to: hobby (8 vCPUs, 8 GB, 25 GB of free disk), pro (8 vCPUs, 8 GB, 50 GB) or raised (Pro with higher limits that E2B support granted)."
-        },
-        "cpus": {
-          "type": "number",
-          "enum": [
-            8,
-            16,
-            32
-          ]
-        },
-        "memoryGb": {
-          "type": "number",
-          "enum": [
-            8,
-            16,
-            32
-          ]
-        }
-      },
-      "required": [
-        "plan"
       ],
       "additionalProperties": false
     },
@@ -954,7 +885,7 @@
             "diskGb"
           ],
           "additionalProperties": true,
-          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on the organization's E2B plan (account.get lists its limits); a size the plan does not offer is refused."
+          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused."
         },
         "readyBuild": {
           "anyOf": [
@@ -1189,7 +1120,7 @@
             "diskGb"
           ],
           "additionalProperties": true,
-          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on the organization's E2B plan (account.get lists its limits); a size the plan does not offer is refused."
+          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused."
         }
       },
       "required": [
@@ -1424,7 +1355,7 @@
             "diskGb"
           ],
           "additionalProperties": true,
-          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on the organization's E2B plan (account.get lists its limits); a size the plan does not offer is refused."
+          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused."
         },
         "readyBuild": {
           "anyOf": [
@@ -1666,7 +1597,7 @@
             "diskGb"
           ],
           "additionalProperties": true,
-          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on the organization's E2B plan (account.get lists its limits); a size the plan does not offer is refused."
+          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused."
         }
       },
       "required": [
@@ -1901,7 +1832,7 @@
             "diskGb"
           ],
           "additionalProperties": true,
-          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on the organization's E2B plan (account.get lists its limits); a size the plan does not offer is refused."
+          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused."
         },
         "readyBuild": {
           "anyOf": [

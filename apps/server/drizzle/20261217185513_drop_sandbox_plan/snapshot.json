@@ -1,0 +1,67 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d4fba30b-39c5-4905-9efe-f86e3daa2dc6",
+  "prevIds": [
+    "b074cee7-c3e1-49eb-9e6d-919138665885"
+  ],
+  "footprints": [
+    {
+      "statementType": "drop_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "sandbox_plan"
+      ],
+      "writes": [
+        "s|tbl|public.sandbox_plan",
+        "n|tbl|public.sandbox_plan",
+        "e|tbl|public.sandbox_plan",
+        "n|rel|public.sandbox_plan",
+        "n|type|public.sandbox_plan"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "drop",
+      "key": "tables\u0000[\"public\",\"sandbox_plan\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"sandbox_plan\",\"organization_id\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"sandbox_plan\",\"plan\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"sandbox_plan\",\"cpus\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"sandbox_plan\",\"memory_gb\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"sandbox_plan\",\"disk_gb\"]"
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"sandbox_plan\",\"updated_at\"]"
+    },
+    {
+      "op": "drop",
+      "key": "fks\u0000[\"public\",\"sandbox_plan\",\"sandbox_plan_organization_id_organization_id_fkey\"]"
+    },
+    {
+      "op": "drop",
+      "key": "pks\u0000[\"public\",\"sandbox_plan\",\"sandbox_plan_pkey\"]"
+    }
+  ]
+}

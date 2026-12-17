@@ -115,7 +115,7 @@ export const Resources = Schema.Struct({
   diskGb: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })),
 }).annotate({
   description:
-    "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on the organization's E2B plan (account.get lists its limits); a size the plan does not offer is refused.",
+    "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused.",
 });
 
 export const DEFAULT_RESOURCES = { cpus: 2, memoryGb: 4, diskGb: 10 } as const;
@@ -181,7 +181,7 @@ export const Account = Schema.Struct({
     provider: Schema.Literal("e2b"),
     configured: Schema.Boolean,
     fromDeployment: Schema.Boolean,
-    limits: SandboxLimits,
+    limits: Schema.NullOr(SandboxLimits),
   }),
 });
 

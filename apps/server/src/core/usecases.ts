@@ -1,5 +1,5 @@
 import { and, asc, count, desc, eq, gt, inArray, isNull } from "drizzle-orm";
-import { BerthError, limitsFor, sizeProblem, type InputOf, type SandboxLimitsValue } from "@berth/contract";
+import { BerthError, FALLBACK_LIMITS, sizeProblem, type InputOf } from "@berth/contract";
 import type * as Ops from "@berth/contract";
 import { createHash, randomBytes } from "node:crypto";
 import * as schema from "../db/schema.ts";
@@ -114,25 +114,16 @@ export class UseCases {
     };
   }
 
-  private async sandboxLimits(organizationId: string): Promise<SandboxLimitsValue> {
-    const [row] = await this.svc.db.select().from(schema.sandboxPlan).where(eq(schema.sandboxPlan.organizationId, organizationId));
-    if (!row) return limitsFor("hobby");
-    return { plan: row.plan, cpus: row.cpus, memoryGb: row.memoryGb, diskGb: row.diskGb };
-  }
-
-  async setSandboxPlan(actor: Actor, input: In<typeof Ops.accountSetSandboxPlan>) {
-    const limits = limitsFor(input.plan, { cpus: input.cpus ?? 8, memoryGb: input.memoryGb ?? 8 });
-    const values = { plan: limits.plan, cpus: limits.cpus, memoryGb: limits.memoryGb, diskGb: limits.diskGb };
-    await this.svc.db
-      .insert(schema.sandboxPlan)
-      .values({ organizationId: actor.organizationId, ...values })
-      .onConflictDoUpdate({ target: schema.sandboxPlan.organizationId, set: { ...values, updatedAt: new Date() } });
-    return { ok: true as const };
+  private async sandboxLimits(organizationId: string) {
+    return this.fleet.sandboxLimits(organizationId).catch((error) => {
+      console.error("[berth] could not read the E2B team's limits", error);
+      return null;
+    });
   }
 
   private async checkSize(organizationId: string, resources: { cpus: number; memoryGb: number; diskGb: number } | undefined) {
     if (!resources) return;
-    const refusal = sizeProblem(await this.sandboxLimits(organizationId), resources);
+    const refusal = sizeProblem((await this.sandboxLimits(organizationId)) ?? FALLBACK_LIMITS, resources);
     if (refusal) throw new BerthError("invalid_input", refusal);
   }
 
