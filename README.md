@@ -8,6 +8,11 @@ The official T3 Code apps, desktop, web and phone, see all of it as one environm
 
 Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.
 
+> **For one person on their own machine only.** The hub runs a T3 Code server, and T3 calls
+> that belong to no sandbox (a terminal opened without a project, for example) run on the
+> hub's machine, where they can read the hub's secrets. Do not deploy it where other people
+> can reach it. v2 fixes this; see [the v2 design](docs/design/README.md).
+
 ## How it works
 
 You deploy one service, the hub, with a Postgres database. You pair T3 Code with it once,

@@ -1,0 +1,128 @@
+# Product
+
+## Concepts
+
+| Concept         | What it is                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------- |
+| Organization    | The tenant. People, roles, environments, credentials and the sandbox account belong to one.                   |
+| Member          | A person in an organization, with a role: owner, admin or member.                                             |
+| Environment     | A recipe for sandboxes: repositories (zero or more), setup script, variables, secrets, network, providers.    |
+| Build           | One run of an environment's recipe that ends in a snapshot. Chats start from the latest good build.           |
+| Chat            | A T3 thread. Each chat has its own sandbox, started from a build.                                             |
+| Sandbox         | A micro-VM at the sandbox provider (E2B first). It sleeps when idle and keeps its disk.                       |
+| Credential      | A login for agents and git (Claude, OpenAI, GitHub, anything else). Personal or shared with the organization. |
+| Connection      | A member's pairing of one T3 Code app with one environment.                                                   |
+| Sandbox account | The provider account sandboxes run on: the organization's own E2B key, later berth's.                         |
+
+An environment appears in T3 Code as one environment (a machine, in T3's words). Its
+repositories appear as projects inside it. Its chats appear as threads.
+
+```
+T3 Code app
+└── environment "acme-api"        ← berth environment, own hostname and pairing link
+    ├── project "api"             ← repository 1
+    │   ├── chat "fix login"      ← sandbox A
+    │   └── chat "add billing"    ← sandbox B
+    └── project "web"             ← repository 2
+        └── chat "new navbar"     ← sandbox C (has both repositories on disk)
+```
+
+## Who does what
+
+- **Owner or admin**: creates the organization, sets the sandbox account, invites people,
+  manages shared credentials, creates and edits environments.
+- **Member**: adds personal credentials, connects T3 Code to environments, chats. Can create
+  environments if the organization allows it.
+- **Agent or script**: does any of the above through the CLI, the API or the MCP server with
+  the permissions of the person or API key it acts for.
+
+## Flows
+
+### First run
+
+1. Sign in with GitHub. berth creates a personal organization.
+2. Add the sandbox account: paste an E2B API key. berth checks it and builds its template.
+3. Add credentials: Claude subscription token, OpenAI key, GitHub token. Personal by default.
+4. Create an environment (below).
+5. Connect T3 Code: berth shows a pairing link, a QR code for the phone app and a button for
+   `app.t3.codes`. The environment shows up in T3 Code.
+6. Start a chat in T3 Code. berth starts a sandbox from the build and the agent runs there.
+
+The same steps work from the CLI (`berth login`, `berth env create`, `berth connect`) and
+from an agent through MCP.
+
+### Create or edit an environment
+
+1. Name.
+2. Repositories: zero or more, each with an optional branch and folder name.
+3. Setup script: bash, runs once per build in `/workspace`, with every repository cloned.
+4. Variables (plain) and secrets (encrypted; inside the sandbox, or injected on the way out).
+5. Network: full internet, or a list of allowed hosts.
+6. Agent providers: which ones the environment offers and their settings.
+7. Save. A build starts; its log streams live. When it ends, new chats use it.
+
+Editing starts a new build. Chats that already exist keep their sandbox and their disk; only
+new chats use the new build.
+
+### Chat lifecycle
+
+- First message of a new chat: berth starts a sandbox from the latest good build.
+- Idle for the environment's idle time (5 minutes by default): the sandbox sleeps.
+- Message, terminal or file action in that chat: the sandbox wakes.
+- Opening a chat wakes its sandbox; T3 shows its cached messages meanwhile.
+- Deleting the chat in T3 Code: berth deletes the sandbox.
+- Pinned chats and archived chats keep their sandbox asleep; nothing is deleted by berth on
+  its own unless the organization sets a retention (open question Q6).
+
+## Screens
+
+Low fidelity: what each screen shows and does, not how it looks. The visual design comes
+later and may change; the list of screens and what they need from the data model should
+not.
+
+```
+┌ Sidebar ─────────┐┌ Environments ───────────────────────────────── [New environment] ┐
+│ acme ▾           ││ Name       Repositories        Last build      Chats  Connect     │
+│ Environments     ││ acme-api   api, web            ready 2h ago    3      [Connect]   │
+│ Credentials      ││ scratch    (none)              ready 1d ago    1      [Connect]   │
+│ Sandboxes        ││ data-jobs  jobs                failed          0      [Connect]   │
+│ Activity         │└───────────────────────────────────────────────────────────────────┘
+│ Settings         │
+└──────────────────┘
+```
+
+| Screen          | Shows                                                                              | Does                                            |
+| --------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Sign in         | GitHub sign-in                                                                     | Signs in, approves a CLI login code (`/device`) |
+| Onboarding      | Checklist: sandbox account, credentials, first environment, connect T3 Code        | Links to each step                              |
+| Environments    | Name, repositories, last build, chat count                                         | Create, open, connect                           |
+| Environment     | Tabs: General, Repositories, Setup, Variables and secrets, Network, Agents, Builds | Edit (starts a build), rebuild, delete, connect |
+| Build           | Status, live log, the snapshot it produced, which settings it used                 | Cancel, retry                                   |
+| Connect T3 Code | Pairing link (hidden until revealed), QR code, "Open in app.t3.codes", connections | Create a link, revoke a connection              |
+| Credentials     | Personal and shared, how each is delivered, hosts it is injected on                | Add from presets, rotate, remove                |
+| Sandboxes       | Every sandbox: environment, chat, owner, state, idle time, build                   | Sleep, wake, delete                             |
+| Activity        | Audit log: who changed what, builds, connections                                   | Filter                                          |
+| Organization    | Members, invitations, roles, sandbox account, API keys, usage                      | Invite, change role, rotate keys                |
+
+Library: shadcn/ui on React (see [Stack](06-stack.md#web-ui)).
+
+## Product choices that shape the data model
+
+These are open on purpose. Each changes tables or permissions, so settle them before the
+data model is final.
+
+1. **Whose credential does a chat use?** Proposed: the chat's owner's personal credential
+   wins over a shared one with the same name. Then commits and agent usage are attributed to
+   the person who chats. Needs `credential.owner_user_id` nullable (null means shared).
+2. **Who sees whose chats?** Proposed: chats are private to the member who started them;
+   owners and admins see sandboxes (not content) in the Sandboxes screen. Needs
+   `chat.owner_user_id` and per-user filtering in the gateway.
+3. **Are builds immutable?** Proposed: yes. A build records the settings it used; editing an
+   environment makes a new build. Needs `build.settings` as a frozen copy.
+4. **Branch per chat?** Proposed: a chat starts on the repository's default branch and the
+   agent creates branches. A "start this chat on branch X" option would need
+   `chat.start_ref`.
+5. **Can a chat move to another environment or build?** Proposed: no. A chat lives and dies
+   with its sandbox.
+6. **What does an organization pay for, later?** Sandbox time, builds, seats. Affects usage
+   tables only when berth runs sandboxes on its own account.
