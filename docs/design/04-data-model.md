@@ -15,7 +15,7 @@ organization (Better Auth) ─┬─ member (Better Auth) ── user (Better Au
                             ├─ credential
                             ├─ connection              person × T3 client
                             └─ environment ─┬─ environment_repository   0..n
-                                            ├─ environment_secret
+                                            ├─ environment_variable
                                             ├─ build ── build_log (chunks, kept for a while)
                                             ├─ 
                                             └─ thread ── sandbox
@@ -27,10 +27,10 @@ audit_event   organization, actor, action, target, time
 | `organization_key`       | `organization_id`, `wrapped_key`, `created_at`, `rotated_at`                                                                                                                                                                             |
 | `sandbox_account`        | `organization_id`, `provider` (`e2b`), `api_key` (encrypted), `template_ref`, `limits` (max sandboxes, idle time)                                                                                                                        |
 | `credential`             | `organization_id`, `name` (`CLAUDE_CODE_OAUTH_TOKEN`…), `value` (encrypted)                                                         |
-| `environment`            | `organization_id`, `name`, `setup_script`, `variables`, `network` (`full`, or `limited` with hosts and a package-managers flag), `providers` (settings), `idle_ms`, `created_by`                                                                       |
+| `environment`            | `organization_id`, `name`, `setup_script`, `network` (`full`, or `limited` with hosts and a package-managers flag), `providers` (settings), `idle_ms`, `created_by`                                                                       |
 | `environment_repository` | `environment_id`, `position`, `url`, `ref`, `folder`                                                                                                                                                                                     |
-| `environment_secret`     | `environment_id`, `name`, `value` (encrypted)                                                                                                                                                                       |
-| `build`                  | `environment_id`, `number`, `status` (`queued` `running` `ready` `failed` `canceled`), `settings` (frozen copy of the recipe, secret names only), `snapshot_ref`, `template_ref`, `t3_version`, `manifest`, `error`, `started_by`, times |
+| `environment_variable`   | `environment_id`, `name`, `value` (encrypted when `secret`), `secret`                                                                                                                                               |
+| `build`                  | `environment_id`, `number`, `status` (`queued` `running` `ready` `failed` `canceled`), `settings` (frozen copy of the recipe; secrets by name only), `snapshot_ref`, `template_ref`, `t3_version`, `manifest`, `error`, `started_by`, times |
 | `connection`             | `organization_id`, `user_id`, `client_label`, `t3_session_id`, `scopes`, `last_seen_at`, `revoked_at`                                                                                                                                     |
 | `thread`                   | `environment_id`, `t3_thread_id`, `project_id`, `owner_user_id`, `shell` (T3's thread shell with content fields set to `null`, title encrypted; see below), `build_id`, `created_at`, `last_active_at`, `archived_at`                                                                                          |
 | `sandbox`                | `thread_id` or `build_id`, `provider_ref`, `state` (`starting` `awake` `asleep` `deleting` `gone`), `endpoint`, `t3_token` (encrypted), `last_activity_at`                                                                                 |

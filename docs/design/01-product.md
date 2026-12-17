@@ -76,7 +76,7 @@ from an agent through MCP.
 ### Create or edit an environment
 
 One form, only the name is required. Name and repositories sit on top; every other section
-is one row with a one-line summary ("Full internet", "Not set", "3 variables, 1 secret")
+is one row with a one-line summary ("Full internet", "Not set", "4 variables, 1 secret")
 that opens its own panel, so a new environment is a name and a click.
 
 1. **Name.**
@@ -91,12 +91,14 @@ that opens its own panel, so a new environment is a name and a click.
 4. **Setup script.** Bash, up to 64 KB, typed or uploaded. The panel says when it runs (once
    per build, in the folder that holds the repositories), that its result is kept for every
    new thread, and that it can read the variables and secrets.
-5. **Variables.** A text box in `.env` format, so a `.env` file can be pasted as is. Values
-   are visible to anyone who can open the environment.
-6. **Secrets.** Name and value rows. A value is encrypted, can be replaced, and is never
-   shown again. Pasting `.env` lines here adds one row per line.
-7. **Agent providers**: which ones the environment offers and their settings.
-8. Save. A build starts. Its status and live log show on the environment's page; when it
+5. **Variables**, one list as in Vercel. Each row is a name, a value and a Secret switch.
+   Pasting `.env` text adds one row per line, and a choice above them marks the pasted rows
+   as variables or secrets; any row can be switched after. A variable's value stays visible;
+   a secret's is encrypted, can be replaced and is never shown again, so turning a secret
+   back into a variable asks for its value again.
+6. **Agent providers**: which ones the environment offers and their settings. A first
+   version; this panel needs a proper design later.
+7. Save. A build starts. Its status and live log show on the environment's page; when it
    ends, new threads use it.
 
 Editing starts a new build. Threads that already exist keep their sandbox and their disk; only
