@@ -9,6 +9,9 @@ import * as Stream from "effect/Stream";
 import * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
+import * as Schema from "effect/Schema";
+import { OrchestrationProjectShell } from "../vendor/t3code/packages/contracts/src/orchestrationProject.ts";
+import { OrchestrationV2ThreadShell } from "../vendor/t3code/packages/contracts/src/orchestrationV2.ts";
 import { WsRpcGroup } from "../vendor/t3code/packages/contracts/src/rpc.ts";
 import type { SandboxDriver } from "./drivers/types.ts";
 
@@ -57,6 +60,29 @@ export class SandboxAsleep extends Error {
   }
 }
 
+const projectJson = Schema.toCodecJson(OrchestrationProjectShell);
+const threadJson = Schema.toCodecJson(OrchestrationV2ThreadShell);
+const storedProject = {
+  write: Schema.encodeUnknownSync(projectJson),
+  read: Schema.decodeUnknownSync(projectJson),
+};
+const storedThread = {
+  write: Schema.encodeUnknownSync(threadJson),
+  read: Schema.decodeUnknownSync(threadJson),
+};
+
+function readStored<A>(entries: unknown[] | undefined, read: (entry: unknown) => A): A[] {
+  const out: A[] = [];
+  for (const entry of entries ?? []) {
+    try {
+      out.push(read(entry));
+    } catch {
+      continue;
+    }
+  }
+  return out;
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class Sandboxes {
@@ -67,6 +93,8 @@ export class Sandboxes {
   private readonly waiters = new Map<string, Array<() => void>>();
   private readonly events = Effect.runSync(PubSub.unbounded<any>());
   private sequence = 0;
+  private readonly claims = new Map<string, string>();
+  private readonly keptAlive = new Map<string, number>();
 
   constructor(
     private readonly driver: SandboxDriver,
@@ -92,8 +120,13 @@ export class Sandboxes {
         { ws: "", http: "" },
       );
       sandbox.status = "stopped";
-      for (const project of entry.projects ?? []) sandbox.projects.set(project.id, project);
-      for (const known of entry.threads ?? []) sandbox.threads.set(known.thread.id, known);
+      for (const project of readStored(entry.projects, storedProject.read) as any[])
+        sandbox.projects.set(project.id, project);
+      for (const known of readStored(entry.threads, (raw: any) => ({
+        location: raw.location as "active" | "archive",
+        thread: storedThread.read(raw.thread) as any,
+      })))
+        sandbox.threads.set(known.thread.id, known);
       this.sandboxes.set(entry.id, sandbox);
       const running = await this.driver.isRunning(entry.handle).catch(() => false);
       if (running) await this.resume(entry.id);
@@ -115,17 +148,21 @@ export class Sandboxes {
   ownerOfThread(threadId: string) {
     for (const sandbox of this.sandboxes.values())
       if (sandbox.threads.has(threadId)) return sandbox.id;
-    return undefined;
+    const claimed = this.claims.get(threadId);
+    return claimed && this.sandboxes.has(claimed) ? claimed : undefined;
   }
 
   ownerOfProject(projectId: string) {
     for (const sandbox of this.sandboxes.values())
       if (sandbox.projects.has(projectId)) return sandbox.id;
-    return undefined;
+    const claimed = this.claims.get(projectId);
+    return claimed && this.sandboxes.has(claimed) ? claimed : undefined;
   }
 
   ownerOfPath(path: string) {
     for (const sandbox of this.sandboxes.values()) {
+      if (sandbox.workspace && (path === sandbox.workspace || path.startsWith(`${sandbox.workspace}/`)))
+        return sandbox.id;
       for (const project of sandbox.projects.values()) {
         if (path === project.workspaceRoot || path.startsWith(`${project.workspaceRoot}/`))
           return sandbox.id;
@@ -177,30 +214,49 @@ export class Sandboxes {
     );
   }
 
-  async create(name: string) {
-    const id = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${crypto.randomUUID().slice(0, 6)}`;
+  async create(name: string, options: { repo?: string; mutation?: Record<string, unknown> } = {}) {
+    if (options.repo && !/^[A-Za-z0-9@:/._~+-]+$/.test(options.repo))
+      throw new Error("repo must be a plain git URL");
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "sandbox";
+    const id = `${slug.slice(0, 24)}-${crypto.randomUUID().slice(0, 6)}`;
     const workspace = `/berth/${id}/workspace`;
-    const handle = await this.driver.create({ id, workspace });
+    const handle = await this.driver.create({ id, workspace, repo: options.repo });
     const sandbox = this.record(id, name, handle, workspace, "", { ws: "", http: "" });
     sandbox.status = "starting";
     this.sandboxes.set(id, sandbox);
-    Object.assign(sandbox, await this.driver.endpoint(handle));
-    await this.untilHttp(`${sandbox.http}/`, {});
-    sandbox.token = await this.driver.issueToken(handle);
-    await this.untilReady(sandbox);
-    await this.connect(id);
-    await this.persist();
-    const client = this.live.get(id)!.client;
-    await Effect.runPromise(
-      client["projects.mutate"]({
-        type: "project.create",
-        commandId: crypto.randomUUID(),
-        projectId: crypto.randomUUID(),
-        title: name,
-        workspaceRoot: workspace,
-      }),
-    );
-    return { id, workspace };
+    try {
+      Object.assign(sandbox, await this.driver.endpoint(handle));
+      await this.untilHttp(`${sandbox.http}/`, {});
+      sandbox.token = await this.driver.issueToken(handle);
+      await this.untilReady(sandbox);
+      await this.connect(id);
+      await this.persist();
+      const client = this.live.get(id)!.client;
+      const projectId = String(options.mutation?.projectId ?? crypto.randomUUID());
+      this.claims.set(projectId, id);
+      const result = await Effect.runPromise(
+        client["projects.mutate"]({
+          type: "project.create",
+          commandId: crypto.randomUUID(),
+          projectId,
+          title: name,
+          ...options.mutation,
+          workspaceRoot: workspace,
+        }),
+      );
+      console.log(`[berth] ${id} created`);
+      return { id, workspace, result };
+    } catch (error) {
+      await this.disconnect(id);
+      this.sandboxes.delete(id);
+      await this.driver.delete(handle).catch(() => undefined);
+      await this.persist();
+      throw error;
+    }
+  }
+
+  claimThread(threadId: string, id: string) {
+    this.claims.set(threadId, id);
   }
 
   async remove(id: string) {
@@ -341,7 +397,14 @@ export class Sandboxes {
       return;
     }
     if (item.kind === "project.updated") sandbox.projects.set(item.project.id, item.project);
-    else if (item.kind === "project.removed") sandbox.projects.delete(item.projectId);
+    else if (item.kind === "project.removed") {
+      sandbox.projects.delete(item.projectId);
+      if (sandbox.handle && sandbox.projects.size === 0) {
+        this.publish(item);
+        setTimeout(() => void this.remove(sandbox.id).catch(console.error), 2000);
+        return;
+      }
+    }
     else if (item.kind === "thread.updated")
       sandbox.threads.set(item.thread.id, { location: item.location, thread: item.thread });
     else if (item.kind === "thread.patched") {
@@ -381,6 +444,10 @@ export class Sandboxes {
     for (const sandbox of this.sandboxes.values()) {
       if (!sandbox.handle || sandbox.status !== "running" || this.transitions.has(sandbox.id))
         continue;
+      if (this.driver.keepAlive && Date.now() - (this.keptAlive.get(sandbox.id) ?? 0) > 120_000) {
+        this.keptAlive.set(sandbox.id, Date.now());
+        void this.driver.keepAlive(sandbox.handle).catch(console.error);
+      }
       const busy = [...sandbox.threads.values()].some((entry) => entry.thread.activeRunId);
       if (busy) sandbox.lastActivity = Date.now();
       else if (Date.now() - sandbox.lastActivity > this.idleMs)
@@ -417,8 +484,11 @@ export class Sandboxes {
         handle: sandbox.handle!,
         workspace: sandbox.workspace!,
         token: sandbox.token,
-        projects: [...sandbox.projects.values()],
-        threads: [...sandbox.threads.values()],
+        projects: [...sandbox.projects.values()].map((project) => storedProject.write(project)),
+        threads: [...sandbox.threads.values()].map((known) => ({
+          location: known.location,
+          thread: storedThread.write(known.thread),
+        })),
       }));
     await mkdir(dirname(this.statePath), { recursive: true });
     await writeFile(this.statePath, JSON.stringify(stored, null, 2), { mode: 0o600 });

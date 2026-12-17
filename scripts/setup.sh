@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+bun install --frozen-lockfile
 PIN="$(cat T3_PIN)"
 V=vendor/t3code
 if [ "$(git -C "$V" rev-parse HEAD 2>/dev/null || true)" != "$PIN" ]; then

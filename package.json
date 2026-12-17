@@ -3,9 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "setup": "./scripts/setup.sh",
-    "hub": "bun run src/hub.ts",
+    "setup": "bash scripts/setup.sh",
+    "berth": "bun run src/cli.ts",
     "routing": "bun run scripts/routing.ts",
     "routing:check": "bun run scripts/routing.ts --check"
+  },
+  "dependencies": {
+    "e2b": "2.68.0",
+    "t3": "0.1.16"
   }
 }

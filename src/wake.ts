@@ -24,6 +24,6 @@ const intent = new Set([
   "vcs.switchRef",
 ]);
 
-export function wakesSandbox(tag: string): boolean {
-  return intent.has(tag);
+export function wakesSandbox(tag: string, streams: boolean): boolean {
+  return !streams || intent.has(tag);
 }

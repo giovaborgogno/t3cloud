@@ -1,6 +1,7 @@
 export interface SandboxSpec {
   readonly id: string;
   readonly workspace: string;
+  readonly repo?: string;
 }
 
 export interface SandboxEndpoint {
@@ -17,4 +18,5 @@ export interface SandboxDriver {
   endpoint(handle: string): Promise<SandboxEndpoint>;
   issueToken(handle: string): Promise<string>;
   isRunning(handle: string): Promise<boolean>;
+  keepAlive?(handle: string): Promise<void>;
 }

@@ -10,7 +10,7 @@ async function docker(...args: string[]): Promise<string> {
   return stdout.trim();
 }
 
-export function dockerDriver(image: string): SandboxDriver {
+export function dockerDriver(image: string, env: Record<string, string> = {}): SandboxDriver {
   return {
     name: "docker",
     create: (spec: SandboxSpec) =>
@@ -23,6 +23,9 @@ export function dockerDriver(image: string): SandboxDriver {
         `berth.sandbox=${spec.id}`,
         "--env",
         `BERTH_WORKSPACE=${spec.workspace}`,
+        "--env",
+        `BERTH_REPO=${spec.repo ?? ""}`,
+        ...Object.entries(env).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
         "--publish",
         `127.0.0.1::${SERVER_PORT}`,
         image,
