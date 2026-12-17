@@ -1,0 +1,11 @@
+{
+  "name": "berth",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "./scripts/setup.sh",
+    "hub": "bun run src/hub.ts",
+    "routing": "bun run scripts/routing.ts",
+    "routing:check": "bun run scripts/routing.ts --check"
+  }
+}
