@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
@@ -107,7 +108,32 @@ export function modelProviders(value: unknown, found: Set<string> = new Set(), d
   return found;
 }
 
+const ORDERED_PREFIXES = ["terminal.", "orchestration.dispatchCommand"];
+
+export function keepsOrder(method: string) {
+  return ORDERED_PREFIXES.some((prefix) => method.startsWith(prefix));
+}
+
 export class Gateway {
+  private readonly lanes = new WeakMap<object, Map<string, Semaphore.Semaphore>>();
+  private readonly lastSeen = new Map<string, unknown>();
+
+  private seenKey(threadId: string, method: string, payload: Record<string, unknown>) {
+    return `${threadId}\u0000${method}\u0000${pathOf(payload) ?? ""}`;
+  }
+
+  forgetThread(threadId: string) {
+    for (const key of this.lastSeen.keys()) if (key.startsWith(`${threadId}\u0000`)) this.lastSeen.delete(key);
+  }
+
+  private lane(session: GatewaySession, threadId: string) {
+    let byThread = this.lanes.get(session);
+    if (!byThread) this.lanes.set(session, (byThread = new Map()));
+    let lane = byThread.get(threadId);
+    if (!lane) byThread.set(threadId, (lane = Semaphore.makeUnsafe(1)));
+    return lane;
+  }
+
   constructor(
     private readonly svc: Services,
     private readonly fleet: Fleet,
@@ -262,14 +288,24 @@ export class Gateway {
       );
   }
 
-  private forward(threadId: string, method: string, payload: unknown, stream: boolean) {
+  private forward(threadId: string, method: string, payload: Record<string, unknown>, stream: boolean, remember = false) {
     const fleet = this.fleet;
+    const key = this.seenKey(threadId, method, payload);
+    const keep = (value: unknown) =>
+      Effect.sync(() => {
+        if (!remember) return;
+        const event = value as { _tag?: string; local?: unknown; remote?: unknown };
+        const previous = this.lastSeen.get(key) as { _tag?: string } | undefined;
+        if (method !== "subscribeVcsStatus" || event._tag === "snapshot") this.lastSeen.set(key, value);
+        else if (previous?._tag === "snapshot" && event._tag === "localUpdated") this.lastSeen.set(key, { ...previous, local: event.local });
+        else if (previous?._tag === "snapshot" && event._tag === "remoteUpdated") this.lastSeen.set(key, { ...previous, remote: event.remote });
+      });
     if (!stream)
       return Effect.flatMap(
         Effect.tryPromise({ try: () => fleet.clientFor(threadId), catch: (error) => toDenied(error) }),
         (client) => {
           fleet.touch(threadId);
-          return client[method]!(payload) as Effect.Effect<unknown, unknown>;
+          return Effect.tap(client[method]!(payload) as Effect.Effect<unknown, unknown>, keep);
         },
       );
     const attach = (): Stream.Stream<unknown, unknown> =>
@@ -279,7 +315,7 @@ export class Gateway {
           (client) =>
             Stream.concat(
               (client[method]!(payload) as Stream.Stream<unknown, unknown>).pipe(
-                Stream.tap(() => Effect.sync(() => fleet.touch(threadId))),
+                Stream.tap((value) => Effect.andThen(Effect.sync(() => fleet.touch(threadId)), keep(value))),
                 Stream.catch((error) => (fleet.isAwake(threadId) ? Stream.fail(error) : Stream.empty)),
               ),
               Stream.unwrap(
@@ -464,7 +500,10 @@ export class Gateway {
       return { own, refusal: own ? await this.providerRefusal(own.thread.environmentId, payload) : null };
     }).pipe(
       Effect.flatMap(({ own, refusal }) => {
-        if (!own) return Effect.fail(denied("berth: that thread is not yours."));
+        if (!own) {
+          this.forgetThread(threadId);
+          return Effect.fail(denied("berth: that thread is not yours."));
+        }
         if (refusal) return Effect.fail(denied(refusal));
         if (path !== undefined) {
           if (!own.root) return Effect.fail(denied("berth: that thread has no sandbox."));
@@ -481,20 +520,30 @@ export class Gateway {
       return Stream.unwrap(
         Effect.map(check, (decision) => {
           if (decision === "passive") {
-            const answer = beforeThreadAnswer(method, payload);
-            return answer ? (this.static(method, answer, true) as Stream.Stream<unknown>) : Stream.empty;
+            const seen = this.lastSeen.get(this.seenKey(threadId, method, payload));
+            const later = Stream.unwrap(
+              Effect.promise(() => this.fleet.untilAwakeOrGone(threadId)).pipe(
+                Effect.map((awake) =>
+                  awake ? (this.forward(threadId, method, payload, true, true) as Stream.Stream<unknown, unknown>) : Stream.never,
+                ),
+              ),
+            );
+            return seen === undefined ? later : Stream.concat(Stream.make(seen), later);
           }
-          return this.forward(threadId, method, payload, true) as Stream.Stream<unknown, unknown>;
+          return this.forward(threadId, method, payload, true, Boolean(passive)) as Stream.Stream<unknown, unknown>;
         }),
       );
-    return Effect.flatMap(check, (decision) => {
+    const call = Effect.flatMap(check, (decision) => {
       if (decision === "done") return Effect.succeed(null);
       if (decision === "passive") {
+        const key = this.seenKey(threadId, method, payload);
+        if (this.lastSeen.has(key)) return Effect.succeed(this.lastSeen.get(key));
         const answer = beforeThreadAnswer(method, payload);
         return Effect.sync(() => fromJson(method, answer && "answer" in answer ? answer.answer : null));
       }
-      return this.forward(threadId, method, payload, false) as Effect.Effect<unknown, unknown>;
+      return this.forward(threadId, method, payload, false, Boolean(passive)) as Effect.Effect<unknown, unknown>;
     });
+    return keepsOrder(method) ? this.lane(session, threadId).withPermits(1)(call) : call;
   }
 
   async threadsFor(session: GatewaySession, ids: readonly string[]) {

@@ -173,7 +173,7 @@ describe("T3 auth", () => {
       if (policy !== "deny") continue;
       const [method, path] = route.split(" ") as [string, string];
       const concrete = path.replace(/:(\w+)/g, "x");
-      for (const headers of [{}, { authorization: `Bearer ${token}` }]) {
+      for (const headers of [{}, { authorization: `Bearer ${token}` }] as Record<string, string>[]) {
         const response = await fetch(`${harness.url}${concrete}`, {
           method,
           headers: { ...headers, "content-type": "application/json" },
@@ -298,6 +298,20 @@ describe("threads", () => {
     });
     expect(failureTag(switched)).toBe("EnvironmentAuthorizationError");
 
+    const opened = await rpc.call("terminal.open", { cwd: worktree, terminalId: "order", threadId }, 1, 30_000);
+    expect(opened.exit?._tag).toBe("Success");
+    await Bun.sleep(1500);
+    const typed = "echo the-quick-brown-fox-jumps-over-the-lazy-dog-0123456789 > typed.txt\n";
+    const writes = [...typed].map((data) => rpc.call("terminal.write", { data, terminalId: "order", threadId }, 1, 30_000));
+    expect((await Promise.all(writes)).every((reply) => reply.exit?._tag === "Success")).toBe(true);
+    let typedBack = "";
+    for (let attempt = 0; attempt < 50 && !typedBack; attempt++) {
+      const read = await rpc.call("projects.readFile", { cwd: worktree, relativePath: "typed.txt" });
+      if (read.exit?._tag === "Success") typedBack = (read.exit.value as { contents: string }).contents;
+      else await Bun.sleep(100);
+    }
+    expect(typedBack.trim()).toBe("the-quick-brown-fox-jumps-over-the-lazy-dog-0123456789");
+
     const entries = await rpc.call("projects.listEntries", { cwd: worktree });
     expect(entries.exit?._tag).toBe("Success");
 
@@ -315,10 +329,16 @@ describe("threads", () => {
     expect(listed.map((thread) => thread.id)).toEqual([threadId]);
     expect(listed[0]!.sandbox?.state).toBe("awake");
 
+    const awakeStatus = await rpc.call("subscribeVcsStatus", { cwd: worktree }, 1, 30_000);
+    expect((awakeStatus.chunks[0] as { local: { isRepo: boolean } }).local.isRepo).toBe(true);
+
     const slept = await alice.client.call(Ops.threadsSleep, { id: threadId });
     expect(slept.sandbox?.state).toBe("asleep");
     const passive = await rpc.call("vcs.refreshBranch", { cwd: worktree });
     expect(passive.exit?._tag).toBe("Success");
+    expect((await alice.client.call(Ops.threadsGet, { id: threadId })).sandbox?.state).toBe("asleep");
+    const asleepStatus = await rpc.call("subscribeVcsStatus", { cwd: worktree }, 1, 30_000);
+    expect(asleepStatus.chunks[0]).toEqual(awakeStatus.chunks[0]);
     expect((await alice.client.call(Ops.threadsGet, { id: threadId })).sandbox?.state).toBe("asleep");
 
     const woke = await rpc.call("projects.listEntries", { cwd: worktree }, 1, 60_000);

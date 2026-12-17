@@ -42,7 +42,7 @@ async function readFile(cwd: string, relativePath: string) {
 
 describe.skipIf(!LIVE)("E2B, live", () => {
   beforeAll(async () => {
-    harness = await startHarness({ BERTH_SANDBOX: "e2b", E2B_API_KEY: process.env.E2B_API_KEY });
+    harness = await startHarness({ BERTH_SANDBOX: "e2b", E2B_API_KEY: process.env.E2B_API_KEY ?? "" });
     owner = await harness.signUp("owner@example.com");
     const { token } = await pair(harness, owner);
     rpc = await openRpc(harness, token);

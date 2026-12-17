@@ -80,6 +80,8 @@ export async function createBerth(config: Config): Promise<Berth> {
     if (path.startsWith("/berth/v1/")) return api(request, path.slice("/berth/v1".length));
     if (isT3Path(path)) return t3.handle(request, path);
     if (path === "/healthz") return Response.json({ ok: true });
+    if (path === "/berth/sign-in-methods")
+      return Response.json({ google: Boolean(config.google), github: Boolean(config.github), email: config.devLogin });
     if (config.webRoot && (request.method === "GET" || request.method === "HEAD")) {
       const file = Bun.file(staticFile(config.webRoot, path));
       const isIndex = file.name?.endsWith("index.html");

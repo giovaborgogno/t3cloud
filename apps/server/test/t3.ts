@@ -45,7 +45,7 @@ export async function readyEnvironment(member: Member, name: string, input: Part
   }
 }
 
-export function launchPayload(projectId: string, threadId = crypto.randomUUID()) {
+export function launchPayload(projectId: string, threadId: string = crypto.randomUUID()) {
   return {
     commandId: crypto.randomUUID(),
     threadId,
