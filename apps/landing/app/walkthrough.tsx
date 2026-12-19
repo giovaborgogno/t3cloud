@@ -55,9 +55,10 @@ function followScroll(root: HTMLDivElement) {
     const inset = stacked ? scene.height : 0;
     const focus = inset + (window.innerHeight - inset) * (stacked ? 0.44 : 0.5);
     const top = Math.round(Math.max(inset, focus - intro.offsetHeight / 2));
-    const start = Math.max(tour.getBoundingClientRect().top, first.top - top);
-    const distance = Math.max(1, (first.bottom - focus - start) / setupSteps.length);
-    const phase = Math.max(0, Math.min(setupSteps.length - 1, Math.floor(-start / distance)));
+    const secondScreen = Math.max(tour.getBoundingClientRect().top + 100, first.top - top);
+    const remaining = setupSteps.length - 1;
+    const distance = Math.max(1, (first.bottom - focus - secondScreen) / remaining);
+    const phase = secondScreen > 0 ? 0 : Math.min(remaining, 1 + Math.floor(-secondScreen / distance));
     const step = articles.filter(article => article.getBoundingClientRect().top <= focus).length;
     if (intro.style.top !== `${top}px`) intro.style.top = `${top}px`;
     if (root.dataset.step !== String(step)) root.dataset.step = String(step);
