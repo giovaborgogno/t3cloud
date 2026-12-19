@@ -52,7 +52,7 @@ export default function Home() {
           </div>
           <Brand />
           <h1>Cloud environments <br />for T3 Code</h1>
-          <p>Run Codex and Claude&nbsp;Code in parallel, one VM per thread. Switch agents with your uncommitted changes intact.</p>
+          <p>Run Codex and Claude&nbsp;Code in parallel, one sandbox per&nbsp;thread. Switch agents with your uncommitted changes intact.</p>
           {id && <AccessForm endpoint={`https://formspree.io/f/${id}`} />}
           <a href="#demo" className="tour-link">
             See how it works
@@ -70,15 +70,15 @@ export default function Home() {
           <div>
             <details>
               <summary>How does Berth connect to T3 Code?</summary>
-              <p>Pair Berth once per device as a remote host. Your repos appear as T3 Code projects. Berth routes each thread’s terminal, file operations and agent calls to its own VM.</p>
+              <p>Pair Berth once per device as a remote host. Your repos appear as T3 Code projects. Berth routes each thread’s terminal, file operations and agent calls to its own sandbox.</p>
             </details>
             <details>
               <summary>What changes when I rebuild an environment?</summary>
-              <p>New threads use the latest successful build. Existing threads keep their VM and working tree, even if you change the setup script or a subsequent build fails.</p>
+              <p>New threads use the latest successful build. Existing threads keep their sandbox and working tree, even if you change the setup script or a subsequent build fails.</p>
             </details>
             <details>
               <summary>What carries over when I switch agents?</summary>
-              <p>You can hand the next turn to either Codex or Claude Code. The checkout stays on the same VM, including staged changes, untracked files and local build artifacts.</p>
+              <p>You can hand the next turn to either Codex or Claude Code. The checkout stays on the same sandbox, including staged changes, untracked files and local build artifacts.</p>
             </details>
             <details>
               <summary>Can I restrict outbound traffic?</summary>
@@ -86,7 +86,7 @@ export default function Home() {
             </details>
             <details>
               <summary>What persists when a thread goes idle?</summary>
-              <p>Berth suspends the VM after the environment’s idle timeout and preserves its disk. Reopening the thread wakes the VM with your working tree and thread history intact.</p>
+              <p>Berth suspends the sandbox after the environment’s idle timeout and preserves its disk. Reopen the thread to resume with your working tree and history intact.</p>
             </details>
           </div>
         </section>

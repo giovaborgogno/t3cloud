@@ -14,7 +14,7 @@ const steps = [
     text: "Berth clones your repos, runs your setup script and snapshots the result. New threads start with dependencies already installed.",
   },
   {
-    title: "One VM per thread.",
+    title: "One sandbox per thread.",
     text: "Each thread starts from the same snapshot with its own filesystem, processes and compute. Parallel builds and test suites stay off your laptop.",
   },
   {
