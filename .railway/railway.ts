@@ -1,11 +1,12 @@
 import { defineRailway, github, postgres, project, service } from "railway/iac";
 
 export default defineRailway(() => {
-  const database = postgres("Postgres");
+  const region = "us-west2";
+  const database = postgres("Postgres", { region, volume: { region } });
   const berth = service("berth", {
     source: github("giovaborgogno/berth", { branch: "main" }),
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
-    replicas: 1,
+    regions: { [region]: 1 },
     deploy: {
       healthcheckPath: "/healthz",
       healthcheckTimeout: 120,
