@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Setup } from "./setup";
 import "./walkthrough.css";
 
 const steps = [
+  {
+    title: "Set up Berth.",
+    text: "Connect Codex or Claude Code and link GitHub for repo access. Pair T3 Code once per device to use all your environments.",
+  },
   {
     title: "Build once.",
     text: "Berth clones your repos, runs your setup script and snapshots the result. New threads start with dependencies already installed.",
@@ -84,13 +89,14 @@ function Thread({ agent, children, status }: ThreadProps) {
   );
 }
 
-function Scene() {
+function Scene({ replay }: { replay: number }) {
   return (
     <div className="stage" aria-hidden="true" data-nosnippet="">
       <div className="frame">
         <div className="scene">
           <div className="sunset" />
           <div className="moonlight" />
+          <Setup key={replay} />
           <div className="laptop">
             <div className="lid">
               <div className="toolbar"><i />T3 Code</div>
@@ -129,18 +135,30 @@ function Scene() {
 
 export function Walkthrough() {
   const root = useRef<HTMLDivElement>(null);
+  const [replay, setReplay] = useState(0);
   useEffect(() => {
     if (root.current) return followScroll(root.current);
   }, []);
   return (
     <div className="walkthrough" ref={root} data-step="0">
-      <Scene />
+      <Scene replay={replay} />
       <div className="steps">
         {steps.map(({ title, text }, index) => (
           <article key={title}>
             <span aria-hidden="true">0{index + 1}</span>
             <h3>{title}</h3>
             <p>{text}</p>
+            {index === 0 && (
+              <button type="button" className="replay" onClick={() => {
+                if (root.current?.dataset.step !== "0") root.current?.closest("section")?.scrollIntoView();
+                setReplay(value => value + 1);
+              }}>
+                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 3v5h5M3.3 8a7 7 0 1 1 .5 5" />
+                </svg>
+                Replay setup
+              </button>
+            )}
           </article>
         ))}
       </div>

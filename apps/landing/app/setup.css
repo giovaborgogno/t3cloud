@@ -1,0 +1,86 @@
+.replay { align-self: flex-start; min-height: 44px; margin-top: 12px; gap: 6px; color: #244f82; font-size: 14px }
+.replay:hover { color: #10284b }
+.setup {
+  position: absolute;
+  inset: 7cqw 13cqw;
+  background: #fff;
+  border-radius: 4cqw;
+  box-shadow: 0 2cqw 6cqw #152b5026, 0 0 0 1px #152b5014;
+  text-align: center;
+  opacity: 0;
+  transform: translateY(-7cqw) scale(.96);
+  transition: transform .46s var(--ease), opacity .25s;
+}
+[data-step="0"] .setup { opacity: 1; transform: none }
+.setup-harbor { width: 48cqw; margin: 3cqw auto 0; display: block }
+.setup-sail { transform: translateX(101px) }
+.setup-panel { position: absolute; inset: 17cqw 6cqw auto; opacity: 0 }
+.setup-panel.choose { opacity: 1 }
+.setup-panel strong { display: block; font-size: 4.05cqw; letter-spacing: -.045em; font-weight: 610 }
+.setup-panel small { display: block; color: #51607a; font-size: 2.5cqw; line-height: 1.35; letter-spacing: -.015em; font-weight: 420 }
+.setup-panel > small { margin: 1.25cqw auto 3cqw; max-width: 95%; text-wrap: balance }
+.agent-row, .setup-action, .connections > div { display: flex; align-items: center; gap: 2cqw; font-size: 2.9cqw }
+.agent-row, .connections {
+  padding-inline: 3cqw;
+  border-radius: 2.2cqw;
+  box-shadow: 0 .5cqw 1.1cqw #172e5110, 0 0 0 1px #1d345625;
+}
+.agent-row { height: 11.4cqw; margin-top: 1.9cqw; text-align: left }
+.agent-row span { color: #65758b; font-size: 4.4cqw; margin-left: auto }
+.agent-row i { width: 5.2cqw }
+.setup-action { color: white; background: var(--ink); border-radius: 2cqw; height: 9.5cqw; justify-content: center; margin-top: 5cqw }
+.setup-action svg, .connections svg, .connections i { width: 4cqw; height: 4cqw }
+.skip { margin-top: 3.3cqw; font-size: 2.65cqw }
+.connections > div { height: 8.5cqw; gap: 1.5cqw }
+.connections > div + div { border-top: 1px solid #e4eaf2 }
+.connections small { margin-left: auto }
+.connections > div::after { content: "✓"; color: #198260 }
+.setup-pointer { position: absolute; top: 36cqw; left: 55cqw; width: 4.5cqw; opacity: 0; filter: drop-shadow(0 .3cqw .3cqw #10224540) }
+@container (max-width: 470px) {
+  .setup { scale: 1.12 }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-started][data-step="0"] .setup {
+    .setup-sail { animation: dock 4.9s ease-in-out both }
+    .setup-flag { animation: ready .3s 4.55s forwards }
+    .choose { animation: leave-panel .23s 1.35s forwards }
+    .github { animation: enter-panel .3s 1.48s forwards, leave-panel .23s 2.85s forwards }
+    .pairing { animation: enter-panel .3s 2.98s forwards, leave-panel .23s 4.45s forwards }
+    .paired { animation: enter-panel .33s 4.57s forwards }
+    .setup-pointer { animation: point 4.65s var(--ease) both }
+    .agent-row:first-of-type { animation: choose-item .25s 1.1s }
+    .github .setup-action { animation: choose-item .25s 2.6s }
+    .pairing .setup-action { animation: choose-item .25s 4.2s }
+  }
+  @keyframes enter-panel {
+    from { opacity: 0; transform: translateX(3cqw) }
+    to { opacity: 1; transform: none }
+  }
+  @keyframes leave-panel {
+    from { opacity: 1; transform: none }
+    to { opacity: 0; transform: translateX(-3cqw) }
+  }
+  @keyframes dock {
+    0%, 27% { transform: translateX(101px) }
+    39%, 57% { transform: translateX(148px) }
+    70%, 88% { transform: translateX(177px) }
+    100% { transform: translateX(207px) }
+  }
+  @keyframes ready { to { color: #198260 } }
+  @keyframes choose-item { 50% { transform: scale(.97) } }
+  @keyframes point {
+    0%, 7% { opacity: 0; transform: translate(9cqw, 11cqw) }
+    21%, 29% { opacity: 1; transform: none }
+    41% { transform: translate(3cqw, 6cqw) }
+    54%, 61% { transform: translate(-7cqw, 3cqw) }
+    72% { transform: translate(7cqw, 0) }
+    88%, 95% { opacity: 1; transform: translate(-1cqw, 1cqw) }
+    100% { opacity: 0; transform: translate(0, 5cqw) }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .setup-panel.choose, .replay { display: none }
+  .setup-panel.paired { opacity: 1 }
+  .setup-sail { transform: translateX(207px) }
+  .setup-flag { color: #198260 }
+}
