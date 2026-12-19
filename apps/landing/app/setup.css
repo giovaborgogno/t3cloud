@@ -1,5 +1,7 @@
-.replay { align-self: flex-start; min-height: 44px; margin-top: 12px; gap: 6px; color: #244f82; font-size: 14px }
-.replay:hover { color: #10284b }
+.setup-track article { position: sticky; top: 0 }
+.setup-track::after { content: ""; display: block; height: clamp(640px, 112svh, 1280px) }
+.setup-captions { display: grid }
+.setup-captions > div { grid-area: 1/1; align-self: start }
 .setup {
   position: absolute;
   inset: 7cqw 13cqw;
@@ -13,9 +15,28 @@
 }
 [data-step="0"] .setup { opacity: 1; transform: none }
 .setup-harbor { width: 48cqw; margin: 3cqw auto 0; display: block }
-.setup-sail { transform: translateX(101px) }
-.setup-panel { position: absolute; inset: 17cqw 6cqw auto; opacity: 0 }
-.setup-panel.choose { opacity: 1 }
+.setup-sail { transform: translateX(101px); transition: transform .52s var(--ease) }
+[data-setup="1"] .setup-sail { transform: translateX(148px) }
+[data-setup="2"] .setup-sail { transform: translateX(177px) }
+[data-setup="3"] .setup-sail { transform: translateX(207px) }
+[data-setup="3"] .setup-flag { color: #198260 }
+.setup-panel { position: absolute; inset: 17cqw 6cqw auto }
+.setup-panel, .setup-captions > div {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity .12s, transform .24s var(--ease);
+  pointer-events: none;
+}
+[data-setup="0"] .setup-captions > :nth-child(1),
+[data-setup="1"] .setup-captions > :nth-child(2),
+[data-setup="2"] .setup-captions > :nth-child(3),
+[data-setup="3"] .setup-captions > :nth-child(4),
+[data-setup="0"] .choose, [data-setup="1"] .github, [data-setup="2"] .pairing, [data-setup="3"] .paired {
+  opacity: 1;
+  transform: none;
+  transition-delay: .1s;
+  pointer-events: auto;
+}
 .setup-panel strong { display: block; font-size: 4.05cqw; letter-spacing: -.045em; font-weight: 610 }
 .setup-panel small { display: block; color: #51607a; font-size: 2.5cqw; line-height: 1.35; letter-spacing: -.015em; font-weight: 420 }
 .setup-panel > small { margin: 1.25cqw auto 3cqw; max-width: 95%; text-wrap: balance }
@@ -40,47 +61,13 @@
   .setup { scale: 1.12 }
 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-started][data-step="0"] .setup {
-    .setup-sail { animation: dock 4.9s ease-in-out both }
-    .setup-flag { animation: ready .3s 4.55s forwards }
-    .choose { animation: leave-panel .23s 1.35s forwards }
-    .github { animation: enter-panel .3s 1.48s forwards, leave-panel .23s 2.85s forwards }
-    .pairing { animation: enter-panel .3s 2.98s forwards, leave-panel .23s 4.45s forwards }
-    .paired { animation: enter-panel .33s 4.57s forwards }
-    .setup-pointer { animation: point 4.65s var(--ease) both }
-    .agent-row:first-of-type { animation: choose-item .25s 1.1s }
-    .github .setup-action { animation: choose-item .25s 2.6s }
-    .pairing .setup-action { animation: choose-item .25s 4.2s }
-  }
-  @keyframes enter-panel {
-    from { opacity: 0; transform: translateX(3cqw) }
-    to { opacity: 1; transform: none }
-  }
-  @keyframes leave-panel {
-    from { opacity: 1; transform: none }
-    to { opacity: 0; transform: translateX(-3cqw) }
-  }
-  @keyframes dock {
-    0%, 27% { transform: translateX(101px) }
-    39%, 57% { transform: translateX(148px) }
-    70%, 88% { transform: translateX(177px) }
-    100% { transform: translateX(207px) }
-  }
-  @keyframes ready { to { color: #198260 } }
-  @keyframes choose-item { 50% { transform: scale(.97) } }
-  @keyframes point {
-    0%, 7% { opacity: 0; transform: translate(9cqw, 11cqw) }
-    21%, 29% { opacity: 1; transform: none }
-    41% { transform: translate(3cqw, 6cqw) }
-    54%, 61% { transform: translate(-7cqw, 3cqw) }
-    72% { transform: translate(7cqw, 0) }
-    88%, 95% { opacity: 1; transform: translate(-1cqw, 1cqw) }
-    100% { opacity: 0; transform: translate(0, 5cqw) }
-  }
+  .setup-pointer { opacity: 1; transition: transform .42s var(--ease), opacity .2s }
+  [data-setup="1"] .setup-pointer { transform: translate(-7cqw, 3cqw) }
+  [data-setup="2"] .setup-pointer { transform: translate(-1cqw, 1cqw) }
+  [data-setup="3"] .setup-pointer { opacity: 0; transform: translate(0, 5cqw) }
 }
-@media (prefers-reduced-motion: reduce) {
-  .setup-panel.choose, .replay { display: none }
-  .setup-panel.paired { opacity: 1 }
-  .setup-sail { transform: translateX(207px) }
-  .setup-flag { color: #198260 }
+@media (scripting: none) {
+  .setup-track::after { display: none }
+  .setup-track article { position: static }
+  .setup-captions > div { grid-area: auto; opacity: 1; transform: none; pointer-events: auto }
 }

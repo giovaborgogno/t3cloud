@@ -10,7 +10,7 @@ From the repository root, run `bun install --frozen-lockfile` and `bun run --cwd
 
 1. Select **Next.js** and set **Root Directory** to `apps/landing`. Include files outside the root directory for the shared Bun lockfile.
 2. Connect a dashboard form using the [Formspree integration](https://vercel.com/marketplace/formspree). It provides `NEXT_PUBLIC_FORM`. Alternatively set `FORMSPREE_FORM_ID` to the public ID at the end of the form URL.
-3. Redeploy after changes. Until a form ID is present, the hero links to the walkthrough and collects no email addresses.
+3. Redeploy after changes. Use the same variable in Preview and in `apps/landing/.env.local` for local development. The email field stays visible in unconfigured builds with submission disabled.
 
 Email addresses appear in Formspree’s **Submissions** inbox. Requests do not create accounts or send invitations.
 

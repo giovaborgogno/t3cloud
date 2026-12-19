@@ -53,7 +53,7 @@ export default function Home() {
           <Brand />
           <h1>Cloud environments <br />for T3 Code</h1>
           <p>Run Codex and Claude&nbsp;Code in parallel, one sandbox per&nbsp;thread. Switch agents with your uncommitted changes intact.</p>
-          {id && <AccessForm endpoint={`https://formspree.io/f/${id}`} />}
+          <AccessForm endpoint={id ? `https://formspree.io/f/${id}` : undefined} />
           <a href="#demo" className="tour-link">
             See how it works
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -62,7 +62,10 @@ export default function Home() {
           </a>
         </section>
         <section className="tour" id="demo" aria-labelledby="how">
-          <h2 id="how">How it works</h2>
+          <header>
+            <h2 id="how">How it works</h2>
+            <a href="#access">Request access <span aria-hidden="true">↑</span></a>
+          </header>
           <Walkthrough />
         </section>
         <section className="questions" id="faq" aria-labelledby="details">
@@ -100,7 +103,7 @@ export default function Home() {
           <nav aria-label="Footer">
             <a href="#demo">How it works</a>
             <a href="#faq">FAQ</a>
-            <a href="#access">{id ? "Request access" : "Back to top"} <span aria-hidden="true">↑</span></a>
+            <a href="#access">Request access <span aria-hidden="true">↑</span></a>
           </nav>
         </div>
       </footer>

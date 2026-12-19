@@ -24,8 +24,8 @@
 }
 .steps article > span { font: 500 14px/1 ui-monospace, monospace; color: #285682; letter-spacing: .04em; display: flex; gap: 12px; align-items: center }
 .steps article > span::after { content: ""; width: 48px; height: 1px; background: #648bb9; transform-origin: left; transform: scaleX(.25); transition: transform .5s var(--ease) }
-[data-step="0"] article:first-child, [data-step="1"] article:nth-child(2), [data-step="2"] article:nth-child(3), [data-step="3"] article:last-child { opacity: 1 }
-[data-step="0"] article:first-child > span::after, [data-step="1"] article:nth-child(2) > span::after, [data-step="2"] article:nth-child(3) > span::after, [data-step="3"] article:last-child > span::after { transform: none }
+[data-step="0"] article:first-child, [data-step="1"] article:nth-child(2), [data-step="2"] article:nth-child(3), [data-step="3"] .steps > article:last-child { opacity: 1 }
+[data-step="0"] article:first-child > span::after, [data-step="1"] article:nth-child(2) > span::after, [data-step="2"] article:nth-child(3) > span::after, [data-step="3"] .steps > article:last-child > span::after { transform: none }
 h3 { font-size: clamp(26px, 2.6vw, 36px); font-weight: 560; line-height: 1.12; letter-spacing: -.048em; margin: 18px 0 14px; text-wrap: balance }
 article p { font-size: clamp(16px, 1.36vw, 19px) }
 .scene {
@@ -118,24 +118,28 @@ article p { font-size: clamp(16px, 1.36vw, 19px) }
 .weather span { position: absolute; inset: 1.8cqw; text-align: left; color: white; text-shadow: 0 1px 5px #111e3a99; font-size: 2.1cqw }
 .weather strong { display: block; font-size: 4.4cqw; line-height: 1; letter-spacing: -.05em }
 .composer { margin-top: 3.6cqw; color: #5a6b83; font-size: 2.5cqw }
-@media (max-width: 760px), (max-height: 540px) and (max-width: 950px) {
+@media (max-width: 760px) and (min-height: 541px), (max-width: 560px) {
   .walkthrough { display: block; margin-top: 20px }
   .stage { top: 0; padding-block: 12px; background: white; z-index: 1 }
+  .frame { max-width: 61svh; margin-inline: auto }
   .stage::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 28px; background: linear-gradient(white, transparent); pointer-events: none }
   .steps article { min-height: max(260px, 45svh); padding-block: 38px }
-  .steps article + article { border-top: 1px solid #e4eaf3 }
+  .steps > article { border-top: 1px solid #e4eaf3 }
   article p { max-width: 38ch; font-size: 17px }
 }
-@media (max-height: 540px), (min-width: 541px) and (max-width: 760px) {
-  .frame { max-width: 61svh; margin-inline: auto }
+@media (max-height: 540px) and (min-width: 561px) {
+  .stage { top: 12px }
+  .frame { max-width: 85svh; margin-inline: auto }
+  .walkthrough { grid-template-columns: 43% 54% }
+  .steps article { padding-block: 12px; min-height: 300px }
 }
 .placeholder { color: #60738d }
 .request { position: absolute; opacity: 0 }
 @media (prefers-reduced-motion: no-preference) {
-  [data-started][data-step="1"] .request { animation: send-request 1.2s both }
-  [data-started][data-step="1"] .placeholder { animation: appear .25s 1.06s both }
-  [data-started][data-step="1"] .send { animation: press .22s .87s }
-  [data-started][data-step="1"] .thread:first-child { animation: start-thread .42s 1s var(--ease) both }
+  [data-step="1"] .request { animation: send-request 1.2s both }
+  [data-step="1"] .placeholder { animation: appear .25s 1.06s both }
+  [data-step="1"] .send { animation: press .22s .87s }
+  [data-step="1"] .thread:first-child { animation: start-thread .42s 1s var(--ease) both }
   @keyframes send-request {
     0% { opacity: 0; transform: translateY(.6cqw) }
     20%, 82% { opacity: 1; transform: none }

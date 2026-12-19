@@ -91,13 +91,12 @@ input::placeholder { color: #65758b }
   box-shadow: inset 0 1px 2px #ffffff40, 0 2px 4px #1a387326;
 }
 .signup button:hover { background: #293e62 }
-.signup button:disabled { opacity: .7; cursor: progress }
+.signup button:disabled { opacity: .7; cursor: not-allowed }
+.signup button[aria-busy="true"] { cursor: progress }
 [role=status]:not(:empty) { font-size: 14px; color: #903416; margin-top: 10px }
 form.joined [role=status] { display: grid; place-items: center; color: var(--ink); font-size: 16px; font-weight: 520 }
 .tour-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-weight: 520; letter-spacing: -.015em; margin: 13px auto 0; font-size: 14px; gap: 7px; min-height: 44px; color: #283d5e }
 .tour-link:hover { color: #2763ba }
-.hero p + .tour-link { margin-top: clamp(24px, 3.6svh, 40px); padding: 0 24px; min-height: 50px; border-radius: 50px; background: var(--ink); color: white; font-size: 15px }
-.hero p + .tour-link:hover { background: #293e62 }
 @media (prefers-reduced-motion: no-preference) {
   .harbor div { animation: sail 4.6s ease-in-out }
   @keyframes sail {
@@ -135,6 +134,10 @@ form.joined [role=status] { display: grid; place-items: center; color: var(--ink
 }
 .tour, .questions, .footer-content { width: min(1100px, 88%); margin-inline: auto }
 .tour { padding: clamp(48px, 9svh, 118px) 0 }
+.tour header { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+.tour header a { color: var(--ink); font-size: clamp(13px, 1.6vw, 15px); letter-spacing: -.02em; font-weight: 540; text-decoration: none; padding: 12px 0 }
+.tour header a:hover { color: #2763ba }
+.tour header a span { margin-left: 3px }
 h2 { margin: 0; font-size: clamp(29px, 3.6vw, 44px); font-weight: 570; letter-spacing: -.052em }
 .questions { border-top: 1px solid #dce4f0; padding-block: clamp(56px, 7vw, 96px); display: grid; grid-template-columns: 41% 1fr }
 .questions h2 { font-size: clamp(28px, 3vw, 36px) }
@@ -184,7 +187,7 @@ footer::after {
   .tour { padding-bottom: 20px }
 }
 @media (max-width: 470px) {
-  .tour h2 { font-size: 28px }
+  .tour h2 { font-size: min(7.6vw, 28px) }
   footer nav { gap: 8px 15px }
   footer a[href="#access"] { padding-inline: 12px }
 }

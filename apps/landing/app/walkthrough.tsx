@@ -1,14 +1,29 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Setup } from "./setup";
 import "./walkthrough.css";
 
-const steps = [
+const setupSteps = [
   {
-    title: "Set up Berth.",
-    text: "Connect Codex or Claude Code and link GitHub for repo access. Pair T3 Code once per device to use all your environments.",
+    title: "Choose your agent.",
+    text: "Connect Codex or Claude Code once with your existing account. New threads use that connection automatically.",
   },
+  {
+    title: "Connect GitHub.",
+    text: "Give your agent access to private repos so it can open pull requests and follow CI runs. You can skip this step.",
+  },
+  {
+    title: "Pair T3 Code.",
+    text: "Pair once per device, on desktop or in your browser. Each repo in your environment appears as a T3 Code project.",
+  },
+  {
+    title: "Start your first thread.",
+    text: "Open a project and send your first prompt. Berth starts a cloud sandbox for that thread and runs your agent there.",
+  },
+];
+
+const steps = [
   {
     title: "Build once.",
     text: "Berth clones your repos, runs your setup script and snapshots the result. New threads start with dependencies already installed.",
@@ -25,19 +40,28 @@ const steps = [
 
 function followScroll(root: HTMLDivElement) {
   const stage = root.querySelector(".stage");
-  const steps = Array.from(root.querySelectorAll("article"));
-  if (!stage || !steps.length) return;
+  const track = root.querySelector(".setup-track");
+  const intro = track?.querySelector("article");
+  const articles = Array.from(root.querySelectorAll(".steps > article"));
+  const tour = root.closest("section");
+  if (!stage || !track || !intro || !tour) return;
   let frame = 0;
 
   const update = () => {
     frame = 0;
     const scene = stage.getBoundingClientRect();
-    const first = steps[0].getBoundingClientRect();
+    const first = track.getBoundingClientRect();
     const stacked = first.left < scene.right && first.right > scene.left;
-    const focus = stacked ? scene.bottom + (window.innerHeight - scene.bottom) * 0.44 : window.innerHeight / 2;
-    const index = steps.findIndex(step => step.getBoundingClientRect().bottom > focus);
-    const next = String(index === -1 ? steps.length - 1 : index);
-    if (root.dataset.step !== next) root.dataset.step = next;
+    const inset = stacked ? scene.height : 0;
+    const focus = inset + (window.innerHeight - inset) * (stacked ? 0.44 : 0.5);
+    const top = Math.round(Math.max(inset, focus - intro.offsetHeight / 2));
+    const start = Math.max(tour.getBoundingClientRect().top, first.top - top);
+    const distance = Math.max(1, (first.bottom - focus - start) / setupSteps.length);
+    const phase = Math.max(0, Math.min(setupSteps.length - 1, Math.floor(-start / distance)));
+    const step = articles.filter(article => article.getBoundingClientRect().top <= focus).length;
+    if (intro.style.top !== `${top}px`) intro.style.top = `${top}px`;
+    if (root.dataset.step !== String(step)) root.dataset.step = String(step);
+    if (root.dataset.setup !== String(phase)) root.dataset.setup = String(phase);
   };
 
   function schedule() {
@@ -46,25 +70,21 @@ function followScroll(root: HTMLDivElement) {
 
   const observer = new IntersectionObserver(([entry]) => {
     if (entry.isIntersecting) {
-      update();
+      schedule();
       window.addEventListener("scroll", schedule, { passive: true });
     } else {
       window.removeEventListener("scroll", schedule);
     }
   });
   observer.observe(root);
-  const intro = new IntersectionObserver(([entry]) => {
-    if (entry.isIntersecting) {
-      root.dataset.started = "";
-      intro.disconnect();
-    }
-  }, { threshold: 0.55 });
-  intro.observe(stage);
+  const resize = new ResizeObserver(schedule);
+  resize.observe(stage);
+  resize.observe(intro);
   window.addEventListener("resize", schedule);
 
   return () => {
     observer.disconnect();
-    intro.disconnect();
+    resize.disconnect();
     window.removeEventListener("scroll", schedule);
     window.removeEventListener("resize", schedule);
     cancelAnimationFrame(frame);
@@ -89,14 +109,14 @@ function Thread({ agent, children, status }: ThreadProps) {
   );
 }
 
-function Scene({ replay }: { replay: number }) {
+function Scene() {
   return (
     <div className="stage" aria-hidden="true" data-nosnippet="">
       <div className="frame">
         <div className="scene">
           <div className="sunset" />
           <div className="moonlight" />
-          <Setup key={replay} />
+          <Setup />
           <div className="laptop">
             <div className="lid">
               <div className="toolbar"><i />T3 Code</div>
@@ -135,30 +155,31 @@ function Scene({ replay }: { replay: number }) {
 
 export function Walkthrough() {
   const root = useRef<HTMLDivElement>(null);
-  const [replay, setReplay] = useState(0);
   useEffect(() => {
     if (root.current) return followScroll(root.current);
   }, []);
   return (
-    <div className="walkthrough" ref={root} data-step="0">
-      <Scene replay={replay} />
+    <div className="walkthrough" ref={root} data-step="0" data-setup="0">
+      <Scene />
       <div className="steps">
+        <div className="setup-track">
+          <article>
+            <span aria-hidden="true">01</span>
+            <div className="setup-captions">
+              {setupSteps.map(({ title, text }) => (
+                <div key={title}>
+                  <h3>{title}</h3>
+                  <p>{text}</p>
+                </div>
+              ))}
+            </div>
+          </article>
+        </div>
         {steps.map(({ title, text }, index) => (
           <article key={title}>
-            <span aria-hidden="true">0{index + 1}</span>
+            <span aria-hidden="true">0{index + 2}</span>
             <h3>{title}</h3>
             <p>{text}</p>
-            {index === 0 && (
-              <button type="button" className="replay" onClick={() => {
-                if (root.current?.dataset.step !== "0") root.current?.closest("section")?.scrollIntoView();
-                setReplay(value => value + 1);
-              }}>
-                <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M3 3v5h5M3.3 8a7 7 0 1 1 .5 5" />
-                </svg>
-                Replay setup
-              </button>
-            )}
           </article>
         ))}
       </div>
