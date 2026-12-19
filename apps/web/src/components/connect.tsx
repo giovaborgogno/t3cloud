@@ -2,7 +2,7 @@ import { connectionsCreate, connectionsList, type OutputOf } from "@berth/contra
 import { useQueryClient } from "@tanstack/react-query";
 import { Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { call, errorMessage, useOp } from "../lib/api.ts";
+import { call, useOp } from "../lib/api.ts";
 import { Button } from "./ui/button.tsx";
 import { PairingActions } from "./pairing-actions.tsx";
 import { Dialog } from "./ui/dialog.tsx";
@@ -26,7 +26,7 @@ export function ConnectButton({ variant = "secondary", className }: { readonly c
 
 function ConnectDialog({ open, onOpenChange }: { readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
   const [pairing, setPairing] = useState<Pairing | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
   const queryClient = useQueryClient();
 
@@ -40,7 +40,7 @@ function ConnectDialog({ open, onOpenChange }: { readonly open: boolean; readonl
         if (!cancelled) setPairing(created);
       })
       .catch((failure) => {
-        if (!cancelled) setError(errorMessage(failure));
+        if (!cancelled) setError(failure);
       });
     return () => {
       cancelled = true;
@@ -60,7 +60,7 @@ function ConnectDialog({ open, onOpenChange }: { readonly open: boolean; readonl
       description="Pair once per device to access all your environments."
     >
       {error ? (
-        <ErrorState error={new Error(error)} onRetry={() => setAttempt((value) => value + 1)} />
+        <ErrorState error={error} onRetry={() => setAttempt((value) => value + 1)} />
       ) : !pairing ? (
         <Loading label="Making a pairing link" className="py-6" />
       ) : (

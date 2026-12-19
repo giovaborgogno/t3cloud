@@ -1,8 +1,11 @@
 import { BerthError, type InputOf, type OutputOf, type providersAuth } from "@berth/contract";
 import { and, eq } from "drizzle-orm";
 import { environment, providerAccount } from "@berth/db/schema";
+import { execOk, installScripts, launcherProfile, replaceSecretFile } from "../sandbox/commands.ts";
 import type { SandboxAccount } from "../sandbox/provider.ts";
 import { shellQuote } from "../sandbox/upstream.ts";
+import { purpose } from "../vault/vault.ts";
+import { KeyedQueue } from "./keyed-queue.ts";
 import { codexPrefix, ProviderLogin, type Lease } from "./provider-login.ts";
 import type { Actor, Services } from "./services.ts";
 
@@ -12,13 +15,38 @@ type Owner = Pick<Actor, "organizationId" | "userId">;
 type Account = typeof providerAccount.$inferSelect;
 type Flow = { id: string; owner: Owner; provider: Request["provider"]; login: ProviderLogin };
 export type CodexBinding = { id: string; ref: string; owner: Owner; expiresAt: number };
+export type Installed = { codex: CodexBinding | null; profile: string };
 
-const wrapper = Bun.file(new URL("../sandbox/agents/codex.mjs", import.meta.url));
+const wrapper = Bun.file(new URL("../sandbox/agents/codex.mjs", import.meta.url)).text();
 const owned = ({ organizationId, userId }: Owner) =>
   and(eq(providerAccount.organizationId, organizationId), eq(providerAccount.userId, userId));
-const ownerKey = (owner: Owner, provider: Request["provider"]) => JSON.stringify([owner.organizationId, owner.userId, provider]);
+const queueKey = (owner: Owner, provider: Request["provider"]) => JSON.stringify([owner.organizationId, owner.userId, provider]);
 const unavailable = () => new BerthError("provider_error", "Provider sign-in failed. Check your CLI installation or reconnect in Credentials.");
 const refreshMargin = 5 * 60_000;
+const discoveryRetryMs = 10 * 60_000;
+
+const CODEX_LAUNCHER = [
+  "#!/bin/sh",
+  'dir=$(dirname "$0")',
+  'if [ ! -r "$dir/lease" ]; then exec "$BERTH_CODEX" "$@"; fi',
+  "unset OPENAI_API_KEY",
+  'case " $* " in',
+  '  *" --help "*) exec "$BERTH_CODEX" "$@" ;;',
+  '  *" app-server "*) exec node "$dir/codex.mjs" "$BERTH_CODEX" "$@" ;;',
+  '  *) exec "$BERTH_CODEX" "$@" ;;',
+  "esac",
+].join("\n");
+
+const CLAUDE_LAUNCHER = [
+  "#!/bin/sh",
+  'dir=$(dirname "$0")',
+  'if [ -r "$dir/claude-token" ]; then',
+  '  CLAUDE_CODE_OAUTH_TOKEN=$(cat "$dir/claude-token")',
+  "  export CLAUDE_CODE_OAUTH_TOKEN",
+  "  unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN",
+  "fi",
+  'exec "$BERTH_CLAUDE" "$@"',
+].join("\n");
 
 function validLease(value: Lease): Lease {
   if (!value || !Number.isFinite(value.expiresAt) || value.expiresAt <= Date.now() ||
@@ -34,24 +62,17 @@ function validLease(value: Lease): Lease {
 export class PersonalProviders {
   private readonly flows = new Map<string, Flow>();
   private readonly leases = new Map<string, Lease>();
-  private readonly locks = new Map<string, Promise<void>>();
+  private readonly discoveries = new Map<string, number>();
+  private readonly queue = new KeyedQueue();
 
   constructor(
     private readonly svc: Services,
     private readonly account: (org: string) => Promise<SandboxAccount>,
-    private readonly notify: (owner: Owner) => void,
+    private readonly notify: (owner: Owner, accountsChanged: boolean) => Promise<void>,
   ) {}
 
-  private async serial<T>(key: string, task: () => Promise<T>) {
-    const old = this.locks.get(key) ?? Promise.resolve();
-    const result = old.then(task);
-    const settled = result.then(() => {}, () => {});
-    this.locks.set(key, settled);
-    try {
-      return await result;
-    } finally {
-      if (this.locks.get(key) === settled) this.locks.delete(key);
-    }
+  private agentsDir(ref: string) {
+    return this.svc.provider.root(ref) + "/agents";
   }
 
   async list(actor: Actor) {
@@ -67,29 +88,34 @@ export class PersonalProviders {
       id: providerAccount.id, provider: providerAccount.provider, models: providerAccount.models, createdAt: providerAccount.createdAt,
     }).from(providerAccount).where(owned(owner));
     const codex = rows.find((row) => row.provider === "codex");
-    if (codex && !codex.models) {
-      const key = ownerKey(owner, "codex");
-      await this.serial(key, async () => {
-        const match = and(owned(owner), eq(providerAccount.id, codex.id), eq(providerAccount.provider, "codex"));
-        const [row] = await this.svc.db.select().from(providerAccount).where(match);
-        if (!row) return;
-        if (row.models) {
-          codex.models = row.models;
-          return;
-        }
-        const cipher = await this.svc.keys.cipher(owner.organizationId);
-        const saved = cipher.open(row.secret, key);
-        if (!saved.startsWith(codexPrefix)) return;
-        const result = await new ProviderLogin("codex", saved, false).result;
-        if (result.phase !== "succeeded") return;
-        codex.models = result.models ?? [];
-        await this.svc.db.update(providerAccount).set({
-          models: codex.models, secret: cipher.seal(result.credential, key),
-        }).where(match);
-        if (result.lease) this.leases.set(row.id, validLease(result.lease));
-      }).catch(() => undefined);
-    }
+    if (codex && !codex.models) this.discoverModels(owner, codex.id);
     return rows;
+  }
+
+  private discoverModels(owner: Owner, id: string) {
+    const last = this.discoveries.get(id);
+    if (last !== undefined && Date.now() - last < discoveryRetryMs) return;
+    this.discoveries.set(id, Date.now());
+    const key = queueKey(owner, "codex");
+    void this.queue.run(key, async () => {
+      const match = and(owned(owner), eq(providerAccount.id, id), eq(providerAccount.provider, "codex"));
+      const [row] = await this.svc.db.select().from(providerAccount).where(match);
+      if (!row || row.models) return false;
+      const cipher = await this.svc.keys.cipher(owner.organizationId);
+      const saved = cipher.open(row.secret, purpose.providerAccount(owner, "codex"));
+      if (!saved.startsWith(codexPrefix)) return false;
+      const result = await new ProviderLogin("codex", saved, false).result;
+      if (result.phase !== "succeeded") return false;
+      await this.svc.db.update(providerAccount).set({
+        models: result.models ?? [], secret: cipher.seal(result.credential, purpose.providerAccount(owner, "codex")),
+      }).where(match);
+      if (result.lease) this.leases.set(row.id, validLease(result.lease));
+      this.discoveries.delete(id);
+      return true;
+    }).then(async (found) => {
+      if (found) await this.notify(owner, false);
+    }).catch((error) =>
+      console.error("[berth] Codex model discovery failed", error));
   }
 
   async auth(actor: Actor, input: Request): Promise<State> {
@@ -98,15 +124,14 @@ export class PersonalProviders {
     const needsFlow = input.action === "complete" || input.action === "poll" || input.action === "cancel";
     if (needsFlow !== Boolean(input.flowId) || (input.code !== undefined && input.action !== "complete"))
       throw new BerthError("invalid_input", "Invalid sign-in parameters.");
-    const key = ownerKey(actor, input.provider);
-    return this.serial(key, async () => {
+    const key = queueKey(actor, input.provider);
+    const state = await this.queue.run(key, async () => {
       const flow = this.flows.get(key);
       if (input.action === "disconnect") {
         if (flow) this.discard(key, flow);
         const [account] = await this.svc.db.delete(providerAccount)
           .where(and(owned(actor), eq(providerAccount.provider, input.provider))).returning();
         if (account) await this.retire(account);
-        this.notify(actor);
         return { phase: "unauthenticated" } as State;
       }
       if (input.action === "start") {
@@ -123,6 +148,8 @@ export class PersonalProviders {
       if (error instanceof BerthError) throw error;
       throw unavailable();
     });
+    if (state.phase === "unauthenticated" || state.phase === "succeeded") await this.notify(actor, true);
+    return state;
   }
 
   private start(owner: Owner, key: string, provider: Request["provider"]): State {
@@ -145,18 +172,18 @@ export class PersonalProviders {
     const lease = provider === "codex" ? validLease(state.lease!) : null;
     const { organizationId, userId } = flow.owner;
     const cipher = await this.svc.keys.cipher(organizationId);
-    const secret = cipher.seal(state.credential, key);
+    const secret = cipher.seal(state.credential, purpose.providerAccount(flow.owner, provider));
     const [previous] = await this.svc.db.select().from(providerAccount)
       .where(and(owned(flow.owner), eq(providerAccount.provider, provider)));
-    await this.svc.db.insert(providerAccount).values({ id: flowId, organizationId, userId, provider, secret, models: state.models ?? null })
+    const [saved] = await this.svc.db.insert(providerAccount).values({ id: flowId, organizationId, userId, provider, secret, models: state.models ?? null })
       .onConflictDoUpdate({
         target: [providerAccount.organizationId, providerAccount.userId, providerAccount.provider],
-        set: { id: flowId, secret, models: state.models ?? null, createdAt: new Date() },
-      });
+        set: { secret, models: state.models ?? null, createdAt: new Date() },
+      })
+      .returning({ id: providerAccount.id });
     this.flows.delete(key);
-    if (lease) this.leases.set(flowId, lease);
     if (previous) await this.retire(previous);
-    this.notify(flow.owner);
+    if (lease) this.leases.set(saved!.id, lease);
     return { phase: "succeeded" };
   }
 
@@ -164,7 +191,7 @@ export class PersonalProviders {
     if (row.provider !== "codex") return;
     this.leases.delete(row.id);
     const cipher = await this.svc.keys.cipher(row.organizationId);
-    const ref = cipher.open(row.secret, ownerKey(row, row.provider));
+    const ref = cipher.open(row.secret, purpose.providerAccount(row, row.provider));
     if (ref.startsWith(codexPrefix)) return;
     const account = await this.account(row.organizationId);
     await this.svc.provider.kill(account, ref).catch(() => undefined);
@@ -177,7 +204,7 @@ export class PersonalProviders {
 
   async expire(all = false) {
     for (const [key, flow] of this.flows) {
-      if (all || flow.login.expiresAt <= Date.now()) await this.serial(key, async () => {
+      if (all || flow.login.expiresAt <= Date.now()) await this.queue.run(key, async () => {
         if (this.flows.get(key) === flow) this.discard(key, flow);
       });
     }
@@ -189,88 +216,94 @@ export class PersonalProviders {
     return Boolean(row);
   }
 
-  async install(owner: Owner & { environmentId: string }, account: SandboxAccount, ref: string, enabled: readonly string[], env: Record<string, string>) {
-    if (!this.svc.config.personalProviders) return null;
-    const rows = await this.svc.db.select().from(providerAccount).where(owned(owner));
-    if (!rows.length) return null;
-    const [current] = await this.svc.db.select({ providers: environment.providers }).from(environment)
-      .where(and(eq(environment.organizationId, owner.organizationId), eq(environment.id, owner.environmentId)));
-    if (!current) return null;
-    let binding: CodexBinding | null = null;
-    for (const row of rows) {
-      if (!enabled.includes(row.provider) || !current.providers.enabled.includes(row.provider)) continue;
-      if (row.provider === "claudeAgent") {
-        const cipher = await this.svc.keys.cipher(owner.organizationId);
-        env.CLAUDE_CODE_OAUTH_TOKEN = cipher.open(row.secret, ownerKey(owner, row.provider));
-        delete env.ANTHROPIC_API_KEY;
-        delete env.ANTHROPIC_AUTH_TOKEN;
-      } else if (row.provider === "codex") {
-        binding = { id: row.id, ref, owner: { organizationId: owner.organizationId, userId: owner.userId }, expiresAt: 0 };
-        const sandbox = this.svc.provider;
-        const bin = sandbox.root(ref) + "/agents";
-        const mkdir = await sandbox.exec(account, ref, "mkdir -m 700 " + shellQuote(bin));
-        if (mkdir.exitCode) throw unavailable();
-        await sandbox.writeFile(account, ref, bin + "/codex.mjs", await wrapper.text());
-        await sandbox.writeFile(account, ref, bin + "/codex", [
-          "#!/bin/sh",
-          'dir=$(dirname "$0")',
-          'if [ ! -r "$dir/lease" ]; then exec "$BERTH_CODEX" "$@"; fi',
-          'case " $* " in',
-          '  *" --help "*) exec "$BERTH_CODEX" "$@" ;;',
-          '  *" app-server "*) exec node "$dir/codex.mjs" "$BERTH_CODEX" "$@" ;;',
-          '  *) exec "$BERTH_CODEX" "$@" ;;',
-          'esac',
-        ].join("\n"));
-        const result = await sandbox.exec(account, ref, "chmod 700 " + shellQuote(bin + "/codex"));
-        if (result.exitCode) throw unavailable();
-        delete env.OPENAI_API_KEY;
-        await this.update(binding, account);
+  async install(owner: Owner & { environmentId: string }, account: SandboxAccount, ref: string, enabled: readonly string[]): Promise<Installed> {
+    const none = { codex: null, profile: "" };
+    if (!this.svc.config.personalProviders) return none;
+    const [rows, [current]] = await Promise.all([
+      this.svc.db.select().from(providerAccount).where(owned(owner)),
+      this.svc.db.select({ providers: environment.providers }).from(environment)
+        .where(and(eq(environment.organizationId, owner.organizationId), eq(environment.id, owner.environmentId))),
+    ]);
+    if (!current) return none;
+    const offered = rows.filter((row) => enabled.includes(row.provider) && current.providers.enabled.includes(row.provider));
+    if (!offered.length) return none;
+    const dir = this.agentsDir(ref);
+    const scripts: Record<string, string> = {};
+    for (const row of offered) {
+      if (row.provider === "claudeAgent") scripts.claude = CLAUDE_LAUNCHER;
+      else if (row.provider === "codex") {
+        scripts.codex = CODEX_LAUNCHER;
+        scripts["codex.mjs"] = await wrapper;
       }
     }
-    return binding;
+    await installScripts(this.svc.provider, account, ref, dir, scripts);
+    if (scripts.claude) await this.syncClaude(owner, account, ref);
+    const row = offered.find((candidate) => candidate.provider === "codex");
+    const codex = row ? { id: row.id, ref, owner: { organizationId: owner.organizationId, userId: owner.userId }, expiresAt: 0 } : null;
+    if (codex) await this.update(codex, account).catch((error) => console.error("[berth] could not lease Codex to a new thread", error));
+    return { codex, profile: launcherProfile(dir, Object.keys(scripts).filter((name) => !name.includes("."))) };
+  }
+
+  async syncClaude(owner: Owner, account: SandboxAccount, ref: string) {
+    if (!this.svc.config.personalProviders) return;
+    const sandbox = this.svc.provider;
+    const dir = this.agentsDir(ref);
+    const shim = await sandbox.exec(account, ref, "test -x " + shellQuote(dir + "/claude"));
+    if (shim.exitCode) return;
+    const [row] = await this.svc.db.select().from(providerAccount)
+      .where(and(owned(owner), eq(providerAccount.provider, "claudeAgent")));
+    if (!row) {
+      await execOk(sandbox, account, ref, "remove the Claude sign-in", "rm -f " + shellQuote(dir + "/claude-token"));
+      return;
+    }
+    const cipher = await this.svc.keys.cipher(owner.organizationId);
+    await replaceSecretFile(sandbox, account, ref, dir + "/claude-token", cipher.open(row.secret, purpose.providerAccount(owner, "claudeAgent")));
   }
 
   async update(binding: CodexBinding, account: SandboxAccount) {
     if (!this.svc.config.personalProviders || binding.expiresAt > Date.now() + refreshMargin) return;
-    const key = ownerKey(binding.owner, "codex");
+    const key = queueKey(binding.owner, "codex");
     const sandbox = this.svc.provider;
-    const dir = sandbox.root(binding.ref) + "/agents";
-    return this.serial(key, async () => {
+    const lease = this.agentsDir(binding.ref) + "/lease";
+    return this.queue.run(key, async () => {
       const [row] = await this.svc.db.select().from(providerAccount)
         .where(and(owned(binding.owner), eq(providerAccount.provider, "codex"), eq(providerAccount.id, binding.id)));
       if (!row) {
-        await sandbox.exec(account, binding.ref, "rm -f " + shellQuote(dir + "/lease"));
+        await execOk(sandbox, account, binding.ref, "remove the Codex lease", "rm -f " + shellQuote(lease));
         binding.expiresAt = Infinity;
         return;
       }
-      let lease = this.leases.get(binding.id);
-      if (!lease || lease.expiresAt <= Date.now() + refreshMargin) {
-        const cipher = await this.svc.keys.cipher(row.organizationId);
-        const saved = cipher.open(row.secret, key);
-        if (saved.startsWith(codexPrefix)) {
-          const result = await new ProviderLogin("codex", saved).result;
-          if (result.phase !== "succeeded") throw unavailable();
-          lease = validLease(result.lease!);
-          if (result.credential !== saved || result.models?.length) {
-            await this.svc.db.update(providerAccount).set({ secret: cipher.seal(result.credential, key), ...(result.models?.length ? { models: result.models } : {}) })
-              .where(and(owned(binding.owner), eq(providerAccount.provider, "codex"), eq(providerAccount.id, binding.id)));
-          }
-        } else {
-          await sandbox.resume(account, saved);
-          try {
-            const result = await sandbox.exec(account, saved, "cd " + shellQuote(sandbox.root(saved)) + " && node setup.mjs codex renew", { timeoutMs: 40_000 });
-            if (result.exitCode) throw unavailable();
-            lease = validLease(JSON.parse(result.stdout));
-          } finally {
-            await sandbox.pause(account, saved);
-          }
-        }
-        this.leases.set(binding.id, lease);
+      let current = this.leases.get(binding.id);
+      if (!current || current.expiresAt <= Date.now() + refreshMargin) {
+        current = await this.renew(row, binding, account);
+        this.leases.set(binding.id, current);
       }
-      await sandbox.writeFile(account, binding.ref, dir + "/next", JSON.stringify(lease));
-      const move = await sandbox.exec(account, binding.ref, "cd " + shellQuote(dir) + " && mv next lease && chmod 600 lease");
-      if (move.exitCode) throw unavailable();
-      binding.expiresAt = lease.expiresAt;
+      await replaceSecretFile(sandbox, account, binding.ref, lease, JSON.stringify(current));
+      binding.expiresAt = current.expiresAt;
     }).catch(() => { throw unavailable(); });
+  }
+
+  private async renew(row: Account, binding: CodexBinding, account: SandboxAccount) {
+    const key = purpose.providerAccount(binding.owner, "codex");
+    const cipher = await this.svc.keys.cipher(row.organizationId);
+    const saved = cipher.open(row.secret, key);
+    if (saved.startsWith(codexPrefix)) {
+      const result = await new ProviderLogin("codex", saved).result;
+      if (result.phase !== "succeeded") throw unavailable();
+      if (result.credential !== saved || result.models?.length) {
+        await this.svc.db.update(providerAccount).set({ secret: cipher.seal(result.credential, key), ...(result.models?.length ? { models: result.models } : {}) })
+          .where(and(owned(binding.owner), eq(providerAccount.provider, "codex"), eq(providerAccount.id, binding.id)));
+      }
+      return validLease(result.lease!);
+    }
+    const sandbox = this.svc.provider;
+    await sandbox.resume(account, saved);
+    try {
+      const stdout = await execOk(sandbox, account, saved, "renew Codex",
+        "cd " + shellQuote(sandbox.root(saved)) + " && node setup.mjs codex renew", { timeoutMs: 40_000 });
+      return validLease(JSON.parse(stdout));
+    } finally {
+      await sandbox.pause(account, saved);
+    }
   }
 }

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import * as Ops from "@berth/contract";
+import { githubName } from "@berth/contract";
 import { readFileSync } from "node:fs";
-import { githubName } from "../src/core/github.ts";
 import { startHarness } from "./harness.ts";
 import { readyEnvironment } from "./t3.ts";
 import { mockGitHub } from "./fixtures/github.ts";
@@ -157,17 +157,14 @@ test("one public app login covers all user installations while builds stay scope
       network: { mode: "full" as const, packageManagers: false, hosts: [] },
       repositories: ["octo/other", "team/private"].map((url) => ({ url, id: url, folder: url.split("/")[1], ref: null })),
     };
-    const env = {};
-    const tokens = await github.build(owner, settings, env, []);
-    expect(tokens).toEqual({ "octo/other": "ghs_read", "team/private": "ghs_team" });
-    expect(env).toEqual({});
+    expect(await github.build(owner, settings, [])).toEqual({ tokens: { "octo/other": "ghs_read", "team/private": "ghs_team" } });
     expect(mock.tokenRequests).toEqual([42, 43].map((id) => ({ repository_ids: [id], permissions: { contents: "read" } })));
     const binding = await github.bind(owner, {});
     expect((await github.lease(owner, binding!)).tokens).toEqual({ "*": "ghu_renewed" });
     expect((await github.lease({ ...owner, userId: "other" }, binding!)).tokens).toEqual({});
     mock.teamAccess = false;
     const remaining: string[] = [];
-    await github.build(owner, settings, {}, remaining);
+    expect(await github.build(owner, settings, remaining)).toEqual({ token: "ghs_read" });
     expect(remaining).toEqual(["ghs_read"]);
     expect(mock.tokenRequests.slice(2)).toEqual([{ repository_ids: [42], permissions: { contents: "read" } }]);
     expect(mock.logins).toBe(1);

@@ -6,6 +6,8 @@ export interface Parsed {
   readonly flags: Record<string, string | true>;
 }
 
+const SWITCHES = new Set(["json", "help", "follow"]);
+
 export function parseArgs(argv: readonly string[]): Parsed {
   const positionals: string[] = [];
   const flags: Record<string, string | true> = {};
@@ -18,7 +20,7 @@ export function parseArgs(argv: readonly string[]): Parsed {
     if (arg.startsWith("--")) {
       const [name, inline] = arg.slice(2).split(/=(.*)/s, 2) as [string, string | undefined];
       if (inline !== undefined) flags[name] = inline;
-      else if (argv[index + 1] !== undefined && !argv[index + 1]!.startsWith("--")) flags[name] = argv[++index]!;
+      else if (!SWITCHES.has(name) && argv[index + 1] !== undefined && !argv[index + 1]!.startsWith("--")) flags[name] = argv[++index]!;
       else flags[name] = true;
     } else positionals.push(arg);
   }

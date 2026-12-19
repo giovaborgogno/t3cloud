@@ -6,7 +6,7 @@ import { Button, buttonVariants } from "../components/ui/button.tsx";
 import { Field } from "../components/ui/field.tsx";
 import { Input } from "../components/ui/input.tsx";
 import { ErrorState, Loading } from "../components/ui/states.tsx";
-import { errorMessage, isUnauthenticated, useOp } from "../lib/api.ts";
+import { isUnauthenticated, useOp } from "../lib/api.ts";
 import { approveDeviceCode, denyDeviceCode, verifyDeviceCode } from "../lib/auth.ts";
 import { AuthLayout } from "./auth-layout.tsx";
 
@@ -16,7 +16,7 @@ export function DevicePage() {
   const account = useOp(accountGet, {}, { retry: false });
   const [code, setCode] = useState(search.user_code ?? "");
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<"approved" | "denied" | null>(null);
 
   const decide = async (decision: "approve" | "deny") => {
@@ -29,7 +29,7 @@ export function DevicePage() {
       else await denyDeviceCode(userCode);
       setResult(decision === "approve" ? "approved" : "denied");
     } catch (failure) {
-      setError(errorMessage(failure));
+      setError(failure);
     } finally {
       setPending(null);
     }
@@ -86,7 +86,7 @@ export function DevicePage() {
           <p className="text-[12.5px] text-muted-foreground">
             Signs in as <span className="font-medium text-foreground">{account.data.user.email}</span>.
           </p>
-          {error ? <ErrorState error={new Error(error)} /> : null}
+          {error ? <ErrorState error={error} /> : null}
           <div className="grid grid-cols-2 gap-2 pt-1">
             <Button className="h-9" pending={pending === "deny"} disabled={!code.trim() || pending !== null} onClick={() => decide("deny")}>
               Deny

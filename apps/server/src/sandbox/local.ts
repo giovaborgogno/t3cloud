@@ -1,7 +1,8 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
+import { FALLBACK_LIMITS } from "@berth/contract";
 import type {
   CreateSandbox,
   ExecOptions,
@@ -76,7 +77,7 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
   return {
     root: (ref) => rootOf(ref),
     async limits() {
-      return { cpus: 8, memoryGb: 8, diskGb: 25 };
+      return FALLBACK_LIMITS;
     },
     async prepare(_account, template) {
       return template;
@@ -195,9 +196,4 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
       }));
     },
   };
-}
-
-export function localSnapshotsIn(base: string) {
-  const dir = join(base, "snapshots");
-  return existsSync(dir) ? readdirSync(dir) : [];
 }

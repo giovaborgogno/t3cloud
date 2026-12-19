@@ -87,11 +87,12 @@ export class ShellHub {
     return hub;
   }
 
-  publish(organizationId: string, item: Omit<ShellItem, "sequence">) {
-    if (item.kind === "project.updated" || item.kind === "project.removed") this.configChanged(organizationId);
-    const sequence = this.next(organizationId);
-    Effect.runSync(PubSub.publish(this.hub(organizationId), { ...item, sequence } as unknown as ShellItem));
-    return sequence;
+  publish(organizationId: string, ...items: Omit<ShellItem, "sequence">[]) {
+    for (const item of items) {
+      const sequence = this.next(organizationId);
+      Effect.runSync(PubSub.publish(this.hub(organizationId), { ...item, sequence } as unknown as ShellItem));
+    }
+    if (items.some((item) => item.kind === "project.updated" || item.kind === "project.removed")) this.configChanged(organizationId);
   }
 
   subscribe(organizationId: string, snapshot: () => Promise<ShellItem>) {

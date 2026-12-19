@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { BerthClient, BerthError, ErrorCodes, operations, type Operation } from "@berth/contract";
+import { accountGet, BerthClient, BerthError, ErrorCodes, errorText, operations, type Operation } from "@berth/contract";
 import { commandOf, inputFrom, parseArgs, usageOf } from "./args.ts";
 import { readSaved, writeSaved } from "./config.ts";
 import { serveMcp } from "./mcp.ts";
@@ -62,10 +62,7 @@ async function login(url: string) {
     const body = (await response.json()) as { access_token?: string; error?: string };
     if (body.access_token) {
       writeSaved({ url, token: body.access_token });
-      const account = await new BerthClient({ baseUrl: url, bearer: body.access_token }).call(
-        operations.find((op) => op.id === "account.get")! as Operation,
-        {} as never,
-      );
+      const account = await new BerthClient({ baseUrl: url, bearer: body.access_token }).call(accountGet, {});
       process.stdout.write(`${JSON.stringify({ signedIn: true, url, account }, null, 2)}\n`);
       return;
     }
@@ -141,6 +138,6 @@ try {
     process.stderr.write(`${JSON.stringify(error.toBody())}\n`);
     process.exit(ErrorCodes[error.code].exit);
   }
-  process.stderr.write(`berth: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(`berth: ${errorText(error)}\n`);
   process.exit(1);
 }

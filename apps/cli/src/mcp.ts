@@ -1,6 +1,7 @@
 import { BerthError, inputSchemaOf, operations, type BerthClient, type Operation } from "@berth/contract";
 
 const PROTOCOL = "2025-06-18";
+const SUPPORTED_PROTOCOLS = [PROTOCOL, "2025-03-26", "2024-11-05"];
 
 export function mcpTools() {
   return operations
@@ -30,7 +31,7 @@ export async function handleMcp(client: BerthClient, message: { id?: string | nu
   switch (message.method) {
     case "initialize":
       return {
-        protocolVersion: typeof message.params?.protocolVersion === "string" ? message.params.protocolVersion : PROTOCOL,
+        protocolVersion: SUPPORTED_PROTOCOLS.includes(String(message.params?.protocolVersion)) ? String(message.params?.protocolVersion) : PROTOCOL,
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: "berth", version: "2.0.0" },
         instructions:

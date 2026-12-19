@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { BerthError, isErrorCode } from "./errors.ts";
+import { BerthError, errorText, isErrorCode } from "./errors.ts";
 import { fillPath, jsonCodec, pathParams, type InputOf, type Operation, type OutputOf } from "./operation.ts";
 
 export interface ClientOptions {
@@ -19,7 +19,7 @@ export class BerthClient {
     try {
       encoded = Schema.encodeUnknownSync(jsonCodec(op.input))(input) as Record<string, unknown>;
     } catch (error) {
-      throw new BerthError("invalid_input", error instanceof Error ? error.message : String(error));
+      throw new BerthError("invalid_input", errorText(error));
     }
     const params = new Set(pathParams(op.path));
     const url = new URL(`/berth/v1${fillPath(op.path, encoded)}`, this.options.baseUrl);
@@ -44,7 +44,12 @@ export class BerthClient {
       credentials: this.options.credentials,
     });
     const text = await response.text();
-    const json = text ? (JSON.parse(text) as unknown) : null;
+    let json: unknown = null;
+    try {
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      if (response.ok) throw new BerthError("internal", "The server sent a response that is not JSON.");
+    }
     if (!response.ok) {
       const error = (json as { error?: { code?: string; message?: string } } | null)?.error;
       const code = error?.code && isErrorCode(error.code) ? error.code : "internal";

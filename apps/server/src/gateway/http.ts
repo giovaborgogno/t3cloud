@@ -43,8 +43,12 @@ const CORS = {
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { ...CORS, "cache-control": "no-store", ...headers } });
 
-const authInvalid = (reason: "missing_credential" | "invalid_credential") =>
-  json({ _tag: "EnvironmentAuthInvalidError", code: "auth_invalid", reason, traceId: "unavailable" }, 401);
+export const authInvalidBody = (reason: "missing_credential" | "invalid_credential") =>
+  ({ _tag: "EnvironmentAuthInvalidError", code: "auth_invalid", reason, traceId: "unavailable" });
+
+export const PROTOCOL_INCOMPATIBLE = { code: "orchestration_protocol_incompatible", orchestrationProtocolVersion: 2 };
+
+const authInvalid = (reason: "missing_credential" | "invalid_credential") => json(authInvalidBody(reason), 401);
 
 const notFound = () => json({ _tag: "EnvironmentRouteNotFoundError", code: "not_found", traceId: "unavailable" }, 404);
 
@@ -52,7 +56,7 @@ const forbidden = (message: string) =>
   json({ _tag: "EnvironmentOperationForbiddenError", code: "operation_forbidden", reason: message, traceId: "unavailable" }, 403);
 
 interface Ticket {
-  readonly session: GatewaySession;
+  readonly session: GatewaySession & { readonly expiresAt: Date };
   readonly expiresAt: number;
 }
 
@@ -88,7 +92,7 @@ export class T3Http {
     private readonly gateway: Gateway,
   ) {}
 
-  async sessionFromBearer(request: Request): Promise<GatewaySession | "missing" | null> {
+  async sessionFromBearer(request: Request): Promise<(GatewaySession & { expiresAt: Date }) | "missing" | null> {
     const header = request.headers.get("authorization");
     if (!header) return "missing";
     const match = /^Bearer\s+(\S+)$/i.exec(header);
@@ -96,26 +100,31 @@ export class T3Http {
     return this.sessionFromToken(match[1]!);
   }
 
-  async sessionFromToken(token: string): Promise<GatewaySession | null> {
+  async sessionFromToken(token: string): Promise<(GatewaySession & { expiresAt: Date }) | null> {
+    const { connection, member } = schema;
     const [row] = await this.svc.db
-      .select()
-      .from(schema.connection)
-      .where(
-        and(
-          eq(schema.connection.tokenHash, hashToken(token)),
-          isNull(schema.connection.revokedAt),
-          gt(schema.connection.expiresAt, new Date()),
-        ),
-      );
+      .select({
+        id: connection.id,
+        userId: connection.userId,
+        organizationId: connection.organizationId,
+        lastSeenAt: connection.lastSeenAt,
+        expiresAt: connection.expiresAt,
+      })
+      .from(connection)
+      .innerJoin(member, and(eq(member.userId, connection.userId), eq(member.organizationId, connection.organizationId)))
+      .where(and(eq(connection.tokenHash, hashToken(token)), isNull(connection.revokedAt), gt(connection.expiresAt, new Date())));
     if (!row) return null;
-    const [member] = await this.svc.db
-      .select({ id: schema.member.id })
-      .from(schema.member)
-      .where(and(eq(schema.member.userId, row.userId), eq(schema.member.organizationId, row.organizationId)));
-    if (!member) return null;
     if (!row.lastSeenAt || Date.now() - row.lastSeenAt.getTime() > 60_000)
-      await this.svc.db.update(schema.connection).set({ lastSeenAt: new Date() }).where(eq(schema.connection.id, row.id));
-    return { userId: row.userId, organizationId: row.organizationId, connectionId: row.id };
+      await this.svc.db.update(connection).set({ lastSeenAt: new Date() }).where(eq(connection.id, row.id));
+    return { userId: row.userId, organizationId: row.organizationId, connectionId: row.id, expiresAt: row.expiresAt };
+  }
+
+  private async requireSession(request: Request, checkProtocol = false) {
+    if (checkProtocol && request.headers.get("x-t3-orchestration-protocol") !== "2") return json(PROTOCOL_INCOMPATIBLE, 426);
+    const session = await this.sessionFromBearer(request);
+    if (session === "missing") return authInvalid("missing_credential");
+    if (!session) return authInvalid("invalid_credential");
+    return session;
   }
 
   takeTicket(ticket: string) {
@@ -186,7 +195,6 @@ export class T3Http {
   private async session(request: Request) {
     const session = await this.sessionFromBearer(request);
     if (!session || session === "missing") return json({ authenticated: false, auth: T3_AUTH });
-    const [row] = await this.svc.db.select().from(schema.connection).where(eq(schema.connection.id, session.connectionId));
     return json({
       authenticated: true,
       auth: T3_AUTH,
@@ -194,14 +202,13 @@ export class T3Http {
       permissions: [...GRANTED_SCOPES],
       sessionMethod: "bearer-access-token",
       sessionId: session.connectionId,
-      expiresAt: row!.expiresAt.toISOString(),
+      expiresAt: session.expiresAt.toISOString(),
     });
   }
 
   private async ticket(request: Request) {
-    const session = await this.sessionFromBearer(request);
-    if (session === "missing") return authInvalid("missing_credential");
-    if (!session) return authInvalid("invalid_credential");
+    const session = await this.requireSession(request);
+    if (session instanceof Response) return session;
     let open = 0;
     for (const [ticket, entry] of this.tickets) {
       if (entry.expiresAt < Date.now()) this.tickets.delete(ticket);
@@ -210,19 +217,19 @@ export class T3Http {
     if (open >= MAX_OPEN_TICKETS) return json({ code: "too_many_tickets" }, 429);
     const ticket = newToken("wst_");
     const expiresAt = Date.now() + TICKET_TTL_MS;
-    this.tickets.set(ticket, { session, expiresAt });
+    this.tickets.set(ticket, {
+      session: { userId: session.userId, organizationId: session.organizationId, connectionId: session.connectionId, expiresAt: session.expiresAt },
+      expiresAt,
+    });
     return json({ ticket, expiresAt: new Date(expiresAt).toISOString() });
   }
 
   private async threadRoute(request: Request, threadId: string, rest: string) {
-    if (request.headers.get("x-t3-orchestration-protocol") !== "2") return json({ code: "orchestration_protocol_incompatible", orchestrationProtocolVersion: 2 }, 426);
-    const session = await this.sessionFromBearer(request);
-    if (session === "missing") return authInvalid("missing_credential");
-    if (!session) return authInvalid("invalid_credential");
+    const session = await this.requireSession(request, true);
+    if (session instanceof Response) return session;
     const own = await this.gateway.ownThread(session, threadId);
     if (!own) return notFound();
     const { endpoint, token } = await this.fleet.endpointFor(threadId);
-    this.fleet.touch(threadId);
     const search = new URL(request.url).search;
     const upstream = await fetch(`${endpoint.http}/api/orchestration/threads/${encodeURIComponent(threadId)}${rest}${search}`, {
       headers: {
@@ -247,7 +254,6 @@ export class T3Http {
     const [row] = await this.svc.db.select({ id: schema.thread.id }).from(schema.thread).where(eq(schema.thread.id, target.threadId));
     if (!row) return notFound();
     const { endpoint } = await this.fleet.endpointFor(target.threadId);
-    this.fleet.touch(target.threadId);
     const forwarded: Record<string, string> = { ...endpoint.headers };
     for (const name of ["range", "if-none-match", "if-modified-since"]) {
       const value = request.headers.get(name);
@@ -268,7 +274,6 @@ export class T3Http {
       "etag",
       "last-modified",
       "content-disposition",
-      "x-content-type-options",
     ]) {
       const value = upstream.headers.get(name);
       if (value) headers.set(name, value);
@@ -279,10 +284,8 @@ export class T3Http {
   }
 
   private async shell(request: Request) {
-    if (request.headers.get("x-t3-orchestration-protocol") !== "2") return json({ code: "orchestration_protocol_incompatible", orchestrationProtocolVersion: 2 }, 426);
-    const session = await this.sessionFromBearer(request);
-    if (session === "missing") return authInvalid("missing_credential");
-    if (!session) return authInvalid("invalid_credential");
+    const session = await this.requireSession(request, true);
+    if (session instanceof Response) return session;
     return json(await this.gateway.shellSnapshot(session, false));
   }
 

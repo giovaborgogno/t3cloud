@@ -2,6 +2,7 @@ import { credentialsDelete, credentialsList, repositoriesAvailable, providersAut
 import { GitHubAccount } from "../components/github.tsx";
 import { SignInDialog } from "../components/provider-sign-in.tsx";
 import { providerLabels } from "../lib/draft.ts";
+import { agents } from "../lib/onboarding.ts";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "../components/ui/button.tsx";
@@ -24,7 +25,7 @@ function AgentAccounts() {
   return (
     <Card>
       <CardHeader title="Personal accounts" description="Connect once for your new T3 Code threads. Each thread still runs in its own sandbox." />
-      {(["codex", "claudeAgent"] as const).map((provider) => {
+      {agents.map((provider) => {
         const connected = accounts.data.connected.includes(provider);
         return (
           <div key={provider} className="flex flex-wrap items-center gap-3 border-t px-4 py-3 text-[13px]">

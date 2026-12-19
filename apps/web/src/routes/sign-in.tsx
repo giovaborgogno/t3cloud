@@ -8,7 +8,7 @@ import { Button } from "../components/ui/button.tsx";
 import { Field } from "../components/ui/field.tsx";
 import { Input } from "../components/ui/input.tsx";
 import { ErrorState, Loading } from "../components/ui/states.tsx";
-import { errorMessage, opKey, useOp } from "../lib/api.ts";
+import { opKey, useOp } from "../lib/api.ts";
 import { fetchSignInMethods, signInWithEmail, signInWithSocial, signUpWithEmail, type SocialProvider } from "../lib/auth.ts";
 import { AuthLayout } from "./auth-layout.tsx";
 
@@ -62,7 +62,7 @@ export function SignInPage() {
 
 function SocialButton({ provider, returnTo }: { readonly provider: SocialProvider; readonly returnTo: string }) {
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   return (
     <>
       <Button
@@ -74,7 +74,7 @@ function SocialButton({ provider, returnTo }: { readonly provider: SocialProvide
           try {
             await signInWithSocial(provider, returnTo);
           } catch (failure) {
-            setError(errorMessage(failure));
+            setError(failure);
             setPending(false);
           }
         }}
@@ -82,7 +82,7 @@ function SocialButton({ provider, returnTo }: { readonly provider: SocialProvide
         {pending ? null : provider === "github" ? <GitHubIcon /> : <GoogleIcon />}
         {socialLabels[provider]}
       </Button>
-      {error ? <ErrorState error={new Error(error)} /> : null}
+      {error ? <ErrorState error={error} /> : null}
     </>
   );
 }
@@ -93,7 +93,7 @@ function EmailForm({ returnTo }: { readonly returnTo: string }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -107,7 +107,7 @@ function EmailForm({ returnTo }: { readonly returnTo: string }) {
       await queryClient.invalidateQueries({ queryKey: opKey(accountGet) });
       await navigate({ href: returnTo, replace: true });
     } catch (failure) {
-      setError(errorMessage(failure));
+      setError(failure);
     } finally {
       setPending(false);
     }
@@ -141,7 +141,7 @@ function EmailForm({ returnTo }: { readonly returnTo: string }) {
           onChange={(event) => setPassword(event.target.value)}
         />
       </Field>
-      {error ? <ErrorState error={new Error(error)} /> : null}
+      {error ? <ErrorState error={error} /> : null}
       <Button type="submit" variant="primary" className="mt-1 h-9 w-full" pending={pending} disabled={!email || !password}>
         {mode === "sign-up" ? "Create account" : "Sign in"}
       </Button>

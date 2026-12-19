@@ -18,13 +18,40 @@ function recordedPin() {
   return existsSync(file) ? readFileSync(file, "utf8").trim() : null;
 }
 
+function vendoredFiles(from: string, to: string, out: [string, string][] = []) {
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const here = join(from, entry.name);
+    const there = join(to, entry.name);
+    if (entry.isDirectory()) vendoredFiles(here, there, out);
+    else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".test.ts")) out.push([here, there]);
+  }
+  return out;
+}
+
+function editedFiles() {
+  const head = Bun.spawnSync(["git", "-C", source, "rev-parse", "HEAD"]).stdout.toString().trim();
+  if (head !== pin) return null;
+  const pairs = [
+    ...vendoredFiles(join(source, "packages/contracts/src"), join(target, "contracts", "src")),
+    ...Object.entries(runtimeFiles).map(([name, from]): [string, string] => [join(source, from), join(target, "shared", "src", name)]),
+  ];
+  return pairs
+    .filter(([from, to]) => !existsSync(to) || readFileSync(from, "utf8") !== readFileSync(to, "utf8"))
+    .map(([, to]) => to.slice(root.length + 1));
+}
+
 if (check) {
   const recorded = recordedPin();
   if (recorded !== pin) {
     console.error(`t3/ was vendored from ${recorded ?? "nothing"}, T3_PIN is ${pin}: run bun run t3:vendor`);
     process.exit(1);
   }
-  console.log(`t3/ matches T3_PIN ${pin}`);
+  const edited = editedFiles();
+  if (edited?.length) {
+    console.error(`t3/ differs from T3 Code ${pin} in ${edited.join(", ")}: run bun run t3:vendor`);
+    process.exit(1);
+  }
+  console.log(`t3/ matches T3_PIN ${pin}${edited ? "" : " (no checkout at the pin to compare files with)"}`);
   process.exit(0);
 }
 

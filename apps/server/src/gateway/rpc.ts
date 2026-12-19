@@ -2,15 +2,18 @@ import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
-import { BerthError } from "@berth/contract";
+import { errorText } from "@berth/contract";
 import * as schema from "@berth/db/schema";
-import { threadIdFromPath, threadRoot, type Fleet, type ProviderStatus } from "../core/fleet.ts";
+import { isMember } from "../auth/actor.ts";
+import { threadIdFromPath, threadWorkspace, type Fleet, type ProviderStatus } from "../core/fleet.ts";
 import { assetThread, wrapAssetUrl } from "./assets.ts";
 import { defaultEnvironmentRoot, projectIdFromPath, projectsOf, resolveProject } from "../core/projects.ts";
 import type { Services } from "../core/services.ts";
 import type { ShellItem } from "../core/shell.ts";
+import { purpose } from "../vault/vault.ts";
+import { T3_AUTH } from "./http.ts";
 import { projectProviderSettings, providerCatalog } from "./providers.ts";
 import { fromJson, toJson } from "../core/t3codec.ts";
 import inventory from "./inventory.json" with { type: "json" };
@@ -124,6 +127,8 @@ const MAX_REMEMBERED_PER_THREAD = 32;
 const MAX_REMEMBERED_PATH = 1024;
 const MEMBERSHIP_TTL_MS = 15_000;
 
+type ThreadOwnership = { organizationId: string; ownerUserId: string; environmentId: string; root: string | null };
+
 export function normalizedPath(path: string) {
   const collapsed = path.replace(/\/{2,}/g, "/");
   return collapsed.length > 1 ? collapsed.replace(/\/$/, "") : collapsed;
@@ -137,11 +142,13 @@ export class Gateway {
   private readonly lanes = new WeakMap<object, Map<string, Semaphore.Semaphore>>();
   private readonly lastSeen = new Map<string, Map<string, unknown>>();
   private readonly memberships = new WeakMap<object, { checked: number; ok: boolean }>();
+  private readonly owners = new Map<string, ThreadOwnership & { checked: number }>();
 
   private seenKey(session: GatewaySession, method: string, payload: Record<string, unknown>) {
     const path = normalizedPath(pathOf(payload) ?? "");
     if (path.length > MAX_REMEMBERED_PATH) return null;
-    return `${session.organizationId}\u0000${session.userId}\u0000${method}\u0000${path}`;
+    const shape = `${payload.omitResult === true ? "o" : ""}${payload.localOnly === true ? "l" : ""}`;
+    return `${session.organizationId}\u0000${session.userId}\u0000${method}\u0000${shape}\u0000${path}`;
   }
 
   private remembered(session: GatewaySession, threadId: string, method: string, payload: Record<string, unknown>) {
@@ -160,6 +167,7 @@ export class Gateway {
 
   forgetThread(threadId: string) {
     this.lastSeen.delete(threadId);
+    this.owners.delete(threadId);
   }
 
   rememberedCount() {
@@ -179,11 +187,7 @@ export class Gateway {
   private async stillMember(session: GatewaySession) {
     const cached = this.memberships.get(session);
     if (cached && Date.now() - cached.checked < MEMBERSHIP_TTL_MS) return cached.ok;
-    const [row] = await this.svc.db
-      .select({ id: schema.member.id })
-      .from(schema.member)
-      .where(and(eq(schema.member.organizationId, session.organizationId), eq(schema.member.userId, session.userId)));
-    const ok = Boolean(row);
+    const ok = await isMember(this.svc.db, session.organizationId, session.userId);
     this.memberships.set(session, { checked: Date.now(), ok });
     return ok;
   }
@@ -212,19 +216,33 @@ export class Gateway {
     return `berth: this environment does not offer ${refused.join(", ")}. It offers ${[...allowed].join(", ") || "no providers"}; change that in the environment's settings.`;
   }
 
-  async ownThread(session: GatewaySession, threadId: string) {
+  private async threadOwnership(threadId: string) {
+    const cached = this.owners.get(threadId);
+    if (cached && Date.now() - cached.checked < MEMBERSHIP_TTL_MS) return cached;
     const [row] = await this.svc.db
-      .select({ thread: schema.thread, root: schema.sandbox.root, state: schema.sandbox.state })
+      .select({
+        organizationId: schema.thread.organizationId,
+        ownerUserId: schema.thread.ownerUserId,
+        environmentId: schema.thread.environmentId,
+        root: schema.sandbox.root,
+      })
       .from(schema.thread)
       .leftJoin(schema.sandbox, eq(schema.sandbox.threadId, schema.thread.id))
-      .where(
-        and(
-          eq(schema.thread.id, threadId),
-          eq(schema.thread.organizationId, session.organizationId),
-          eq(schema.thread.ownerUserId, session.userId),
-        ),
-      );
-    return row ?? null;
+      .where(eq(schema.thread.id, threadId));
+    if (!row) {
+      this.owners.delete(threadId);
+      return null;
+    }
+    if (row.root) {
+      for (const [id, entry] of this.owners) if (Date.now() - entry.checked >= MEMBERSHIP_TTL_MS) this.owners.delete(id);
+      this.owners.set(threadId, { ...row, checked: Date.now() });
+    }
+    return row;
+  }
+
+  async ownThread(session: GatewaySession, threadId: string) {
+    const row = await this.threadOwnership(threadId);
+    return row && row.organizationId === session.organizationId && row.ownerUserId === session.userId ? row : null;
   }
 
   private configStream(session: GatewaySession) {
@@ -247,21 +265,20 @@ export class Gateway {
   }
 
   async config(session: GatewaySession) {
-    const fallback = await defaultEnvironmentRoot(this.svc, session.organizationId);
+    const [fallback, providers, settings] = await Promise.all([
+      defaultEnvironmentRoot(this.svc, session.organizationId),
+      providerCatalog(this.svc, this.fleet, session),
+      projectProviderSettings(this.svc, session.organizationId),
+    ]);
     return {
       ...(fallback ? { scratchWorkspaceRoot: fallback } : {}),
       environment: descriptor(this.svc.config),
-      auth: {
-        policy: "remote-reachable",
-        bootstrapMethods: ["one-time-token"],
-        sessionMethods: ["bearer-access-token"],
-        sessionCookieName: "t3_session",
-      },
+      auth: T3_AUTH,
       cwd: "/berth",
       keybindingsConfigPath: "/berth/keybindings.json",
       keybindings: [],
       issues: [],
-      providers: await providerCatalog(this.svc, this.fleet, session),
+      providers,
       availableEditors: [],
       observability: {
         logsDirectoryPath: "/berth/logs",
@@ -269,34 +286,37 @@ export class Gateway {
         otlpTracesEnabled: false,
         otlpMetricsEnabled: false,
       },
-      settings: await projectProviderSettings(this.svc, session.organizationId),
+      settings,
     };
   }
 
   async shellSnapshot(session: GatewaySession, archived: boolean) {
-    const projects = await projectsOf(this.svc, session.organizationId);
-    const rows = await this.svc.db
-      .select()
-      .from(schema.thread)
-      .where(
-        and(
-          eq(schema.thread.organizationId, session.organizationId),
-          eq(schema.thread.ownerUserId, session.userId),
-          eq(schema.thread.archived, archived),
+    const snapshotSequence = this.fleet.shells.current(session.organizationId);
+    const [projects, rows, cipher] = await Promise.all([
+      archived ? [] : projectsOf(this.svc, session.organizationId),
+      this.svc.db
+        .select({ id: schema.thread.id, title: schema.thread.title, shell: schema.thread.shell })
+        .from(schema.thread)
+        .where(
+          and(
+            eq(schema.thread.organizationId, session.organizationId),
+            eq(schema.thread.ownerUserId, session.userId),
+            eq(schema.thread.archived, archived),
+          ),
         ),
-      );
-    const cipher = await this.svc.keys.cipher(session.organizationId);
+      this.svc.keys.cipher(session.organizationId),
+    ]);
     const threads = rows
       .filter((row) => row.shell)
       .map((row) => ({
         ...(row.shell as Record<string, unknown>),
         id: row.id,
-        title: row.title ? cipher.open(row.title, `thread-title:${row.id}`) : "New thread",
+        title: row.title ? cipher.open(row.title, purpose.threadTitle(row.id)) : "New thread",
       }));
     return {
       schemaVersion: 2,
-      snapshotSequence: this.fleet.shells.current(session.organizationId),
-      projects: archived ? [] : projects,
+      snapshotSequence,
+      projects,
       threads: archived ? [] : threads,
       archivedThreads: archived ? threads : [],
     };
@@ -351,18 +371,13 @@ export class Gateway {
         else if (previous?._tag === "snapshot" && event._tag === "localUpdated") store({ ...previous, local: event.local });
         else if (previous?._tag === "snapshot" && event._tag === "remoteUpdated") store({ ...previous, remote: event.remote });
       });
+    const upstream = Effect.tryPromise({ try: () => fleet.clientFor(threadId), catch: toDenied });
     if (!stream)
-      return Effect.flatMap(
-        Effect.tryPromise({ try: () => fleet.clientFor(threadId), catch: (error) => toDenied(error) }),
-        (client) => {
-          fleet.touch(threadId);
-          return Effect.tap(client[method]!(payload) as Effect.Effect<unknown, unknown>, keep);
-        },
-      );
+      return Effect.flatMap(upstream, (client) => Effect.tap(client[method]!(payload) as Effect.Effect<unknown, unknown>, keep));
     const attach = (): Stream.Stream<unknown, unknown> =>
       Stream.unwrap(
         Effect.map(
-          Effect.tryPromise({ try: () => fleet.clientFor(threadId), catch: (error) => toDenied(error) }),
+          upstream,
           (client) =>
             Stream.concat(
               (client[method]!(payload) as Stream.Stream<unknown, unknown>).pipe(
@@ -370,8 +385,10 @@ export class Gateway {
                 Stream.catch((error) => (fleet.isAwake(threadId) ? Stream.fail(error) : Stream.empty)),
               ),
               Stream.unwrap(
-                awakeOrGone(fleet, threadId).pipe(
-                  Effect.map((awake) => (awake ? attach() : Stream.empty)),
+                Effect.suspend(() =>
+                  fleet.isAwake(threadId)
+                    ? Effect.succeed(Stream.empty)
+                    : awakeOrGone(fleet, threadId).pipe(Effect.map((awake) => (awake ? attach() : Stream.empty))),
                 ),
               ),
             ),
@@ -422,20 +439,14 @@ export class Gateway {
     if (method === "orchestration.launchThread") return this.nativeJson(session, method, payload);
     const stream = METHODS[method]?.stream ?? false;
     const gate = Effect.promise(() => this.stillMember(session));
-    if (stream)
-      return Stream.unwrap(
-        Effect.map(gate, (ok) =>
-          ok ? (this.nativeAnswer(session, method, payload) as Stream.Stream<unknown, unknown>) : Stream.fail(denied("berth: you are no longer a member of this organization.")),
-        ),
-      );
-    return Effect.flatMap(gate, (ok) =>
-      ok ? (this.nativeAnswer(session, method, payload) as Effect.Effect<unknown, unknown>) : Effect.fail(denied("berth: you are no longer a member of this organization.")),
-    );
+    const answer = (ok: boolean) =>
+      ok ? this.nativeAnswer(session, method, payload) : this.deny(stream, "berth: you are no longer a member of this organization.");
+    if (stream) return Stream.unwrap(Effect.map(gate, (ok) => answer(ok) as Stream.Stream<unknown, unknown>));
+    return Effect.flatMap(gate, (ok) => answer(ok) as Effect.Effect<unknown, unknown>);
   }
 
   private nativeAnswer(session: GatewaySession, method: string, payload: Record<string, unknown>): unknown {
     const answer = this.nativeJson(session, method, payload);
-    if (method === "orchestration.launchThread") return answer;
     if (Effect.isEffect(answer)) return Effect.map(answer as Effect.Effect<unknown, unknown>, (value) => fromJson(method, value));
     return (answer as Stream.Stream<unknown, unknown>).pipe(Stream.map((item) => fromJson(method, item)));
   }
@@ -507,6 +518,7 @@ export class Gateway {
     const stream = policy.stream;
     const payload = (rawPayload && typeof rawPayload === "object" ? rawPayload : {}) as Record<string, unknown>;
     if (JSON.stringify(rawPayload ?? null).length > MAX_PAYLOAD_BYTES) return this.deny(stream, "berth: the request is too large.");
+    if (policy.policy === "deny") return this.deny(stream, `berth does not offer ${method}.`);
     if (method === "server.refreshProviders" && typeof payload.cwd === "string") {
       const threadId = threadIdFromPath(payload.cwd);
       if (threadId) {
@@ -516,8 +528,6 @@ export class Gateway {
     }
     if (method === "assets.createUrl") return this.assetUrl(session, method, payload);
     switch (policy.policy) {
-      case "deny":
-        return this.deny(stream, `berth does not offer ${method}.`);
       case "static":
         return this.static(method, policy, stream);
       case "native":
@@ -541,7 +551,7 @@ export class Gateway {
     return Effect.gen({ self: this }, function* () {
       const own = yield* Effect.promise(() => this.ownThread(session, threadId));
       if (!own?.root) return yield* Effect.fail(denied("berth: that thread is not yours."));
-      const enabled = yield* Effect.promise(() => this.allowedProviders(own.thread.environmentId));
+      const enabled = yield* Effect.promise(() => this.allowedProviders(own.environmentId));
       if (typeof payload.instanceId === "string" && !enabled.has(payload.instanceId))
         return yield* Effect.fail(denied("berth: this provider is disabled."));
       const answer = yield* this.guardThread(session, threadId, "server.refreshProviders", payload, false, cwd) as Effect.Effect<{
@@ -603,14 +613,14 @@ export class Gateway {
     const check = Effect.promise(async () => {
       if (!(await this.stillMember(session))) return { own: null, refusal: null };
       const own = await this.ownThread(session, threadId);
-      return { own, refusal: own ? await this.providerRefusal(own.thread.environmentId, payload) : null };
+      return { own, refusal: own ? await this.providerRefusal(own.environmentId, payload) : null };
     }).pipe(
       Effect.flatMap(({ own, refusal }) => {
         if (!own) return Effect.fail(denied("berth: that thread is not yours."));
         if (refusal) return Effect.fail(denied(refusal));
         if (path !== undefined) {
           if (!own.root) return Effect.fail(denied("berth: that thread has no sandbox."));
-          const workspace = `${threadRoot(own.root, threadId)}/workspace`;
+          const workspace = threadWorkspace(own.root, threadId);
           if (path !== workspace && !path.startsWith(`${workspace}/`))
             return Effect.fail(denied("berth: that path is outside the thread's workspace."));
         }
@@ -648,25 +658,10 @@ export class Gateway {
     });
     return keepsOrder(method) ? this.lane(session, threadId).withPermits(1)(call) : call;
   }
-
-  async threadsFor(session: GatewaySession, ids: readonly string[]) {
-    if (!ids.length) return [];
-    return this.svc.db
-      .select({ id: schema.thread.id })
-      .from(schema.thread)
-      .where(
-        and(
-          inArray(schema.thread.id, [...ids]),
-          eq(schema.thread.organizationId, session.organizationId),
-          eq(schema.thread.ownerUserId, session.userId),
-        ),
-      );
-  }
 }
 
 function toDenied(error: unknown) {
   if (error instanceof EnvironmentAuthorizationError) return error;
-  if (error instanceof BerthError) return denied(`berth: ${error.message}`);
-  return denied(`berth: ${error instanceof Error ? error.message : String(error)}`);
+  return denied(`berth: ${errorText(error)}`);
 }
 

@@ -1,4 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
+import { ProviderKinds } from "@berth/contract";
 import * as schema from "@berth/db/schema";
 import type { Services } from "../core/services.ts";
 import type { Fleet } from "../core/fleet.ts";
@@ -10,6 +11,12 @@ type Snapshot = Record<string, unknown> & {
   models: readonly unknown[];
 };
 
+function clearNotice(provider: Record<string, unknown>) {
+  delete provider.message;
+  delete provider.unavailableReason;
+  delete provider.availability;
+}
+
 export async function projectProviderSettings(svc: Services, organizationId: string) {
   const rows = await svc.db.select({
     environmentId: schema.environment.id,
@@ -18,35 +25,33 @@ export async function projectProviderSettings(svc: Services, organizationId: str
   }).from(schema.environment)
     .leftJoin(schema.environmentRepository, eq(schema.environment.id, schema.environmentRepository.environmentId))
     .where(eq(schema.environment.organizationId, organizationId));
-  const ids = ["codex", "claudeAgent", "opencode"];
   const enabled = new Set(rows.flatMap((row) => row.providers.enabled));
   return {
-    providerInstances: Object.fromEntries(ids.map((id) => [id, { driver: id, enabled: enabled.has(id) }])),
+    providerInstances: Object.fromEntries(ProviderKinds.map((id) => [id, { driver: id, enabled: enabled.has(id) }])),
     projectSettingsOverrides: Object.fromEntries(rows.map((row) => [row.repositoryId ?? row.environmentId, {
-      providerInstances: Object.fromEntries(ids.map((id) => [id, { enabled: row.providers.enabled.includes(id) }])),
+      providerInstances: Object.fromEntries(ProviderKinds.map((id) => [id, { enabled: row.providers.enabled.includes(id) }])),
     }])),
   };
 }
 
 export async function providerCatalog(svc: Services, fleet: Fleet, session: GatewaySession, environmentId?: string) {
   const [builds, accounts] = await Promise.all([
-    svc.db.select({
+    svc.db.selectDistinctOn([schema.build.environmentId], {
       manifest: schema.build.manifest,
       environmentId: schema.build.environmentId,
       providers: schema.environment.providers,
+      createdAt: schema.build.createdAt,
     }).from(schema.build)
       .innerJoin(schema.environment, eq(schema.environment.id, schema.build.environmentId))
       .where(and(eq(schema.build.organizationId, session.organizationId), eq(schema.environment.organizationId, session.organizationId),
         eq(schema.build.status, "ready"), environmentId ? eq(schema.build.environmentId, environmentId) : undefined))
-      .orderBy(desc(schema.build.createdAt), desc(schema.build.number)),
+      .orderBy(schema.build.environmentId, desc(schema.build.createdAt), desc(schema.build.number)),
     fleet.providers.catalogs(session),
   ]);
-  const latest = new Set<string>();
+  builds.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const catalog = new Map<string, Snapshot>();
   const live = fleet.liveProviders(session);
   for (const build of builds) {
-    if (latest.has(build.environmentId)) continue;
-    latest.add(build.environmentId);
     const manifest = build.manifest as { providers?: Snapshot[] } | null;
     for (const entry of manifest?.providers ?? []) {
       const id = entry.instanceId;
@@ -58,9 +63,7 @@ export async function providerCatalog(svc: Services, fleet: Fleet, session: Gate
         provider.auth = { status: "authenticated" };
         provider.checkedAt = account.createdAt.toISOString();
         provider.status = provider.models.length ? "ready" : "warning";
-        delete provider.message;
-        delete provider.unavailableReason;
-        delete provider.availability;
+        clearNotice(provider);
         if (!provider.models.length) provider.message = "Connected. Open a thread to discover the available models.";
       }
       const runtime = live.find((item) => item.environmentId === build.environmentId &&
@@ -75,9 +78,7 @@ export async function providerCatalog(svc: Services, fleet: Fleet, session: Gate
         provider.checkedAt = checked.checkedAt;
         provider.auth = { status: checked.auth.status };
         if (checked.models.length || checked.status !== "ready") provider.models = checked.models;
-        delete provider.message;
-        delete provider.availability;
-        delete provider.unavailableReason;
+        clearNotice(provider);
         if (checked.status === "error") provider.message = "The provider check failed in this thread. Check the account in Berth.";
       }
       const previous = catalog.get(id);

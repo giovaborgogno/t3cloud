@@ -14,7 +14,6 @@ export function call<Op extends Operation>(op: Op, input: InputOf<Op>) {
 }
 
 export function errorMessage(error: unknown) {
-  if (error instanceof BerthError) return error.message;
   if (error instanceof Error) return error.message;
   return "Something went wrong.";
 }

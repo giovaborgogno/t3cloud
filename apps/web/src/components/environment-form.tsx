@@ -9,6 +9,8 @@ import {
   environmentsCreate,
   environmentsUpdate,
   FALLBACK_LIMITS,
+  folderFromUrl,
+  githubName,
   memoryChoices,
   ProviderKinds,
   repositoriesAvailable,
@@ -80,6 +82,11 @@ export function EnvironmentForm({
   });
   const shown: DraftProblems | null = attempted ? problems : null;
 
+  const recipeProblem = () =>
+    environmentId
+      ? problem(environmentsUpdate.input, updateInput(environmentId, recipe))
+      : problem(environmentsCreate.input, createInput(recipe));
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     setAttempted(true);
@@ -90,18 +97,11 @@ export function EnvironmentForm({
       else if (problems.providers) setOpen("providers");
       return;
     }
-    const contractProblem = environmentId
-      ? problem(environmentsUpdate.input, updateInput(environmentId, recipe))
-      : problem(environmentsCreate.input, createInput(recipe));
-    if (contractProblem) return;
+    if (recipeProblem()) return;
     onSubmit(recipe);
   };
 
-  const contractProblem = attempted
-    ? environmentId
-      ? problem(environmentsUpdate.input, updateInput(environmentId, recipe))
-      : problem(environmentsCreate.input, createInput(recipe))
-    : null;
+  const contractProblem = attempted ? recipeProblem() : null;
 
   const toggle = (section: Section) => (next: boolean) => setOpen(next ? section : open === section ? null : open);
 
@@ -242,7 +242,7 @@ function Row({
   readonly children: ReactNode;
 }) {
   return (
-    <Collapsible.Root open={open} onOpenChange={(next) => onOpenChange(next)} className="border-b last:border-b-0">
+    <Collapsible.Root open={open} onOpenChange={onOpenChange} className="border-b last:border-b-0">
       <Collapsible.Trigger className="group flex min-h-14 w-full items-center gap-3 px-5 py-3 text-left outline-none transition-colors duration-100 hover:bg-muted/60 focus-visible:bg-muted/60">
         <Icon className="size-4 shrink-0 text-muted-foreground group-data-[panel-open]:text-foreground" />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-4">
@@ -329,7 +329,7 @@ function Repositories({
                   <Input
                     aria-label="Folder"
                     value={repository.folder}
-                    placeholder={repository.url.trim().replace(/\.git$/, "").split("/").pop() || "folder"}
+                    placeholder={repository.url.trim() ? folderFromUrl(repository.url.trim()) : "folder"}
                     spellCheck={false}
                     aria-invalid={Boolean(issue?.folder) || undefined}
                     className="font-mono text-[12.5px]"
@@ -371,7 +371,7 @@ function Repositories({
           Add by URL
         </Button>
         <GitHubButton dirty={dirty} onSelect={(name) => {
-          const existing = repositories.find((repo) => repo.url.toLowerCase().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "") === name.toLowerCase());
+          const existing = repositories.find((repo) => githubName(repo.url.trim()) === name.toLowerCase());
           if (existing) return;
           const blank = repositories.find((repo) => !repo.url.trim());
           if (blank) update(blank.key, { url: name });

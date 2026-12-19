@@ -103,9 +103,15 @@ test("one private login serves two T3 launches with one Codex renewal and indepe
       expect(lease).not.toContain("private-refresh");
       expect(JSON.parse(lease).accessToken).toStartWith("mock.");
       expect(existsSync(join(root, "user/.codex/auth.json"))).toBe(false);
+      expect(readFileSync(join(root, "agents/claude-token"), "utf8")).toStartWith("sk-ant-");
     }
     for (const provider of providers) await auth({ provider, action: "disconnect" });
     expect((await client.call(Ops.providersList, {})).connected).toEqual([]);
+    for (const { ref } of threads) {
+      const root = sandbox.root(ref);
+      expect(existsSync(join(root, "agents/lease"))).toBe(false);
+      expect(existsSync(join(root, "agents/claude-token"))).toBe(false);
+    }
     expect((await list()).filter((s) => s.metadata.berth === "provider")).toHaveLength(0);
     const clean = await openRpc(h, token);
     const id = crypto.randomUUID();

@@ -27,6 +27,23 @@ export const RepositoryUrl = pattern(
   "must be an https git URL or owner/name for GitHub",
 );
 
+export function normalizeRepositoryUrl(url: string) {
+  return url.startsWith("https://") ? url : `https://github.com/${url}.git`;
+}
+
+export function folderFromUrl(url: string) {
+  const name = url.replace(/\/+$/, "").replace(/\.git$/, "").split("/").at(-1) ?? "";
+  return name.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[._-]+/, "").slice(0, 64) || "repo";
+}
+
+export function hostedPairingUrl(host: string, token: string) {
+  return `https://app.t3.codes/pair?host=${encodeURIComponent(host)}&label=berth#token=${encodeURIComponent(token)}`;
+}
+
+export function githubName(url: string) {
+  return /^(?:https:\/\/github\.com\/)?([a-z0-9-]+\/[a-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1]!.toLowerCase();
+}
+
 export const Folder = pattern(
   /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
   "must be a folder name: letters, digits, . _ and -",

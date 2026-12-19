@@ -46,3 +46,7 @@ export class BerthError extends Error {
 export function isErrorCode(code: string): code is ErrorCode {
   return code in ErrorCodes;
 }
+
+export function errorText(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}

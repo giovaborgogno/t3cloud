@@ -3,11 +3,12 @@ import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import { betterAuth } from "better-auth";
 import { APIError } from "better-auth/api";
 import { bearer, deviceAuthorization, organization } from "better-auth/plugins";
-import { asc, count, eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import type { Config } from "../config.ts";
 import type { Database } from "@berth/db";
 import * as schema from "@berth/db/schema";
+import { membership } from "./actor.ts";
 
 export interface AuthHooks {
   readonly onUserCreated: (user: { id: string; name: string; email: string }) => Promise<void>;
@@ -67,14 +68,9 @@ export function makeAuth(config: Config, db: Database, hooks: AuthHooks) {
         create: {
           before: async (session) => {
             if (session.activeOrganizationId) return;
-            const [membership] = await db
-              .select({ organizationId: schema.member.organizationId })
-              .from(schema.member)
-              .where(eq(schema.member.userId, session.userId))
-              .orderBy(asc(schema.member.createdAt))
-              .limit(1);
-            if (!membership) return;
-            return { data: { ...session, activeOrganizationId: membership.organizationId } };
+            const first = await membership(db, session.userId, null);
+            if (!first) return;
+            return { data: { ...session, activeOrganizationId: first.organizationId } };
           },
         },
       },

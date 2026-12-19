@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { operations, pathParams } from "@berth/contract";
 import { allowOut, gitHosts } from "../src/core/network.ts";
-import { maskSecrets, threadIdFromPath } from "../src/core/fleet.ts";
+import { cloneCommand, maskSecrets, repositoryHosts, threadIdFromPath } from "../src/core/fleet.ts";
+import { parseArgs } from "../../cli/src/args.ts";
+import { folderFromUrl } from "@berth/contract";
 import { limitFrom, templateName } from "../src/sandbox/e2b.ts";
 import { cpuChoices, diskChoices, initialResources, memoryChoices, sizeProblem } from "@berth/contract";
 import { projectIdFromPath } from "../src/core/projects.ts";
@@ -128,6 +130,33 @@ describe("from the review", () => {
     expect(maskSecrets("token=abcd1234 and abcd1234!", ["abcd1234"])).toBe("token=•••••• and ••••••!");
     expect(maskSecrets("short ab stays", ["ab"])).toBe("short ab stays");
     expect(maskSecrets("longer-secret", ["longer", "longer-secret"])).toBe("••••••");
+  });
+
+  test("a GITHUB_TOKEN credential answers for GitHub and the HTTPS hosts of the repositories", () => {
+    expect(repositoryHosts([])).toEqual(["github.com"]);
+    expect(repositoryHosts(["https://GHE.example.com/team/app.git", "https://git.example.org:8443/x/y", "https://github.com/octo/demo"]))
+      .toEqual(["github.com", "ghe.example.com", "git.example.org:8443"]);
+    expect(repositoryHosts(["git@ghe.example.com:team/app.git", "http://plain.example.com/x/y", "https://user:pw@mirror.example.com/x"]))
+      .toEqual(["github.com", "mirror.example.com"]);
+  });
+
+  test("a repository ref can be a branch, a tag or a commit", () => {
+    expect(cloneCommand("https://github.com/o/r.git", null, "/w/r")).toBe("git clone -q 'https://github.com/o/r.git' '/w/r'");
+    expect(cloneCommand("https://github.com/o/r.git", "main", "/w/r")).toBe("git clone -q --branch 'main' 'https://github.com/o/r.git' '/w/r'");
+    expect(cloneCommand("https://github.com/o/r.git", "3f2c9a1", "/w/r"))
+      .toBe("git clone -q 'https://github.com/o/r.git' '/w/r' && git -C '/w/r' checkout -q '3f2c9a1'");
+  });
+
+  test("CLI switches never take the next argument as their value", () => {
+    expect(parseArgs(["builds", "logs", "--follow", "b1"])).toEqual({ positionals: ["builds", "logs", "b1"], flags: { follow: true } });
+    expect(parseArgs(["environments", "get", "--json", "default", "--org", "o1"]))
+      .toEqual({ positionals: ["environments", "get", "default"], flags: { json: true, org: "o1" } });
+  });
+
+  test("a repository's default folder is its name", () => {
+    expect(folderFromUrl("https://github.com/o/repo-name/")).toBe("repo-name");
+    expect(folderFromUrl("https://github.com/o/app.git/")).toBe("app");
+    expect(folderFromUrl("https://github.com/o/" + "x".repeat(80))).toHaveLength(64);
   });
 
   test("paths are normalized before they are remembered", () => {

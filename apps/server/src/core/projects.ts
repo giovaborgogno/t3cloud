@@ -1,6 +1,7 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import * as schema from "@berth/db/schema";
 import type { Services } from "./services.ts";
+import type { ShellHub } from "./shell.ts";
 
 export const PROJECT_ROOT = "/berth/p";
 
@@ -17,6 +18,17 @@ export function projectRootPath(projectId: string) {
 
 export function projectIdFromPath(path: string) {
   return /^\/berth\/p\/([A-Za-z0-9_-]{1,80})(?:\/|$)/.exec(path)?.[1] ?? null;
+}
+
+export function environmentFolders(environmentId: string, repositories: readonly { id: string; folder: string }[]) {
+  return repositories.length
+    ? repositories.map((repository) => ({ id: repository.id, folder: repository.folder }))
+    : [{ id: environmentId, folder: "workspace" }];
+}
+
+export async function publishProjects(svc: Services, shells: ShellHub, organizationId: string, environmentId: string) {
+  const projects = await projectsOf(svc, organizationId, environmentId);
+  shells.publish(organizationId, ...projects.map((project) => ({ kind: "project.updated", project })));
 }
 
 export async function projectsOf(svc: Services, organizationId: string, environmentId?: string) {

@@ -1,10 +1,22 @@
-import { and, asc, count, desc, eq, gt, inArray, isNull } from "drizzle-orm";
-import { BerthError, DEFAULT_RESOURCES, FALLBACK_LIMITS, initialResources, sizeProblem, type InputOf } from "@berth/contract";
+import { and, asc, count, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import {
+  BerthError,
+  DEFAULT_RESOURCES,
+  FALLBACK_LIMITS,
+  folderFromUrl,
+  hostedPairingUrl,
+  initialResources,
+  normalizeRepositoryUrl,
+  ProviderKinds,
+  sizeProblem,
+  type InputOf,
+} from "@berth/contract";
 import type * as Ops from "@berth/contract";
 import { createHash, randomBytes } from "node:crypto";
 import * as schema from "@berth/db/schema";
+import { purpose } from "../vault/vault.ts";
 import { MISSING_SANDBOX_KEY, type Fleet } from "./fleet.ts";
-import { DEFAULT_ENVIRONMENT, projectsOf } from "./projects.ts";
+import { DEFAULT_ENVIRONMENT, projectsOf, publishProjects } from "./projects.ts";
 import type { Actor, Services } from "./services.ts";
 
 type In<Op> = InputOf<Op>;
@@ -19,10 +31,21 @@ export function newToken(prefix: string) {
   return `${prefix}${randomBytes(24).toString("base64url")}`;
 }
 
-const folderFromUrl = (url: string) =>
-  (url.replace(/\.git$/, "").split("/").at(-1) ?? "repo").replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[._-]+/, "") || "repo";
+type ProviderKind = (typeof ProviderKinds)[number];
 
-const normalizeUrl = (url: string) => (url.startsWith("https://") ? url : `https://github.com/${url}.git`);
+const isProviderKind = (provider: string): provider is ProviderKind => (ProviderKinds as readonly string[]).includes(provider);
+
+type EnvironmentInput = {
+  readonly network?: { readonly mode: "full" | "limited"; readonly packageManagers: boolean; readonly hosts: readonly string[] };
+  readonly providers?: readonly ProviderKind[];
+  readonly idleMinutes?: number;
+};
+
+const environmentColumns = (input: EnvironmentInput) => ({
+  ...(input.network ? { network: { ...input.network, hosts: [...input.network.hosts] } } : {}),
+  ...(input.providers ? { providers: { enabled: [...new Set(input.providers)] } } : {}),
+  ...(input.idleMinutes ? { idleMs: input.idleMinutes * 60_000 } : {}),
+});
 
 export class UseCases {
   constructor(
@@ -62,16 +85,12 @@ export class UseCases {
       .select({ id: schema.environment.id, isDefault: schema.environment.isDefault })
       .from(schema.environment)
       .where(eq(schema.environment.organizationId, organizationId));
+    const latest = environments.length ? await this.latestBuilds(environments.map(({ id }) => id), false) : [];
     for (const environment of environments) {
-      const [built] = await this.svc.db
-        .select({ status: schema.build.status, error: schema.build.error })
-        .from(schema.build)
-        .where(eq(schema.build.environmentId, environment.id))
-        .orderBy(desc(schema.build.number))
-        .limit(1);
+      const built = latest.find((build) => build.environmentId === environment.id);
       if (built && !(built.status === "failed" && built.error === MISSING_SANDBOX_KEY)) continue;
       if (!built && environment.isDefault) {
-        const limits = await this.sandboxLimits(organizationId);
+        const limits = await this.fleet.sandboxLimits(organizationId);
         if (limits) {
           await this.svc.db.update(schema.environment).set({ resources: initialResources(limits) }).where(and(
             eq(schema.environment.organizationId, organizationId),
@@ -81,9 +100,7 @@ export class UseCases {
           ));
         }
       }
-      await this.fleet.startBuild(organizationId, environment.id, userId).catch((error) => {
-        if (!(error instanceof BerthError && error.code === "sandbox_account_missing")) throw error;
-      });
+      await this.fleet.startBuildIfPossible(organizationId, environment.id, userId);
     }
   }
 
@@ -105,41 +122,27 @@ export class UseCases {
   }
 
   async account(actor: Actor) {
-    const [user] = await this.svc.db.select().from(schema.user).where(eq(schema.user.id, actor.userId));
-    const [organization] = await this.svc.db
-      .select()
-      .from(schema.organization)
-      .where(eq(schema.organization.id, actor.organizationId));
-    const [sandboxAccount] = await this.svc.db
-      .select({ id: schema.sandboxAccount.organizationId })
-      .from(schema.sandboxAccount)
-      .where(eq(schema.sandboxAccount.organizationId, actor.organizationId));
-    const fromDeployment =
-      !sandboxAccount &&
-      (this.svc.config.sandboxProvider === "local" ||
-        (this.svc.config.signup === "closed" && Boolean(this.svc.config.deploymentE2bKey)));
+    const [[user], [organization], source, limits] = await Promise.all([
+      this.svc.db.select().from(schema.user).where(eq(schema.user.id, actor.userId)),
+      this.svc.db.select().from(schema.organization).where(eq(schema.organization.id, actor.organizationId)),
+      this.fleet.accountSource(actor.organizationId),
+      this.fleet.sandboxLimits(actor.organizationId),
+    ]);
     return {
       user: { id: user!.id, email: user!.email, name: user!.name },
       organization: { id: organization!.id, name: organization!.name },
       sandboxAccount: {
         provider: "e2b" as const,
-        configured: Boolean(sandboxAccount) || fromDeployment,
-        fromDeployment,
-        limits: await this.sandboxLimits(actor.organizationId),
+        configured: source !== null,
+        fromDeployment: source === "deployment",
+        limits,
       },
     };
   }
 
-  private async sandboxLimits(organizationId: string) {
-    return this.fleet.sandboxLimits(organizationId).catch((error) => {
-      console.error("[berth] could not read the E2B team's limits", error);
-      return null;
-    });
-  }
-
   private async checkSize(organizationId: string, resources: { cpus: number; memoryGb: number; diskGb: number } | undefined) {
     if (!resources) return;
-    const refusal = sizeProblem((await this.sandboxLimits(organizationId)) ?? FALLBACK_LIMITS, resources);
+    const refusal = sizeProblem((await this.fleet.sandboxLimits(organizationId)) ?? FALLBACK_LIMITS, resources);
     if (refusal) throw new BerthError("invalid_input", refusal);
   }
 
@@ -152,7 +155,7 @@ export class UseCases {
       if (!valid) throw new BerthError("invalid_input", "E2B refused that API key.");
     }
     const cipher = await this.svc.keys.cipher(actor.organizationId);
-    const apiKey = cipher.seal(input.apiKey, "sandbox-account");
+    const apiKey = cipher.seal(input.apiKey, purpose.sandboxAccount);
     await this.svc.db
       .insert(schema.sandboxAccount)
       .values({ organizationId: actor.organizationId, apiKey })
@@ -172,7 +175,7 @@ export class UseCases {
 
   async credentialsSet(actor: Actor, input: In<typeof Ops.credentialsSet>) {
     const cipher = await this.svc.keys.cipher(actor.organizationId);
-    const value = cipher.seal(input.value, `credential:${input.name}`);
+    const value = cipher.seal(input.value, purpose.credential(input.name));
     const [row] = await this.svc.db
       .insert(schema.credential)
       .values({ organizationId: actor.organizationId, name: input.name, value })
@@ -191,7 +194,7 @@ export class UseCases {
     return { ok: true as const };
   }
 
-  private buildSummary(build: typeof schema.build.$inferSelect | undefined | null) {
+  private buildSummary(build: Pick<typeof schema.build.$inferSelect, "id" | "number" | "status" | "error" | "createdAt" | "finishedAt"> | undefined | null) {
     if (!build) return null;
     return {
       id: build.id,
@@ -203,34 +206,61 @@ export class UseCases {
     };
   }
 
-  private async summaries(actor: Actor, environments: (typeof schema.environment.$inferSelect)[]) {
+  private latestBuilds(ids: string[], ready: boolean) {
+    const { build } = schema;
+    return this.svc.db
+      .selectDistinctOn([build.environmentId], {
+        environmentId: build.environmentId,
+        id: build.id,
+        number: build.number,
+        status: build.status,
+        error: build.error,
+        createdAt: build.createdAt,
+        finishedAt: build.finishedAt,
+      })
+      .from(build)
+      .where(and(inArray(build.environmentId, ids), ready ? eq(build.status, "ready") : undefined))
+      .orderBy(build.environmentId, desc(build.number));
+  }
+
+  private async summaries(actor: Actor, environments: (typeof schema.environment.$inferSelect)[], withReady: boolean) {
     if (!environments.length) return [];
     const ids = environments.map((environment) => environment.id);
-    const repositories = await this.svc.db
-      .select()
-      .from(schema.environmentRepository)
-      .where(inArray(schema.environmentRepository.environmentId, ids))
-      .orderBy(asc(schema.environmentRepository.position));
-    const builds = await this.svc.db
-      .select()
-      .from(schema.build)
-      .where(inArray(schema.build.environmentId, ids))
-      .orderBy(desc(schema.build.number));
-    const threads = await this.svc.db
-      .select({ environmentId: schema.thread.environmentId, state: schema.sandbox.state })
-      .from(schema.thread)
-      .leftJoin(schema.sandbox, eq(schema.sandbox.threadId, schema.thread.id))
-      .where(and(eq(schema.thread.organizationId, actor.organizationId), inArray(schema.thread.environmentId, ids)));
-    return environments.map((environment) => ({
-      environment,
-      repositories: repositories
-        .filter((repository) => repository.environmentId === environment.id)
-        .map((repository) => ({ id: repository.id, url: repository.url, ref: repository.ref, folder: repository.folder })),
-      build: builds.find((build) => build.environmentId === environment.id) ?? null,
-      readyBuild: builds.find((build) => build.environmentId === environment.id && build.status === "ready") ?? null,
-      threads: threads.filter((thread) => thread.environmentId === environment.id).length,
-      awake: threads.filter((thread) => thread.environmentId === environment.id && thread.state === "awake").length,
-    }));
+    const [repositories, builds, readyBuilds, threads] = await Promise.all([
+      this.svc.db
+        .select()
+        .from(schema.environmentRepository)
+        .where(inArray(schema.environmentRepository.environmentId, ids))
+        .orderBy(asc(schema.environmentRepository.position)),
+      this.latestBuilds(ids, false),
+      withReady ? this.latestBuilds(ids, true) : [],
+      this.svc.db
+        .select({
+          environmentId: schema.thread.environmentId,
+          threads: count(),
+          awake: sql<number>`count(*) filter (where ${schema.sandbox.state} = 'awake')`.mapWith(Number),
+        })
+        .from(schema.thread)
+        .leftJoin(schema.sandbox, eq(schema.sandbox.threadId, schema.thread.id))
+        .where(and(eq(schema.thread.organizationId, actor.organizationId), inArray(schema.thread.environmentId, ids)))
+        .groupBy(schema.thread.environmentId),
+    ]);
+    return environments.map((environment) => {
+      const own = threads.find((thread) => thread.environmentId === environment.id);
+      return {
+        id: environment.id,
+        name: environment.name,
+        isDefault: environment.isDefault,
+        repositories: repositories
+          .filter((repository) => repository.environmentId === environment.id)
+          .map((repository) => ({ id: repository.id, url: repository.url, ref: repository.ref, folder: repository.folder })),
+        build: this.buildSummary(builds.find((build) => build.environmentId === environment.id)),
+        readyBuild: this.buildSummary(readyBuilds.find((build) => build.environmentId === environment.id)),
+        threads: own?.threads ?? 0,
+        awake: own?.awake ?? 0,
+        createdAt: environment.createdAt.toISOString(),
+      };
+    });
   }
 
   async environmentsList(actor: Actor) {
@@ -239,41 +269,24 @@ export class UseCases {
       .from(schema.environment)
       .where(eq(schema.environment.organizationId, actor.organizationId))
       .orderBy(asc(schema.environment.createdAt));
-    return (await this.summaries(actor, rows)).map((summary) => ({
-      id: summary.environment.id,
-      name: summary.environment.name,
-      isDefault: summary.environment.isDefault,
-      repositories: summary.repositories,
-      build: this.buildSummary(summary.build),
-      threads: summary.threads,
-      awake: summary.awake,
-      createdAt: summary.environment.createdAt.toISOString(),
-    }));
+    return (await this.summaries(actor, rows, false)).map(({ readyBuild: _, ...summary }) => summary);
   }
 
   async environmentsGet(actor: Actor, input: { id: string }) {
     const environment = await this.environmentRow(actor, input.id);
-    const [summary] = await this.summaries(actor, [environment]);
-    const variables = await this.svc.db
-      .select()
-      .from(schema.environmentVariable)
-      .where(eq(schema.environmentVariable.environmentId, environment.id))
-      .orderBy(asc(schema.environmentVariable.name));
+    const [[summary], variables] = await Promise.all([
+      this.summaries(actor, [environment], true),
+      this.svc.db
+        .select()
+        .from(schema.environmentVariable)
+        .where(eq(schema.environmentVariable.environmentId, environment.id))
+        .orderBy(asc(schema.environmentVariable.name)),
+    ]);
     return {
-      id: environment.id,
-      name: environment.name,
-      isDefault: environment.isDefault,
-      repositories: summary!.repositories,
-      build: this.buildSummary(summary!.build),
-      readyBuild: this.buildSummary(summary!.readyBuild),
-      threads: summary!.threads,
-      awake: summary!.awake,
-      createdAt: environment.createdAt.toISOString(),
+      ...summary!,
       setupScript: environment.setupScript,
       network: { ...environment.network, hosts: [...environment.network.hosts] },
-      providers: environment.providers.enabled.filter((provider): provider is "claudeAgent" | "codex" | "opencode" =>
-        ["claudeAgent", "codex", "opencode"].includes(provider),
-      ),
+      providers: environment.providers.enabled.filter(isProviderKind),
       variables: variables.map((variable) => ({
         name: variable.name,
         value: variable.secret ? null : variable.value,
@@ -286,7 +299,7 @@ export class UseCases {
 
   private checkRepositories(repositories: readonly { url: string; ref?: string | null; folder?: string }[]) {
     const out = repositories.map((repository) => ({
-      url: normalizeUrl(repository.url),
+      url: normalizeRepositoryUrl(repository.url),
       ref: repository.ref ?? null,
       folder: repository.folder ?? folderFromUrl(repository.url),
     }));
@@ -322,18 +335,17 @@ export class UseCases {
     const byName = new Map(existing.map((variable) => [variable.name, variable]));
     const rows = variables.map((variable) => {
       const stored = byName.get(variable.name);
-      let value: string;
-      if (variable.value !== undefined) value = variable.value;
-      else if (stored && stored.secret === variable.secret)
-        return { environmentId, name: variable.name, value: stored.value, secret: stored.secret };
-      else if (stored && stored.secret && !variable.secret)
-        throw new BerthError("invalid_input", `${variable.name} was a secret. Give its value to make it a plain variable.`);
-      else if (stored && !stored.secret && variable.secret) value = stored.value;
-      else throw new BerthError("invalid_input", `${variable.name} needs a value.`);
+      if (variable.value === undefined) {
+        if (!stored) throw new BerthError("invalid_input", `${variable.name} needs a value.`);
+        if (stored.secret === variable.secret) return { environmentId, name: variable.name, value: stored.value, secret: stored.secret };
+        if (stored.secret)
+          throw new BerthError("invalid_input", `${variable.name} was a secret. Give its value to make it a plain variable.`);
+      }
+      const value = variable.value ?? stored!.value;
       return {
         environmentId,
         name: variable.name,
-        value: variable.secret ? cipher.seal(value, `variable:${environmentId}:${variable.name}`) : value,
+        value: variable.secret ? cipher.seal(value, purpose.variable(environmentId, variable.name)) : value,
         secret: variable.secret,
       };
     });
@@ -346,20 +358,28 @@ export class UseCases {
       .select()
       .from(schema.environmentRepository)
       .where(eq(schema.environmentRepository.environmentId, environmentId));
-    const keep = new Map(existing.map((repository) => [`${repository.url}\n${repository.folder}`, repository.id]));
+    const sameRepository = (repository: { url: string; folder: string }) => `${repository.url}\n${repository.folder}`;
+    const keep = new Map(existing.map((repository) => [sameRepository(repository), repository.id]));
+    const rows = repositories.map((repository, position) => ({
+      id: keep.get(sameRepository(repository)) ?? crypto.randomUUID(),
+      environmentId,
+      position,
+      url: repository.url,
+      ref: repository.ref,
+      folder: repository.folder,
+    }));
     await this.svc.db.delete(schema.environmentRepository).where(eq(schema.environmentRepository.environmentId, environmentId));
-    if (repositories.length)
-      await this.svc.db.insert(schema.environmentRepository).values(
-        repositories.map((repository, position) => ({
-          id: keep.get(`${repository.url}\n${repository.folder}`) ?? crypto.randomUUID(),
-          environmentId,
-          position,
-          url: repository.url,
-          ref: repository.ref,
-          folder: repository.folder,
-        })),
-      );
-    return existing.filter((repository) => !repositories.some((next) => keep.get(`${next.url}\n${next.folder}`) === repository.id));
+    if (rows.length) await this.svc.db.insert(schema.environmentRepository).values(rows);
+    const kept = new Set(rows.map((row) => row.id));
+    return { hadNone: existing.length === 0, removed: existing.filter((repository) => !kept.has(repository.id)) };
+  }
+
+  private async assertNameFree(actor: Actor, name: string) {
+    const [taken] = await this.svc.db
+      .select({ id: schema.environment.id })
+      .from(schema.environment)
+      .where(and(eq(schema.environment.organizationId, actor.organizationId), eq(schema.environment.name, name)));
+    if (taken) throw new BerthError("conflict", `An environment named "${name}" already exists.`);
   }
 
   async environmentsCreate(actor: Actor, input: In<typeof Ops.environmentsCreate>) {
@@ -367,31 +387,22 @@ export class UseCases {
     const repositories = this.checkRepositories(input.repositories ?? []);
     this.checkVariables(input.variables ?? [], true);
     await this.checkSize(actor.organizationId, input.resources);
-    const [taken] = await this.svc.db
-      .select({ id: schema.environment.id })
-      .from(schema.environment)
-      .where(and(eq(schema.environment.organizationId, actor.organizationId), eq(schema.environment.name, input.name)));
-    if (taken) throw new BerthError("conflict", `An environment named "${input.name}" already exists.`);
+    await this.assertNameFree(actor, input.name);
     const [environment] = await this.svc.db
       .insert(schema.environment)
       .values({
         organizationId: actor.organizationId,
         name: input.name,
         setupScript: input.setupScript ?? "",
-        ...(input.network ? { network: { ...input.network, hosts: [...input.network.hosts] } } : {}),
-        ...(input.providers ? { providers: { enabled: [...new Set(input.providers)] } } : {}),
-        ...(input.idleMinutes ? { idleMs: input.idleMinutes * 60_000 } : {}),
-        resources: input.resources ?? initialResources(await this.sandboxLimits(actor.organizationId)),
+        ...environmentColumns(input),
+        resources: input.resources ?? initialResources(await this.fleet.sandboxLimits(actor.organizationId)),
         createdBy: actor.userId,
       })
       .returning();
     await this.writeRepositories(environment!.id, repositories);
     await this.writeVariables(environment!.id, actor.organizationId, input.variables ?? []);
-    for (const project of await projectsOf(this.svc, actor.organizationId, environment!.id))
-      this.fleet.shells.publish(actor.organizationId, { kind: "project.updated", project });
-    await this.fleet.startBuild(actor.organizationId, environment!.id, actor.userId).catch((error) => {
-      if (!(error instanceof BerthError && error.code === "sandbox_account_missing")) throw error;
-    });
+    await publishProjects(this.svc, this.fleet.shells, actor.organizationId, environment!.id);
+    await this.fleet.startBuildIfPossible(actor.organizationId, environment!.id, actor.userId);
     return this.environmentsGet(actor, { id: environment!.id });
   }
 
@@ -401,11 +412,7 @@ export class UseCases {
     if (input.name && input.name !== environment.name) {
       if (input.name === DEFAULT_ENVIRONMENT && !environment.isDefault)
         throw new BerthError("conflict", "The name default is reserved for the initial environment.");
-      const [taken] = await this.svc.db
-        .select({ id: schema.environment.id })
-        .from(schema.environment)
-        .where(and(eq(schema.environment.organizationId, actor.organizationId), eq(schema.environment.name, input.name)));
-      if (taken) throw new BerthError("conflict", `An environment named "${input.name}" already exists.`);
+      await this.assertNameFree(actor, input.name);
     }
     if (input.variables) this.checkVariables(input.variables);
     const repositories = input.repositories ? this.checkRepositories(input.repositories) : null;
@@ -414,28 +421,18 @@ export class UseCases {
       .set({
         ...(input.name ? { name: input.name } : {}),
         ...(input.setupScript !== undefined ? { setupScript: input.setupScript } : {}),
-        ...(input.network ? { network: { ...input.network, hosts: [...input.network.hosts] } } : {}),
-        ...(input.providers ? { providers: { enabled: [...new Set(input.providers)] } } : {}),
-        ...(input.idleMinutes ? { idleMs: input.idleMinutes * 60_000 } : {}),
+        ...environmentColumns(input),
         ...(input.resources ? { resources: { ...input.resources } } : {}),
         updatedAt: new Date(),
       })
       .where(eq(schema.environment.id, environment.id));
     if (repositories) {
-      const removed = await this.writeRepositories(environment.id, repositories);
-      for (const repository of removed)
-        this.fleet.shells.publish(actor.organizationId, { kind: "project.removed", projectId: repository.id });
-      if (repositories.length > 0 && !removed.length) {
-        const [hadNone] = await this.svc.db
-          .select({ id: schema.environmentRepository.id })
-          .from(schema.environmentRepository)
-          .where(eq(schema.environmentRepository.environmentId, environment.id));
-        if (hadNone) this.fleet.shells.publish(actor.organizationId, { kind: "project.removed", projectId: environment.id });
-      }
+      const { hadNone, removed } = await this.writeRepositories(environment.id, repositories);
+      const gone = [...removed.map((repository) => repository.id), ...(hadNone && repositories.length ? [environment.id] : [])];
+      this.fleet.shells.publish(actor.organizationId, ...gone.map((projectId) => ({ kind: "project.removed", projectId })));
     }
     if (input.variables) await this.writeVariables(environment.id, actor.organizationId, input.variables);
-    for (const project of await projectsOf(this.svc, actor.organizationId, environment.id))
-      this.fleet.shells.publish(actor.organizationId, { kind: "project.updated", project });
+    await publishProjects(this.svc, this.fleet.shells, actor.organizationId, environment.id);
     const changesBuild =
       repositories !== null ||
       input.setupScript !== undefined ||
@@ -443,10 +440,7 @@ export class UseCases {
       input.providers !== undefined ||
       input.resources !== undefined ||
       input.variables !== undefined;
-    if (changesBuild)
-      await this.fleet.startBuild(actor.organizationId, environment.id, actor.userId).catch((error) => {
-        if (!(error instanceof BerthError && error.code === "sandbox_account_missing")) throw error;
-      });
+    if (changesBuild) await this.fleet.startBuildIfPossible(actor.organizationId, environment.id, actor.userId);
     return this.environmentsGet(actor, { id: environment.id });
   }
 
@@ -456,8 +450,7 @@ export class UseCases {
     const projects = await projectsOf(this.svc, actor.organizationId, environment.id);
     await this.fleet.deleteEnvironmentResources(environment.id);
     await this.svc.db.delete(schema.environment).where(eq(schema.environment.id, environment.id));
-    for (const project of projects)
-      this.fleet.shells.publish(actor.organizationId, { kind: "project.removed", projectId: String(project.id) });
+    this.fleet.shells.publish(actor.organizationId, ...projects.map((project) => ({ kind: "project.removed", projectId: String(project.id) })));
     return { ok: true as const };
   }
 
@@ -529,7 +522,7 @@ export class UseCases {
     const host = this.svc.config.publicUrl;
     return {
       pairingUrl: `${host}/pair#token=${code}`,
-      hostedUrl: `https://app.t3.codes/pair?host=${encodeURIComponent(host)}&label=berth#token=${code}`,
+      hostedUrl: hostedPairingUrl(host, code),
       host,
       code,
       expiresAt: expiresAt.toISOString(),
@@ -602,7 +595,7 @@ export class UseCases {
     const cipher = await this.svc.keys.cipher(actor.organizationId);
     return rows.map((row) => ({
       id: row.thread.id,
-      title: row.thread.title ? cipher.open(row.thread.title, `thread-title:${row.thread.id}`) : null,
+      title: row.thread.title ? cipher.open(row.thread.title, purpose.threadTitle(row.thread.id)) : null,
       environmentId: row.thread.environmentId,
       environmentName: row.environmentName,
       projectId: row.thread.projectId,
@@ -663,44 +656,27 @@ export class UseCases {
   }
 
   async githubAuth(actor: Actor, input: In<typeof Ops.githubAuth>) {
-    const result = await this.fleet.github.auth(actor, input);
-    if (input.action === "disconnect" || (input.action === "complete" && !result.url)) await this.fleet.refreshGitHub(actor);
-    return result;
+    return this.fleet.github.auth(actor, input);
   }
 
-  async repositoriesAvailable(actor: Actor, input: { query?: string }) {
-    const connected = await this.fleet.github.available(actor);
-    if (connected) return connected.filter((repo) => repo.fullName.toLowerCase().includes(input.query?.toLowerCase() ?? ""));
+  private async githubCredential(actor: Actor) {
     const [credential] = await this.svc.db
       .select()
       .from(schema.credential)
       .where(and(eq(schema.credential.organizationId, actor.organizationId), eq(schema.credential.name, "GITHUB_TOKEN")));
-    if (!credential) return [];
+    if (!credential) return null;
     const cipher = await this.svc.keys.cipher(actor.organizationId);
-    const token = cipher.open(credential.value, "credential:GITHUB_TOKEN");
-    const response = await fetch("https://api.github.com/user/repos?per_page=100&sort=pushed", {
-      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "berth" },
-    });
-    if (!response.ok) throw new BerthError("provider_error", `GitHub answered ${response.status} for GITHUB_TOKEN.`);
-    const repositories = (await response.json()) as Array<{
-      full_name: string;
-      clone_url: string;
-      private: boolean;
-      default_branch: string;
-    }>;
-    const query = input.query?.toLowerCase() ?? "";
-    return repositories
-      .filter((repository) => repository.full_name.toLowerCase().includes(query))
-      .map((repository) => ({
-        fullName: repository.full_name,
-        url: repository.clone_url,
-        private: repository.private,
-        defaultBranch: repository.default_branch,
-      }));
+    return cipher.open(credential.value, purpose.credential("GITHUB_TOKEN"));
   }
 
-  async countOrganizations() {
-    const [row] = await this.svc.db.select({ total: count() }).from(schema.organization);
-    return row?.total ?? 0;
+  async repositoriesAvailable(actor: Actor, input: { query?: string }) {
+    const connected = await this.fleet.github.available(actor).catch(async (error) => {
+      if (await this.githubCredential(actor)) return null;
+      throw error;
+    });
+    const token = connected ? null : await this.githubCredential(actor);
+    const repositories = connected ?? (token ? await this.fleet.github.availableWithToken(token) : []);
+    const query = input.query?.toLowerCase() ?? "";
+    return repositories.filter((repository) => repository.fullName.toLowerCase().includes(query));
   }
 }

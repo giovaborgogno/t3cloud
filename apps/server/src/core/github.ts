@@ -1,7 +1,9 @@
 import { createHash, randomBytes, sign } from "node:crypto";
-import { BerthError, type githubAuth, type InputOf, type OutputOf } from "@berth/contract";
+import { BerthError, githubName, type githubAuth, type InputOf, type OutputOf } from "@berth/contract";
 import { and, eq } from "drizzle-orm";
 import { githubAccount as table, type BuildSettings, type sandbox } from "@berth/db/schema";
+import { purpose } from "../vault/vault.ts";
+import { KeyedQueue } from "./keyed-queue.ts";
 import type { Actor, Services } from "./services.ts";
 
 type Owner = Pick<Actor, "organizationId" | "userId">;
@@ -28,8 +30,10 @@ type Flow = {
 };
 export type GitHubBinding = NonNullable<typeof sandbox.$inferSelect.githubBinding>;
 export type GitHubLease = { tokens: Record<string, string>; expiresAt: number; user?: Identity };
+export type BuildAccess = { token: string; tokens?: undefined } | { token?: undefined; tokens: Record<string, string> };
+export type AvailableRepository = { fullName: string; url: string; private: boolean; defaultBranch: string };
 
-const key = (owner: Owner) => JSON.stringify(["github", owner.organizationId, owner.userId]);
+const queueKey = (owner: Owner) => JSON.stringify(["github", owner.organizationId, owner.userId]);
 const owned = (owner: Owner) => and(eq(table.organizationId, owner.organizationId), eq(table.userId, owner.userId));
 const github = "https://github.com";
 const api = "https://api.github.com";
@@ -38,10 +42,9 @@ const fail = (message = "GitHub could not complete this request. Check the app i
 const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const state = () => randomBytes(32).toString("base64url");
 const emptyLease = (): GitHubLease => ({ tokens: {}, expiresAt: Infinity });
-
-export function githubName(url: string) {
-  return /^(?:https:\/\/github\.com\/)?([a-z0-9-]+\/[a-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(url)?.[1].toLowerCase();
-}
+const listed = (repo: Omit<Repository, "id">): AvailableRepository => ({
+  fullName: repo.full_name, url: repo.clone_url, private: repo.private, defaultBranch: repo.default_branch,
+});
 
 function jwt(app: Registration) {
   const now = Math.floor(Date.now() / 1000);
@@ -51,23 +54,18 @@ function jwt(app: Registration) {
 
 export class GitHub {
   private flows = new Map<string, Flow>();
-  private locks = new Map<string, Promise<void>>();
+  private queue = new KeyedQueue();
 
-  constructor(private svc: Services, private request: typeof fetch = fetch) {}
+  constructor(
+    private svc: Services,
+    private notify: (owner: Owner) => Promise<void> = async () => {},
+    private request: typeof fetch = fetch,
+  ) {}
 
-  private async serial<T>(owner: Owner, task: () => Promise<T>) {
-    const id = key(owner);
-    const next = (this.locks.get(id) ?? Promise.resolve()).then(task);
-    const settled = next.then(() => {}, () => {});
-    this.locks.set(id, settled);
-    try {
-      return await next;
-    } catch (error) {
-      if (error instanceof BerthError) throw error;
-      throw fail();
-    } finally {
-      if (this.locks.get(id) === settled) this.locks.delete(id);
-    }
+  private serial<T>(owner: Owner, task: () => Promise<T>) {
+    return this.queue.run(queueKey(owner), task).catch((error) => {
+      throw error instanceof BerthError ? error : fail();
+    });
   }
 
   private async call<T>(path: string, token?: string, body?: object, method = body ? "POST" : "GET"): Promise<T> {
@@ -93,12 +91,12 @@ export class GitHub {
     const [row] = await this.svc.db.select().from(table).where(owned(owner));
     if (!row) return null;
     const cipher = await this.svc.keys.cipher(owner.organizationId);
-    return JSON.parse(cipher.open(row.secret, key(owner)));
+    return JSON.parse(cipher.open(row.secret, purpose.githubAccount(owner)));
   }
 
   private async save(owner: Owner, connection: Connection) {
     const cipher = await this.svc.keys.cipher(owner.organizationId);
-    const secret = cipher.seal(JSON.stringify(connection), key(owner));
+    const secret = cipher.seal(JSON.stringify(connection), purpose.githubAccount(owner));
     await this.svc.db.insert(table).values({
       id: connection.id, organizationId: owner.organizationId, userId: owner.userId, secret,
     }).onConflictDoUpdate({ target: [table.organizationId, table.userId], set: { secret } });
@@ -150,15 +148,16 @@ export class GitHub {
   private async catalog(owner: Owner, conn: Connection) {
     const { token } = await this.access(owner, conn);
     const installations = await this.installations(conn, token);
-    const repositories: Array<Repository & { installation: number }> = [];
-    for (const installation of installations) {
+    const repositories = (await Promise.all(installations.map(async (installation) => {
       const path = "/user/installations/" + installation.id;
+      const found: Array<Repository & { installation: number }> = [];
       for (let page = 1; ; page++) {
         const data = await this.call<Page>(path + "/repositories?per_page=100&page=" + page, token);
-        for (const repo of data.repositories) repositories.push({ ...repo, installation: installation.id });
+        for (const repo of data.repositories) found.push({ ...repo, installation: installation.id });
         if (data.repositories.length < 100 || page * 100 >= data.total_count) break;
       }
-    }
+      return found;
+    }))).flat();
     const url = this.manageUrl(installations);
     if (url !== conn.manageUrl) {
       conn.manageUrl = url;
@@ -170,13 +169,17 @@ export class GitHub {
   available(owner: Owner) {
     return this.serial(owner, async () => {
       const conn = await this.load(owner);
-      if (!conn) return null;
-      if (!conn.access) return [];
-      const repositories = await this.catalog(owner, conn);
-      return repositories.map((repo) => ({
-        fullName: repo.full_name, url: repo.clone_url, private: repo.private, defaultBranch: repo.default_branch,
-      }));
+      if (!conn?.access) return null;
+      return (await this.catalog(owner, conn)).map(listed);
     });
+  }
+
+  async availableWithToken(token: string) {
+    const repositories = await this.call<Array<Omit<Repository, "id">>>("/user/repos?per_page=100&sort=pushed", token)
+      .catch(() => {
+        throw fail("GitHub refused the GITHUB_TOKEN credential.");
+      });
+    return repositories.map(listed);
   }
 
   private get callback() {
@@ -192,10 +195,10 @@ export class GitHub {
   }
 
   private async complete(actor: Owner, input: Request, conn: Connection | null) {
-    const flow = this.flows.get(key(actor));
+    const flow = this.flows.get(queueKey(actor));
     if (!flow || flow.state !== input.state || flow.deadline < Date.now() || !input.code || !/^[\w-]{1,512}$/.test(input.code))
       throw new BerthError("invalid_input", "This GitHub request expired or belongs to another account. Try again.");
-    this.flows.delete(key(actor));
+    this.flows.delete(queueKey(actor));
     const auth = flow.authorization;
     if (!auth) {
       if (conn) throw fail();
@@ -220,16 +223,22 @@ export class GitHub {
     await this.save(actor, {
       id: conn.id, app: conn.app, visibility: conn.visibility, user: { id, login }, access, manageUrl: this.manageUrl(installations),
     });
-    return {};
+    return { changed: true };
   }
 
   async auth(actor: Actor, input: Request): Promise<OutputOf<typeof githubAuth>> {
     if (actor.via === "api-key" || actor.via === "t3") throw new BerthError("forbidden", "Sign in to manage GitHub.");
+    const { changed, ...result } = await this.step(actor, input);
+    if (changed) await this.notify(actor);
+    return result;
+  }
+
+  private step(actor: Owner, input: Request): Promise<OutputOf<typeof githubAuth> & { changed?: boolean }> {
     return this.serial(actor, async () => {
       const conn = await this.load(actor);
       if (input.action === "complete") return this.complete(actor, input, conn);
       if (input.action === "disconnect") {
-        this.flows.delete(key(actor));
+        this.flows.delete(queueKey(actor));
         if (conn) {
           if (conn.access) {
             const basic = Buffer.from(conn.app.client_id + ":" + conn.app.client_secret).toString("base64");
@@ -238,7 +247,7 @@ export class GitHub {
           }
           await this.svc.db.delete(table).where(owned(actor));
         }
-        return {};
+        return { changed: true };
       }
       for (const [id, flow] of this.flows) if (flow.deadline < Date.now()) this.flows.delete(id);
       const flow: Flow = { state: state(), deadline: Date.now() + 10 * 60_000 };
@@ -250,7 +259,7 @@ export class GitHub {
         if (org && !/^[a-zA-Z0-9-]{1,39}$/.test(org)) throw new BerthError("invalid_input", "Enter a GitHub organization name.");
         flow.organization = org;
         const path = org ? "/organizations/" + org : "";
-        this.flows.set(key(actor), flow);
+        this.flows.set(queueKey(actor), flow);
         return {
           url: github + path + "/settings/apps/new?state=" + flow.state,
           manifest: JSON.stringify({
@@ -268,7 +277,7 @@ export class GitHub {
       if (input.action === "install") return { url: github + "/apps/" + conn.app.slug + "/installations/new" };
       const verifier = state();
       flow.authorization = { connection: conn.id, verifier };
-      this.flows.set(key(actor), flow);
+      this.flows.set(queueKey(actor), flow);
       const params = new URLSearchParams({
         client_id: conn.app.client_id, state: flow.state, redirect_uri: this.callback, scope: "offline_access",
         code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
@@ -278,34 +287,29 @@ export class GitHub {
     });
   }
 
-  async build(owner: Owner, settings: BuildSettings, env: Record<string, string>, secrets: string[]) {
+  async build(owner: Owner, settings: BuildSettings, secrets: string[]): Promise<BuildAccess | null> {
     return this.serial(owner, async () => {
       const conn = await this.load(owner);
-      if (!conn) return;
-      delete env.GITHUB_TOKEN;
-      delete env.GH_TOKEN;
       const names = new Set(settings.repositories.map((repo) => githubName(repo.url)).filter(Boolean));
-      if (!conn.access || !names.size) return;
+      if (!conn?.access || !names.size) return null;
       const available = await this.catalog(owner, conn);
       const selected = available.filter((repo) => names.has(repo.full_name.toLowerCase()));
-      const groups = Map.groupBy(selected, (repo) => repo.installation);
-      const tokens: Record<string, string> = {};
-      for (const [installation, group] of groups) {
-        const token = await this.installationToken(conn.app, installation, group.map((repo) => repo.id));
-        secrets.push(token);
-        if (groups.size === 1) env.GITHUB_TOKEN = token;
-        else for (const repo of group) tokens[repo.full_name.toLowerCase()] = token;
-      }
-      if (groups.size > 1) return tokens;
+      const groups = [...Map.groupBy(selected, (repo) => repo.installation)];
+      if (!groups.length) return null;
+      const issued = await Promise.all(groups.map(async ([installation, group]) =>
+        ({ group, token: await this.installationToken(conn.app, installation, group.map((repo) => repo.id)) })));
+      secrets.push(...issued.map(({ token }) => token));
+      if (issued.length === 1) return { token: issued[0]!.token };
+      return { tokens: Object.fromEntries(issued.flatMap(({ group, token }) => group.map((repo) => [repo.full_name.toLowerCase(), token]))) };
     });
   }
 
   async bind(owner: Owner, env: Record<string, string>) {
     const conn = await this.load(owner);
-    if (!conn) return null;
+    if (!conn?.access) return null;
     delete env.GITHUB_TOKEN;
     delete env.GH_TOKEN;
-    return conn.access ? { accountId: conn.id } : null;
+    return { accountId: conn.id };
   }
 
   async lease(owner: Owner, binding: GitHubBinding): Promise<GitHubLease> {

@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRouteWithContext, createRoute, createRouter, Outlet, redirect } from "@tanstack/react-router";
+import { isSameOriginPath } from "./lib/paths.ts";
 import { AppShell } from "./routes/shell.tsx";
 import { CredentialsPage } from "./routes/credentials.tsx";
 import { GitHubPage } from "./routes/github.tsx";
@@ -22,7 +23,7 @@ const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sign-in",
   validateSearch: (search: Record<string, unknown>): { redirect?: string; error?: string } => ({
-    redirect: typeof search.redirect === "string" && search.redirect.startsWith("/") ? search.redirect : undefined,
+    redirect: typeof search.redirect === "string" && isSameOriginPath(search.redirect, window.location.origin) ? search.redirect : undefined,
     error: typeof search.error === "string" ? search.error : undefined,
   }),
   component: SignInPage,

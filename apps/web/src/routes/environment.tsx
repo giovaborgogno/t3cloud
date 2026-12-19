@@ -327,7 +327,7 @@ function ThreadsCard({ environment }: { readonly environment: EnvironmentValue }
     { environmentId: environment.id },
     {
       refetchInterval: (query) =>
-        query.state.data?.some((thread) => thread.sandbox?.state === "starting" || thread.sandbox?.state === "deleting") ? 2_000 : 10_000,
+        query.state.data?.some((thread) => sandboxState(thread.sandbox?.state ?? null).live) ? 2_000 : 10_000,
     },
   );
   return (

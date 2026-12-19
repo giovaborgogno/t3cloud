@@ -1,3 +1,4 @@
+import { isBuilding } from "./build.ts";
 import type { Environment, EnvironmentSummary, OutputOf, providersList } from "@berth/contract";
 
 export type Agent = OutputOf<typeof providersList>["connected"][number];
@@ -31,7 +32,7 @@ export function setupStage(
   if (!provider) return { step: "agent", available } as const;
   if (github && !github.login && !github.skipped && !credentials.some(({ name }) => name === "GITHUB_TOKEN"))
     return { step: "github", provider, personal: Boolean(personal) } as const;
-  const status = environment.build?.status;
-  const step = status === "ready" ? "ready" : status === "queued" || status === "running" ? "building" : "retry";
+  const build = environment.build ?? null;
+  const step = build?.status === "ready" ? "ready" : isBuilding(build) ? "building" : "retry";
   return { step, provider, personal: Boolean(personal) } as const;
 }

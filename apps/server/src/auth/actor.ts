@@ -5,7 +5,7 @@ import * as schema from "@berth/db/schema";
 import type { Actor } from "../core/services.ts";
 import type { Auth } from "./auth.ts";
 
-async function membership(db: Database, userId: string, organizationId: string | null) {
+export async function membership(db: Database, userId: string, organizationId: string | null) {
   const rows = await db
     .select({ organizationId: schema.member.organizationId, role: schema.member.role })
     .from(schema.member)
@@ -17,6 +17,10 @@ async function membership(db: Database, userId: string, organizationId: string |
     .orderBy(schema.member.createdAt)
     .limit(1);
   return rows[0] ?? null;
+}
+
+export async function isMember(db: Database, organizationId: string, userId: string) {
+  return Boolean(await membership(db, userId, organizationId));
 }
 
 export async function resolveActor(auth: Auth, db: Database, request: Request): Promise<Actor> {

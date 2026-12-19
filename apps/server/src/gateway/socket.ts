@@ -11,13 +11,15 @@ import { RpcScopeAuthorization, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { withOutputWindow } from "@t3tools/shared/OutputProtocol";
 import { splitLargeSocketFrames } from "@t3tools/shared/socketFrameParts";
 import { withSocketHeartbeat } from "@t3tools/shared/socketHeartbeat";
-import type { T3Http } from "./http.ts";
+import { authInvalidBody, PROTOCOL_INCOMPATIBLE, type T3Http } from "./http.ts";
 import type { Gateway, GatewaySession } from "./rpc.ts";
 
 const group = WsRpcGroup as unknown as {
   requests: Map<string, unknown>;
   toLayer: (build: Effect.Effect<Record<string, unknown>>) => Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof WsRpcGroup>>>;
 };
+
+const MAX_SLEEP_MS = 24 * 60 * 60_000;
 
 const passThroughAuthorization = Layer.succeed(RpcScopeAuthorization)(((effect: unknown) => effect) as never);
 
@@ -29,26 +31,17 @@ export function socketRoute(gateway: Gateway, http: T3Http) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const url = new URL(request.url, "http://berth");
     if (url.searchParams.get("orchestrationProtocol") !== "2")
-      return reject(426, {
-        code: "orchestration_protocol_incompatible",
-        message: "berth speaks T3 orchestration protocol 2.",
-        orchestrationProtocolVersion: 2,
-      });
+      return reject(426, { ...PROTOCOL_INCOMPATIBLE, message: "berth speaks T3 orchestration protocol 2." });
     const ticket = url.searchParams.get("wsTicket");
     const source = request.source as Request;
-    let session: GatewaySession | null = null;
+    let session: (GatewaySession & { readonly expiresAt: Date }) | null = null;
     if (ticket) session = http.takeTicket(ticket);
     else {
       const found = yield* Effect.promise(() => http.sessionFromBearer(source));
       session = found === "missing" ? null : found;
     }
     if (!session)
-      return reject(401, {
-        _tag: "EnvironmentAuthInvalidError",
-        code: "auth_invalid",
-        reason: ticket ? "invalid_credential" : "missing_credential",
-        traceId: "unavailable",
-      });
+      return reject(401, authInvalidBody(ticket ? "invalid_credential" : "missing_credential"));
     const bound = session;
     const ackWindow = Math.min(4, Math.max(1, Number(url.searchParams.get("ackWindow") ?? "1") || 1));
     const splitFrames = url.searchParams.has("frameParts");
@@ -59,6 +52,10 @@ export function socketRoute(gateway: Gateway, http: T3Http) {
         return out;
       }),
     );
+    const expiresAt = session.expiresAt.getTime();
+    const expired = Effect.gen(function* () {
+      while (Date.now() < expiresAt) yield* Effect.sleep(Math.min(expiresAt - Date.now(), MAX_SLEEP_MS));
+    });
     const revoked = yield* Deferred.make<void>();
     const unregister = http.registerSocket(bound.connectionId, () => {
       Deferred.doneUnsafe(revoked, Effect.void);
@@ -82,7 +79,7 @@ export function socketRoute(gateway: Gateway, http: T3Http) {
           },
         }),
       ),
-      Effect.raceFirst(Deferred.await(revoked).pipe(Effect.as(HttpServerResponse.empty()))),
+      Effect.raceFirst(Effect.race(Deferred.await(revoked), expired).pipe(Effect.as(HttpServerResponse.empty()))),
     );
   }).pipe(Effect.provide(RpcSerialization.layerJson));
 }

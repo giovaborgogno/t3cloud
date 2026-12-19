@@ -14,6 +14,10 @@ const child = spawn(binary, args, { stdio: ["pipe", "pipe", "inherit"] });
 const send = (message) => child.stdin.write(JSON.stringify(message) + "\n");
 const queued = [];
 let ready = false;
+const release = () => {
+  ready = true;
+  for (const request of queued.splice(0)) send(request);
+};
 let initializing = false;
 const input = createInterface({ input: process.stdin });
 input.on("line", (line) => {
@@ -24,7 +28,12 @@ input.on("line", (line) => {
   } else if (request.method === "initialized" && !initializing) {
     initializing = true;
     send(request);
-    send({ id: login, method: "account/login/start", params: { type: "chatgptAuthTokens", ...credentials() } });
+    try {
+      send({ id: login, method: "account/login/start", params: { type: "chatgptAuthTokens", ...credentials() } });
+    } catch (error) {
+      console.error(error.message);
+      release();
+    }
   } else if (ready) send(request);
   else queued.push(request);
 });
@@ -35,10 +44,15 @@ createInterface({ input: child.stdout }).on("line", (line) => {
       child.kill();
       process.exit(1);
     }
-    ready = true;
-    for (const request of queued.splice(0)) send(request);
+    release();
   } else if (message.method === "account/chatgptAuthTokens/refresh") {
-    const next = credentials();
+    let next;
+    try {
+      next = credentials();
+    } catch (error) {
+      send({ id: message.id, error: { code: -32000, message: error.message } });
+      return;
+    }
     if (message.params?.previousAccountId && message.params.previousAccountId !== next.chatgptAccountId)
       send({ id: message.id, error: { code: -32000, message: "Account changed" } });
     else send({ id: message.id, result: next });

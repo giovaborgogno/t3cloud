@@ -17,6 +17,21 @@ function open(key: Buffer, sealed: Buffer, context: string) {
   return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]);
 }
 
+export const purpose = {
+  sandboxAccount: "sandbox-account",
+  credential: (name: string) => `credential:${name}`,
+  variable: (environmentId: string, name: string) => `variable:${environmentId}:${name}`,
+  threadTitle: (threadId: string) => `thread-title:${threadId}`,
+  sandboxToken: (sandboxId: string) => `sandbox-token:${sandboxId}`,
+  githubAccount: (owner: AccountOwner) => JSON.stringify(["github", owner.organizationId, owner.userId]),
+  providerAccount: (owner: AccountOwner, provider: string) => JSON.stringify([owner.organizationId, owner.userId, provider]),
+};
+
+interface AccountOwner {
+  readonly organizationId: string;
+  readonly userId: string;
+}
+
 export class MasterKeyMissing extends Error {
   constructor() {
     super(

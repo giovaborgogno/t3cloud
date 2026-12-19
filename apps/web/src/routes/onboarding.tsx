@@ -15,7 +15,7 @@ import { Input } from "../components/ui/input.tsx";
 import { Spinner } from "../components/ui/spinner.tsx";
 import { ErrorState, Loading } from "../components/ui/states.tsx";
 import { useOp, useOpMutation } from "../lib/api.ts";
-import { isBuilding } from "../lib/build.ts";
+import { buildState, isBuilding } from "../lib/build.ts";
 import { cn } from "../lib/cn.ts";
 import { providerLabels } from "../lib/draft.ts";
 import { apiKeys, isFirstEnvironment, setupStage, type Agent } from "../lib/onboarding.ts";
@@ -232,7 +232,7 @@ export function OnboardingPage() {
             <div className="flex items-center gap-2.5 py-3.5">
               <Box className="size-5" /><span className="mr-auto font-medium">{env.name}</span>
               {ready ? <><span className="text-muted-foreground">Ready</span><Check className="size-4 text-success" /></>
-                : stage.step === "building" ? <><span className="text-muted-foreground">{env.build?.status === "queued" ? "Queued" : "Building"}</span><Spinner /></>
+                : stage.step === "building" ? <><span className="text-muted-foreground">{buildState(env.build ?? null).label}</span><Spinner /></>
                 : <span className="text-danger">{env.build?.status === "failed" ? "Build failed" : "Not ready"}</span>}
             </div>
             {ready && paired && <div className="flex items-center gap-2.5 py-3.5">
