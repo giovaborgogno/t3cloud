@@ -74,7 +74,11 @@ form { width: min(100%, 446px); margin: clamp(24px, 3.6svh, 40px) auto 0 }
   box-shadow: 0 5px 14px #375c9310, 0 1px 2px #2646750e;
 }
 .signup:focus-within { border-color: #537db9; box-shadow: 0 0 0 3px #598bd422 }
-input { width: 100%; min-width: 0; padding: 0 16px; font-size: 16px; height: 46px; outline: none }
+input { width: 100%; min-width: 0; padding: 0 16px; font-size: 16px; height: 46px; border-radius: 50px }
+.signup input:focus { outline: none }
+@media (forced-colors: active) {
+  .signup:focus-within { outline: 2px solid Highlight }
+}
 input::placeholder { color: #65758b }
 .signup button {
   height: 48px;
