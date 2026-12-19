@@ -22,7 +22,7 @@
   transition: opacity .35s;
   opacity: .85;
 }
-.steps article > span { font: 500 14px/1 ui-monospace, monospace; color: #34669a; letter-spacing: .04em; display: flex; gap: 12px; align-items: center }
+.steps article > span { font: 500 14px/1 ui-monospace, monospace; color: #285682; letter-spacing: .04em; display: flex; gap: 12px; align-items: center }
 .steps article > span::after { content: ""; width: 48px; height: 1px; background: #648bb9; transform-origin: left; transform: scaleX(.25); transition: transform .5s var(--ease) }
 [data-step="0"] article:first-child, [data-step="1"] article:nth-child(2), [data-step="2"] article:last-child { opacity: 1 }
 [data-step="0"] article:first-child > span::after, [data-step="1"] article:nth-child(2) > span::after, [data-step="2"] article:last-child > span::after { transform: none }

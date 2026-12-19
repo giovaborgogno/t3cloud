@@ -12,7 +12,7 @@ button { cursor: pointer; font-weight: 530; white-space: nowrap; transition: bac
   isolation: isolate;
   position: relative;
   overflow: hidden;
-  min-height: 100svh;
+  min-height: max(100svh, 50vw);
   padding: clamp(35px, 6.8svh, 106px) 16px max(232px, 36svh);
   background: linear-gradient(#f7fbff, #e4f2ff 40%);
   text-align: center;
@@ -24,10 +24,19 @@ button { cursor: pointer; font-weight: 530; white-space: nowrap; transition: bac
   left: 50%;
   transform: translateX(-50%);
   width: max(100%, 1060px);
-  height: 55%;
+  aspect-ratio: 640 / 260;
+  max-height: 55%;
   image-rendering: pixelated;
 }
-.harbor img { display: block; width: 100%; height: 100% }
+.harbor img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center bottom;
+  mask-image: linear-gradient(transparent, black 20%);
+}
 .harbor div {
   position: absolute;
   height: 45%;
@@ -104,7 +113,7 @@ form.joined [role=status] { display: grid; place-items: center; color: var(--ink
   .brand svg { width: 26px }
   h1 { font-size: 9.25vw; line-height: 1.06; letter-spacing: -.056em; margin-top: 5.7svh }
   .hero p { font-size: 16px; max-width: 23em; margin-top: 18px }
-  .harbor { width: min(196%, 920px); height: 50% }
+  .harbor { width: min(196%, 920px); max-height: 50% }
   .harbor div { height: 40%; bottom: 16% }
   .signup button { font-size: 14px; padding: 0 15px; height: 44px; gap: 6px }
   input { height: 44px; padding: 0 11px }
