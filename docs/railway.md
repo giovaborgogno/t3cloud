@@ -63,9 +63,11 @@ Open the HTTPS URL, sign in, enter your E2B key, connect Codex or Claude Code, t
 Code. Send a test message in the default project. The CLI binaries run on the hub for
 account sign-in and renewal. Each thread runs in its own E2B sandbox.
 
-For code updates, wait for builds and active turns to finish, then run `railway up --service berth`
-again. Review `railway config plan` and apply only when the infrastructure changes. Back up
-Postgres before upgrades. A restart drops existing WebSocket connections.
+The service builds from `main` of the repository named in the Railway configuration, so every
+push to `main` deploys. Railway's GitHub App needs access to that repository; a fork changes the
+`github(...)` source first. `railway up --service berth` still uploads a local checkout. Review
+`railway config plan` and apply only when the infrastructure changes. Back up Postgres before
+upgrades. A restart drops existing WebSocket connections.
 
 ## Free plan limits
 

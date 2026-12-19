@@ -26,9 +26,10 @@ The regular Docker target omits the login binaries.
 
 ## Try it privately
 
-1. Use a private Berth deployment you control with closed signup. Set
-   `BERTH_PERSONAL_PROVIDERS=1` on the server. This experiment defaults to off and
-   stays off with open signup. Only use trusted environments, templates and code.
+1. Set `BERTH_PERSONAL_PROVIDERS=1` on the server. This experiment defaults to off.
+   It also works with open signup: each person connects their own accounts in their own
+   organization, and the sign-in CLIs run on the hub. Only use trusted environments,
+   templates and code.
    Outside Docker, install the official Codex and Claude Code CLIs on the server's PATH.
    Connecting an account does not provision an E2B sandbox. Threads still use E2B.
 2. Choose an agent during first setup or open **Credentials → Personal accounts**.

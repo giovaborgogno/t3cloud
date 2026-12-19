@@ -97,9 +97,8 @@ describe("each sign-up gets its own organization", () => {
 });
 
 describe("the REST API keeps organizations apart", () => {
-  test("open sign-up disables personal provider accounts even with opt-in", async () => {
-    expect(await bob.client.call(Ops.providersList, {})).toEqual({ enabled: false, connected: [] });
-    await refused(bob.client.call(Ops.providersAuth, { provider: "codex", action: "start" }), ["forbidden"]);
+  test("open sign-up keeps personal provider accounts per person when opted in", async () => {
+    expect(await bob.client.call(Ops.providersList, {})).toEqual({ enabled: true, connected: [] });
   });
 
   test("Bob sees none of Alice's things", async () => {

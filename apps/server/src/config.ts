@@ -45,7 +45,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     google: pair(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
     github: pair(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET),
     sandboxProvider: env.BERTH_SANDBOX === "local" ? "local" : "e2b",
-    personalProviders: env.BERTH_PERSONAL_PROVIDERS === "1" && env.BERTH_SIGNUP !== "open",
+    personalProviders: env.BERTH_PERSONAL_PROVIDERS === "1",
     deploymentE2bKey: env.E2B_API_KEY || null,
     e2bTemplate: env.BERTH_E2B_TEMPLATE ?? "berth-t3-0-1-16",
     localSandboxBase: env.BERTH_LOCAL_SANDBOX_DIR ?? "/tmp/berth-local-sandboxes",

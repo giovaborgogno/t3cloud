@@ -1,8 +1,9 @@
-import { defineRailway, postgres, project, service } from "railway/iac";
+import { defineRailway, github, postgres, project, service } from "railway/iac";
 
 export default defineRailway(() => {
   const database = postgres("Postgres");
   const berth = service("berth", {
+    source: github("giovaborgogno/berth", { branch: "main" }),
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     replicas: 1,
     deploy: {
@@ -17,7 +18,7 @@ export default defineRailway(() => {
       DATABASE_URL: database.env.DATABASE_URL,
       BERTH_URL: "https://${{RAILWAY_PUBLIC_DOMAIN}}",
       BERTH_MASTER_KEY: { generator: "${{secret(64)}}" },
-      BERTH_SIGNUP: "closed",
+      BERTH_SIGNUP: "open",
       BERTH_PERSONAL_PROVIDERS: "1",
     },
   });
