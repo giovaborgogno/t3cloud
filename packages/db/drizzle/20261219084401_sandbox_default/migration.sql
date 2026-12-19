@@ -1,0 +1,1 @@
+ALTER TABLE "environment" ALTER COLUMN "resources" SET DEFAULT '{"cpus":4,"memoryGb":8,"diskGb":10}';

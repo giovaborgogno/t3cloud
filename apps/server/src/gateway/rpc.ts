@@ -1,16 +1,18 @@
 import * as Effect from "effect/Effect";
+import * as PubSub from "effect/PubSub";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import { BerthError } from "@berth/contract";
-import * as schema from "../db/schema.ts";
-import { threadIdFromPath, threadRoot, type Fleet } from "../core/fleet.ts";
+import * as schema from "@berth/db/schema";
+import { threadIdFromPath, threadRoot, type Fleet, type ProviderStatus } from "../core/fleet.ts";
 import { assetThread, wrapAssetUrl } from "./assets.ts";
 import { defaultEnvironmentRoot, projectIdFromPath, projectsOf, resolveProject } from "../core/projects.ts";
 import type { Services } from "../core/services.ts";
 import type { ShellItem } from "../core/shell.ts";
-import { fromJson } from "../core/t3codec.ts";
+import { projectProviderSettings, providerCatalog } from "./providers.ts";
+import { fromJson, toJson } from "../core/t3codec.ts";
 import inventory from "./inventory.json" with { type: "json" };
 import { descriptor } from "./descriptor.ts";
 
@@ -225,37 +227,23 @@ export class Gateway {
     return row ?? null;
   }
 
-  async providers(organizationId: string) {
-    const builds = await this.svc.db
-      .select({ manifest: schema.build.manifest, environmentId: schema.build.environmentId })
-      .from(schema.build)
-      .where(and(eq(schema.build.organizationId, organizationId), eq(schema.build.status, "ready")))
-      .orderBy(desc(schema.build.number));
-    const seen = new Map<string, unknown>();
-    for (const build of builds) {
-      const providers = (build.manifest as { providers?: Array<Record<string, unknown>> } | null)?.providers ?? [];
-      for (const provider of providers) {
-        const id = String(provider.instanceId);
-        if (!seen.has(id)) seen.set(id, provider);
-      }
-    }
-    if (seen.size) return [...seen.values()];
-    return [
-      {
-        instanceId: "codex",
-        driver: "codex",
-        enabled: true,
-        installed: true,
-        version: null,
-        status: "warning",
-        message: "No environment has a ready build yet.",
-        auth: { status: "unknown" },
-        checkedAt: new Date().toISOString(),
-        models: [{ slug: "gpt-5", name: "GPT-5", isCustom: false, isDefault: true }],
-        slashCommands: [],
-        skills: [],
-      },
-    ];
+  private configStream(session: GatewaySession) {
+    const gateway = this;
+    return Stream.unwrap(Effect.gen(function* () {
+      const subscription = yield* PubSub.subscribe(gateway.fleet.shells.configuration);
+      const snapshot = () => Effect.promise(async () => ({ version: 1, type: "snapshot", config: await gateway.config(session) }));
+      const changes = Stream.fromSubscription(subscription).pipe(
+        Stream.filter((event) => event.organizationId === session.organizationId && (!event.userId || event.userId === session.userId)),
+        Stream.filterEffect(() => Effect.promise(() => gateway.stillMember(session))),
+        Stream.mapEffect((event): Effect.Effect<unknown> => event.userId
+          ? Effect.promise(async () => ({
+              version: 1, type: "providerStatuses",
+              payload: { providers: await providerCatalog(gateway.svc, gateway.fleet, session) },
+            }))
+          : snapshot()),
+      );
+      return Stream.concat(Stream.fromEffect(snapshot()), changes);
+    }));
   }
 
   async config(session: GatewaySession) {
@@ -273,7 +261,7 @@ export class Gateway {
       keybindingsConfigPath: "/berth/keybindings.json",
       keybindings: [],
       issues: [],
-      providers: await this.providers(session.organizationId),
+      providers: await providerCatalog(this.svc, this.fleet, session),
       availableEditors: [],
       observability: {
         logsDirectoryPath: "/berth/logs",
@@ -281,7 +269,7 @@ export class Gateway {
         otlpTracesEnabled: false,
         otlpMetricsEnabled: false,
       },
-      settings: {},
+      settings: await projectProviderSettings(this.svc, session.organizationId),
     };
   }
 
@@ -427,22 +415,7 @@ export class Gateway {
       .catch((error) => {
         throw toDenied(error);
       });
-    const strategy = payload.workspaceStrategy as { type?: string; branch?: string } | undefined;
-    const request = {
-      ...payload,
-      threadId,
-      workspaceStrategy: {
-        type: "existing_worktree",
-        worktreePath: started.worktreePath,
-        ...(strategy?.branch ? { branch: strategy.branch } : {}),
-      },
-    };
-    try {
-      return await Effect.runPromise(started.client["orchestration.launchThread"]!(request) as Effect.Effect<unknown, unknown>);
-    } catch (error) {
-      await this.fleet.deleteThread(threadId).catch(() => undefined);
-      throw error;
-    }
+    return this.fleet.launchThread(started, threadId, payload);
   }
 
   private native(session: GatewaySession, method: string, payload: Record<string, unknown>): unknown {
@@ -472,12 +445,7 @@ export class Gateway {
       case "server.getConfig":
         return Effect.promise(() => this.config(session));
       case "subscribeServerConfig":
-        return Stream.concat(
-          Stream.fromEffect(
-            Effect.promise(async () => ({ version: 1, type: "snapshot", config: await this.config(session) })),
-          ),
-          Stream.never,
-        );
+        return this.configStream(session);
       case "subscribeServerLifecycle": {
         const environment = descriptor(this.svc.config);
         return Stream.concat(
@@ -489,13 +457,23 @@ export class Gateway {
         );
       }
       case "server.getSettings":
-        return Effect.succeed({});
+        return Effect.promise(() => projectProviderSettings(this.svc, session.organizationId));
       case "server.updateSettings":
         return Effect.fail(
           denied("berth: provider settings belong to the environment. Change them in berth, not in T3 Code."),
         );
       case "server.refreshProviders":
-        return Effect.promise(async () => ({ providers: await this.providers(session.organizationId) }));
+        return Effect.gen({ self: this }, function* () {
+          const cwd = typeof payload.cwd === "string" ? payload.cwd : undefined;
+          if (cwd && !safePath(cwd)) return yield* Effect.fail(denied("berth: invalid workspace path."));
+          const projectId = cwd && projectIdFromPath(cwd);
+          const project = projectId ? yield* Effect.promise(() => resolveProject(this.svc, session.organizationId, projectId)) : null;
+          if (projectId && !project) return yield* Effect.fail(denied("berth: that project is not yours."));
+          const providers = yield* Effect.promise(() => providerCatalog(this.svc, this.fleet, session, project?.environmentId));
+          if (project && payload.instanceId && !providers.some((p) => p.instanceId === payload.instanceId))
+            return yield* Effect.fail(denied("berth: this provider is disabled."));
+          return { providers };
+        });
       case "server.getProviderRuntimeModeLimits":
         return Effect.succeed({ limits: [] });
       case "server.probe":
@@ -529,6 +507,13 @@ export class Gateway {
     const stream = policy.stream;
     const payload = (rawPayload && typeof rawPayload === "object" ? rawPayload : {}) as Record<string, unknown>;
     if (JSON.stringify(rawPayload ?? null).length > MAX_PAYLOAD_BYTES) return this.deny(stream, "berth: the request is too large.");
+    if (method === "server.refreshProviders" && typeof payload.cwd === "string") {
+      const threadId = threadIdFromPath(payload.cwd);
+      if (threadId) {
+        if (!safePath(payload.cwd)) return this.deny(false, "berth: invalid workspace path.");
+        return this.refreshThreadProviders(session, threadId, payload.cwd, payload);
+      }
+    }
     if (method === "assets.createUrl") return this.assetUrl(session, method, payload);
     switch (policy.policy) {
       case "deny":
@@ -550,6 +535,23 @@ export class Gateway {
         return this.pathless(method, payload, policy, stream, path);
       }
     }
+  }
+
+  private refreshThreadProviders(session: GatewaySession, threadId: string, cwd: string, payload: Record<string, unknown>) {
+    return Effect.gen({ self: this }, function* () {
+      const own = yield* Effect.promise(() => this.ownThread(session, threadId));
+      if (!own?.root) return yield* Effect.fail(denied("berth: that thread is not yours."));
+      const enabled = yield* Effect.promise(() => this.allowedProviders(own.thread.environmentId));
+      if (typeof payload.instanceId === "string" && !enabled.has(payload.instanceId))
+        return yield* Effect.fail(denied("berth: this provider is disabled."));
+      const answer = yield* this.guardThread(session, threadId, "server.refreshProviders", payload, false, cwd) as Effect.Effect<{
+        providers: readonly { instanceId: string }[];
+      }, unknown>;
+      const visible = { providers: answer.providers.filter((provider) => enabled.has(provider.instanceId)) };
+      if (payload.fresh === true && !payload.workspaceSnapshotsOnDemand)
+        this.fleet.recordProviders(threadId, (toJson("server.refreshProviders", visible) as { providers: ProviderStatus[] }).providers);
+      return visible;
+    });
   }
 
   private assetUrl(session: GatewaySession, method: string, payload: Record<string, unknown>) {

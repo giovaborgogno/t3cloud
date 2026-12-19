@@ -1,6 +1,8 @@
 import {
   accountGet,
   accountSetSandboxKey,
+  environmentsGet,
+  environmentsList,
   apiKeysCreate,
   apiKeysDelete,
   apiKeysList,
@@ -42,7 +44,7 @@ function SandboxAccount() {
   const [apiKey, setApiKey] = useState("");
   const [saved, setSaved] = useState(false);
   const save = useOpMutation(accountSetSandboxKey, {
-    invalidates: [accountGet],
+    invalidates: [accountGet, environmentsList, environmentsGet],
     onSuccess: () => {
       setApiKey("");
       setSaved(true);

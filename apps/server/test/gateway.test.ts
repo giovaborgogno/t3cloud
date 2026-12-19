@@ -281,6 +281,13 @@ describe("threads", () => {
       (candidate) => candidate.title === "app",
     )!;
     const threadId = crypto.randomUUID();
+    const settings = (await rpc.call("server.getSettings", {})).exit!.value as {
+      projectSettingsOverrides: Record<string, { providerInstances: Record<string, { enabled: boolean }> }>;
+    };
+    expect(settings.projectSettingsOverrides[project.id].providerInstances.codex.enabled).toBe(true);
+    expect(settings.projectSettingsOverrides[project.id].providerInstances.claudeAgent.enabled).toBe(false);
+    const catalog = await rpc.call("server.refreshProviders", { cwd: "/berth/p/" + project.id });
+    expect((catalog.exit!.value as { providers: { instanceId: string }[] }).providers.map((p) => p.instanceId)).toEqual(["codex"]);
     const otherProvider = { ...launchPayload(project.id, threadId), modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-4-5" } };
     const refusedProvider = await rpc.call("orchestration.launchThread", otherProvider, 1, 60_000);
     expect(failureTag(refusedProvider)).toBe("EnvironmentAuthorizationError");
@@ -289,6 +296,14 @@ describe("threads", () => {
     decodes("orchestration.launchThread", launched.exit!.value);
     const worktree = (launched.exit!.value as { projection: { thread: { worktreePath: string } } }).projection.thread.worktreePath;
     expect(worktree).toContain(`/t/${threadId}/workspace/workspace`);
+
+    const refresh = await rpc.call("server.refreshProviders", { cwd: worktree }, 1, 60_000);
+    expect(refresh.exit?._tag).toBe("Success");
+    decodes("server.refreshProviders", refresh.exit!.value);
+    const providers = (refresh.exit!.value as { providers: { instanceId: string }[] }).providers;
+    expect(providers.map((provider) => provider.instanceId)).toEqual(["codex"]);
+    const disabled = await rpc.call("server.refreshProviders", { cwd: worktree, instanceId: "claudeAgent" });
+    expect(failureTag(disabled)).toBe("EnvironmentAuthorizationError");
 
     const taken = await rpc.call("orchestration.launchThread", launchPayload(project.id, threadId), 1, 60_000);
     expect(failureTag(taken)).toBe("EnvironmentAuthorizationError");

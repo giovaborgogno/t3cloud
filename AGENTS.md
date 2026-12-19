@@ -10,11 +10,13 @@ is a map. The design, and why it is this way, is in `docs/design/` (start at its
   is Better Auth at `/berth/auth`, `src/core` holds the use cases, the fleet of sandboxes
   and builds, `src/gateway` speaks T3's protocol (`/ws`, `/api`, `/oauth`,
   `/.well-known`) and decides every method by `inventory.json`, `src/sandbox` has the E2B
-  and local providers, `src/vault` the envelope encryption, `src/db` the Drizzle schema.
+  and local providers, `src/vault` the envelope encryption.
 - `apps/cli`: the `berth` command and `berth mcp`, both generated from the operations.
 - `apps/web`: the UI (Vite, React, TanStack, shadcn on Base UI), served by the server.
 - `packages/contract`: operations, schemas, errors and the SDK (`BerthClient`). Every
   client (UI, CLI, MCP, other agents) goes through it.
+- `packages/db`: Postgres client, Drizzle schema, relations and migrations. The server
+  opens the connection and applies migrations on startup.
 - `t3/`: T3 Code's contracts vendored at `T3_PIN`. Never edit; run `bun run t3:vendor`.
 - `docs/reference/`: generated operation catalog and OpenAPI. Never edit; run
   `bun run generate`.
@@ -22,6 +24,7 @@ is a map. The design, and why it is this way, is in `docs/design/` (start at its
 ## Commands
 
 - `bun run setup` once: installs, writes `.env` with a new master key, starts Postgres.
+- `bun run db:generate` generates a migration under `packages/db/drizzle` after schema changes.
 - `bun run dev`: the server on :8787. `BERTH_SANDBOX=local` runs sandboxes as local
   processes, so everything except E2B itself works without a key.
 - `bun run check`: types, the no-comments rule, generated files, the T3 pin and inventory,

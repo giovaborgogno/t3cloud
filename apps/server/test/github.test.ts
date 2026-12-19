@@ -1,0 +1,178 @@
+import { expect, test } from "bun:test";
+import * as Ops from "@berth/contract";
+import { readFileSync } from "node:fs";
+import { githubName } from "../src/core/github.ts";
+import { startHarness } from "./harness.ts";
+import { readyEnvironment } from "./t3.ts";
+import { mockGitHub } from "./fixtures/github.ts";
+
+test("GitHub names are exact and never match other hosts or URL credentials", () => {
+  expect(githubName("https://github.com/Octo/Demo.git")).toBe("octo/demo");
+  expect(githubName("octo/demo")).toBe("octo/demo");
+  for (const url of ["https://github.com.evil.org/octo/demo", "https://github.com@evil.org/octo/demo", "octo/demo/sub", "http://github.com/octo/demo"])
+    expect(githubName(url)).toBeUndefined();
+});
+
+test("private app registration, one personal login, read-only clone and personal Git and gh after wake", async () => {
+  const h = await startHarness({ BERTH_SIGNUP: "open" });
+  try {
+    const mock = mockGitHub();
+    Object.assign(h.berth.fleet.github, { request: mock.request });
+    const alice = await h.signUp("octo@example.com");
+    const bob = await h.signUp("bob@example.com");
+    const { client } = alice;
+    const auth = (input: Ops.InputOf<typeof Ops.githubAuth>) => client.call(Ops.githubAuth, input);
+    const registration = await auth({ action: "register" });
+    const state = new URL(registration.url!).searchParams.get("state")!;
+    const manifest = JSON.parse(registration.manifest!);
+    expect(manifest).not.toHaveProperty("hook_attributes");
+    expect(manifest).toMatchObject({
+      url: h.url, redirect_url: h.url + "/github",
+      public: false, setup_url: h.url + "/github", callback_urls: [h.url + "/github"],
+      default_permissions: { pull_requests: "write", actions: "write", checks: "read" },
+    });
+    const complete = { action: "complete" as const, state, code: "registration" };
+    await expect(bob.client.call(Ops.githubAuth, complete)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(await auth(complete)).toEqual({ url: "https://github.com/apps/berth-demo/installations/new" });
+    await expect(auth(complete)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(await bob.client.call(Ops.repositoriesAvailable, {})).toEqual([]);
+    expect(await client.call(Ops.repositoriesAvailable, {})).toEqual([]);
+    const { url } = await auth({ action: "identify" });
+    const params = new URL(url!).searchParams;
+    const oauth = { action: "complete" as const, state: params.get("state")!, code: "sample" };
+    await expect(bob.client.call(Ops.githubAuth, oauth)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(await auth(oauth)).toEqual({});
+    expect((await client.call(Ops.githubStatus, {})).manageUrl).toBe("https://github.com/settings/installations/27");
+    expect(mock.challenge).toBe(params.get("code_challenge")!);
+    await expect(auth(oauth)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(await client.call(Ops.repositoriesAvailable, { query: "DEMO" })).toHaveLength(1);
+    expect((await client.call(Ops.repositoriesAvailable, {})).map((repo) => repo.fullName)).toEqual(["octo/demo", "octo/other"]);
+    const status = await client.call(Ops.githubStatus, {});
+    expect(status).toMatchObject({ login: "octo", manageUrl: "https://github.com/settings/installations/27" });
+    expect((await bob.client.call(Ops.githubStatus, {})).login).toBeNull();
+    await bob.client.call(Ops.githubAuth, { action: "disconnect" });
+    const { db, provider } = h.berth.services;
+    expect(JSON.stringify(await db.$client`select * from github_account`)).not.toMatch(/ghu_|ghr_|client-secret|PRIVATE KEY/);
+    await client.call(Ops.credentialsSet, { name: "GITHUB_TOKEN", value: "ghp_manual" });
+    const exec = provider.exec.bind(provider);
+    provider.exec = async (account, ref, command, opts) => {
+      if (command.includes("git clone -q")) {
+        const root = provider.root(ref);
+        command = "cd " + root + "/build/workspace && git init -q demo && cd demo && git remote add origin https://github.com/octo/demo.git && git commit --allow-empty -qm initial";
+      }
+      return exec(account, ref, command, opts);
+    };
+    const env = await readyEnvironment(alice, "personal", {
+      repositories: [{ url: "octo/demo" }],
+      setupScript: `set -e
+test "$GITHUB_TOKEN" = ghs_read
+test -z "$GH_TOKEN"
+printf 'protocol=https\\nhost=github.com\\n\\n' | git credential fill | grep -q password=ghs_read
+! printf 'protocol=https\\nhost=example.org\\n\\n' | git credential fill 2>/dev/null
+echo "$GITHUB_TOKEN"`,
+    });
+    expect(JSON.stringify(await db.$client`select text from build_log`)).not.toContain("ghs_read");
+    expect(mock.tokenRequests.at(-1)).toEqual({ repository_ids: [41], permissions: { contents: "read" } });
+    const org = (await client.call(Ops.accountGet, {})).organization.id;
+    const threadId = crypto.randomUUID();
+    const started = await h.berth.fleet.startThread({
+      userId: alice.userId, organizationId: org, environmentId: env.id, projectId: env.repositories[0].id, threadId,
+    });
+    const account = await h.berth.fleet.account(org);
+    const ref = (await provider.list(account)).find((item) => item.metadata.berthThread === threadId)!.ref;
+    const root = provider.root(ref);
+    expect(readFileSync(root + "/env", "utf8")).not.toMatch(/gh[upsr]_/);
+    expect(JSON.parse(readFileSync(root + "/github/tokens", "utf8"))).toEqual({ "*": "ghu_renewed" });
+    expect(mock.renewals).toBe(1);
+    const check = async () => {
+      const result = await exec(account, ref, `set -e
+. ${root}/env
+cd ${started.worktreePath}
+git config user.email
+printf 'protocol=https\\nhost=github.com\\npath=octo/demo.git\\n\\n' | git credential fill
+printf 'protocol=https\\nhost=github.com\\npath=octo/other.git\\n\\n' | git credential fill | grep -q password=ghu_renewed
+! printf 'protocol=https\\nhost=example.org\\npath=octo/demo.git\\n\\n' | git credential fill 2>/dev/null
+cd /
+export BERTH_GH=/usr/bin/env
+gh | grep '^GH_TOKEN='`);
+      expect(result.stderr).toBe("");
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain("23+octo@users.noreply.github.com");
+      expect(result.stdout).toContain("password=ghu_renewed");
+      expect(result.stdout).toContain("GH_TOKEN=ghu_renewed");
+    };
+    await check();
+    await client.call(Ops.threadsSleep, { id: threadId });
+    await client.call(Ops.threadsWake, { id: threadId });
+    await check();
+    expect(mock.logins).toBe(1);
+    await auth({ action: "disconnect" });
+    expect(mock.revoked).toBe(true);
+    expect(readFileSync(root + "/github/tokens", "utf8")).toBe("{}");
+    expect((await client.call(Ops.githubStatus, {})).app).toBeNull();
+    await client.call(Ops.threadsSleep, { id: threadId });
+    await client.call(Ops.threadsWake, { id: threadId });
+    expect(readFileSync(root + "/github/tokens", "utf8")).toBe("{}");
+  } finally {
+    await h.close();
+  }
+}, 120_000);
+
+test("a private app can be registered in an organization as an advanced option", async () => {
+  const h = await startHarness();
+  try {
+    const { client } = await h.signUp("owner@example.com");
+    const start = await client.call(Ops.githubAuth, { action: "register", organization: "team" });
+    expect(new URL(start.url!).pathname).toBe("/organizations/team/settings/apps/new");
+    expect(JSON.parse(start.manifest!).public).toBe(false);
+    expect(await client.call(Ops.githubStatus, {})).toMatchObject({ visibility: "private" });
+  } finally {
+    await h.close();
+  }
+}, 60_000);
+
+test("one public app login covers all user installations while builds stay scoped", async () => {
+  const h = await startHarness({ BERTH_GITHUB_APP_VISIBILITY: "public" });
+  try {
+    const mock = mockGitHub();
+    const { github } = h.berth.fleet;
+    Object.assign(github, { request: mock.request });
+    const { client, userId } = await h.signUp("owner@example.com");
+    const { organization } = await client.call(Ops.accountGet, {});
+    const owner = { userId, organizationId: organization.id };
+    async function complete(input: Ops.InputOf<typeof Ops.githubAuth>) {
+      const result = await client.call(Ops.githubAuth, input);
+      if (input.action === "register") expect(JSON.parse(result.manifest!).public).toBe(true);
+      const state = new URL(result.url!).searchParams.get("state")!;
+      return client.call(Ops.githubAuth, { action: "complete", code: input.action === "register" ? "registration" : "oauth", state });
+    }
+    await expect(client.call(Ops.githubAuth, { action: "register", organization: "team" })).rejects.toMatchObject({ code: "invalid_input" });
+    await complete({ action: "register" });
+    expect(await client.call(Ops.repositoriesAvailable, {})).toEqual([]);
+    await complete({ action: "identify" });
+    const available = await client.call(Ops.repositoriesAvailable, {});
+    expect(available.map((repo) => repo.fullName)).toEqual(["octo/demo", "octo/other", "team/private"]);
+    const settings = {
+      name: "multi", setupScript: "", variables: [], providers: { enabled: [] },
+      network: { mode: "full" as const, packageManagers: false, hosts: [] },
+      repositories: ["octo/other", "team/private"].map((url) => ({ url, id: url, folder: url.split("/")[1], ref: null })),
+    };
+    const env = {};
+    const tokens = await github.build(owner, settings, env, []);
+    expect(tokens).toEqual({ "octo/other": "ghs_read", "team/private": "ghs_team" });
+    expect(env).toEqual({});
+    expect(mock.tokenRequests).toEqual([42, 43].map((id) => ({ repository_ids: [id], permissions: { contents: "read" } })));
+    const binding = await github.bind(owner, {});
+    expect((await github.lease(owner, binding!)).tokens).toEqual({ "*": "ghu_renewed" });
+    expect((await github.lease({ ...owner, userId: "other" }, binding!)).tokens).toEqual({});
+    mock.teamAccess = false;
+    const remaining: string[] = [];
+    await github.build(owner, settings, {}, remaining);
+    expect(remaining).toEqual(["ghs_read"]);
+    expect(mock.tokenRequests.slice(2)).toEqual([{ repository_ids: [42], permissions: { contents: "read" } }]);
+    expect(mock.logins).toBe(1);
+    expect(mock.renewals).toBe(1);
+  } finally {
+    await h.close();
+  }
+}, 60_000);

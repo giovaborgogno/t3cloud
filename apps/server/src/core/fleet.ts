@@ -3,15 +3,19 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { BerthError } from "@berth/contract";
-import * as schema from "../db/schema.ts";
-import type { BuildSettings } from "../db/schema.ts";
+import * as schema from "@berth/db/schema";
+import type { BuildSettings } from "@berth/db/schema";
 import type { SandboxAccount, SandboxProvider } from "../sandbox/provider.ts";
 import { SandboxCommandFailed } from "../sandbox/provider.ts";
 import { connectUpstream, shellQuote, untilHttp, type T3Client, type Upstream } from "../sandbox/upstream.ts";
+import { GitHub, type GitHubBinding } from "./github.ts";
+import { PersonalProviders, type CodexBinding } from "./personal-providers.ts";
 import { allowOut } from "./network.ts";
 import { toJson } from "./t3codec.ts";
 import type { Services } from "./services.ts";
 import { storableShell, type ShellHub } from "./shell.ts";
+
+export const MISSING_SANDBOX_KEY = "This organization has no E2B API key. Set one in Settings (or with `berth account set-sandbox-key`).";
 
 const T3_PORT = 3773;
 const KEEP_ALIVE_MS = 120_000;
@@ -23,7 +27,22 @@ export interface BuildManifest {
   readonly repositories: ReadonlyArray<{ id: string; folder: string; branch: string | null; head: string | null }>;
 }
 
+export type ProviderStatus = {
+  instanceId: string;
+  installed: boolean;
+  version: string | null;
+  status: string;
+  auth: { status: string };
+  checkedAt: string;
+  models: readonly unknown[];
+};
+type ThreadOwner = Pick<typeof schema.thread.$inferSelect, "organizationId" | "ownerUserId" | "environmentId" | "createdAt">;
+
+type GitHubSession = { binding: GitHubBinding; userId: string; organizationId: string; ref: string; expiresAt: number };
+
 interface Awake {
+  readonly thread: ThreadOwner;
+  providers: ProviderStatus[];
   readonly threadId: string;
   readonly sandboxId: string;
   readonly organizationId: string;
@@ -31,6 +50,8 @@ interface Awake {
   lastActivity: number;
   lastKeepAlive: number;
   activeRun: boolean;
+  codex: CodexBinding | null;
+  github: GitHubSession | null;
 }
 
 const SANDBOX_USER = "user";
@@ -59,9 +80,19 @@ const envFile = (values: Record<string, string>) =>
     .map(([name, value]) => `export ${name}=${shellQuote(value)}\n`)
     .join("");
 
+const githubScript = Bun.file(new URL("../sandbox/agents/github.mjs", import.meta.url));
+
 const GIT_CREDENTIAL_SCRIPT = `#!/bin/sh
+[ "$1" = get ] || exit 0
+while IFS='=' read -r field value; do
+  case "$field" in
+    protocol) protocol=$value ;;
+    host) host=$value ;;
+  esac
+done
+[ "$protocol" = https ] && [ "$host" = github.com ] || exit 0
 token="\${GITHUB_TOKEN:-$GH_TOKEN}"
-[ "$1" = get ] && [ -n "$token" ] && printf 'username=x-access-token\\npassword=%s\\n' "$token"
+[ -n "$token" ] && printf 'username=x-access-token\\npassword=%s\\n' "$token"
 exit 0
 `;
 
@@ -80,10 +111,17 @@ export class Fleet {
     return () => this.goneListeners.delete(listener);
   }
 
+  readonly providers: PersonalProviders;
+  readonly github: GitHub;
+
   constructor(
     private readonly svc: Services,
     readonly shells: ShellHub,
-  ) {}
+  ) {
+    this.github = new GitHub(svc);
+    this.providers = new PersonalProviders(svc, (org) => this.account(org),
+      (owner) => shells.configChanged(owner.organizationId, owner.userId));
+  }
 
   async boot() {
     await this.svc.db
@@ -99,6 +137,7 @@ export class Fleet {
 
   async stop() {
     if (this.timer) clearInterval(this.timer);
+    await this.providers.expire(true);
     await Promise.race([Promise.allSettled([...this.builds.values()]), Bun.sleep(15_000)]);
     for (const awake of [...this.awake.values()]) await awake.upstream.close().catch(() => undefined);
     this.awake.clear();
@@ -116,10 +155,7 @@ export class Fleet {
     }
     if (this.svc.config.signup === "closed" && this.svc.config.deploymentE2bKey)
       return { provider: "e2b", apiKey: this.svc.config.deploymentE2bKey };
-    throw new BerthError(
-      "sandbox_account_missing",
-      "This organization has no E2B API key. Set one in Settings (or with `berth account set-sandbox-key`).",
-    );
+    throw new BerthError("sandbox_account_missing", MISSING_SANDBOX_KEY);
   }
 
   async sandboxLimits(organizationId: string) {
@@ -170,6 +206,7 @@ export class Fleet {
   }
 
   async startBuild(organizationId: string, environmentId: string, userId: string | null) {
+    const account = await this.account(organizationId);
     const [running] = await this.svc.db
       .select()
       .from(schema.build)
@@ -222,7 +259,7 @@ export class Fleet {
       })
       .returning();
     const build = created!;
-    const run = this.runBuild(build)
+    const run = this.runBuild(build, account)
       .catch((error) => console.error(`[berth] build ${build.id} could not record its result`, error))
       .finally(() => this.builds.delete(build.id));
     this.builds.set(build.id, run);
@@ -240,7 +277,7 @@ export class Fleet {
     await this.svc.db.insert(schema.buildLog).values(lines.map((line) => ({ buildId, text: line.slice(0, 4000) })));
   }
 
-  private async runBuild(build: typeof schema.build.$inferSelect) {
+  private async runBuild(build: typeof schema.build.$inferSelect, account: SandboxAccount) {
     const provider = this.svc.provider;
     const settings = build.settings;
     let ref: string | null = null;
@@ -263,7 +300,6 @@ export class Fleet {
         .update(schema.build)
         .set({ status: "running", startedAt: new Date() })
         .where(eq(schema.build.id, build.id));
-      const account = await this.account(build.organizationId);
       const template = await this.svc.provider.prepare(
         account,
         this.svc.config.e2bTemplate,
@@ -293,6 +329,16 @@ export class Fleet {
       const root = provider.root(ref);
       const workspace = `${root}/build/workspace`;
       const env = await this.sandboxEnv(build.organizationId, settings, build.environmentId, secrets);
+      const githubTokens = build.startedBy
+        ? await this.github.build({ organizationId: build.organizationId, userId: build.startedBy }, settings, env, secrets)
+        : undefined;
+      if (githubTokens) {
+        const dir = root + "/build-github";
+        const created = await provider.exec(account, ref, "mkdir -m 700 " + shellQuote(dir));
+        if (created.exitCode) throw new SandboxCommandFailed("prepare GitHub credentials", created);
+        await provider.writeFile(account, ref, dir + "/credential", await githubScript.text());
+        await provider.writeFile(account, ref, dir + "/tokens", JSON.stringify(githubTokens));
+      }
       await provider.writeFile(account, ref, `${root}/env`, envFile(env));
       await provider.writeFile(account, ref, `${root}/git-credential`, GIT_CREDENTIAL_SCRIPT);
       const run = async (label: string, command: string, timeoutMs?: number, asRoot = false) => {
@@ -309,7 +355,11 @@ export class Fleet {
         "prepare",
         [
           `chmod +x ${root}/git-credential`,
-          `git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`,
+          ...(githubTokens ? [
+            `chmod 700 ${root}/build-github/credential`,
+            "git config --global credential.https://github.com.useHttpPath true",
+          ] : []),
+          `git config --global credential.helper ${shellQuote(githubTokens ? root + "/build-github/credential" : root + "/git-credential")}`,
           `git config --global init.defaultBranch main`,
           `git config --global user.name ${shellQuote("berth")}`,
           `git config --global user.email ${shellQuote("berth@localhost")}`,
@@ -336,7 +386,7 @@ export class Fleet {
       }
       log("Reading what T3 Code needs from this build");
       const manifest = await this.captureManifest(account, ref, root, settings, workspace);
-      await run("clean up", `rm -rf ${root}/home ${root}/t3.log && rm -f ${root}/env ${root}/setup.sh`);
+      await run("clean up", `rm -rf ${root}/home ${root}/t3.log ${root}/build-github && rm -f ${root}/env ${root}/setup.sh`);
       log("Taking a snapshot");
       const snapshotRef = await provider.snapshot(account, ref);
       await provider.kill(account, ref).catch(() => undefined);
@@ -355,10 +405,7 @@ export class Fleet {
             : String(error);
       log(`Build failed: ${message}`);
       await finish({ status: "failed", error: message.slice(0, 4000) });
-      if (ref) {
-        const account = await this.account(build.organizationId).catch(() => null);
-        if (account) await this.svc.provider.kill(account, ref).catch(() => undefined);
-      }
+      if (ref) await this.svc.provider.kill(account, ref).catch(() => undefined);
       if (sandboxId)
         await this.svc.db.update(schema.sandbox).set({ state: "gone" }).where(eq(schema.sandbox.id, sandboxId));
     }
@@ -389,6 +436,46 @@ export class Fleet {
     }
   }
 
+  async refreshGitHub(owner: { organizationId: string; userId: string }) {
+    const sessions = [...this.awake.values()].filter(({ github }) =>
+      github && github.organizationId === owner.organizationId && github.userId === owner.userId);
+    await Promise.allSettled(sessions.map(({ threadId, github }) => this.serialize(threadId, async () => {
+      if (!github || this.awake.get(threadId)?.github !== github) return;
+      github.expiresAt = 0;
+      await this.updateGitHub(github, await this.account(owner.organizationId));
+    })));
+  }
+
+  private async updateGitHub(session: GitHubSession, account: SandboxAccount, install = false) {
+    if (session.expiresAt > Date.now() + 10 * 60_000) return;
+    const lease = await this.github.lease(session, session.binding);
+    const provider = this.svc.provider;
+    const dir = provider.root(session.ref) + "/github";
+    const exec = async (command: string) => {
+      const result = await provider.exec(account, session.ref, command);
+      if (result.exitCode) throw new SandboxCommandFailed("prepare GitHub access", result);
+    };
+    if (install) {
+      await exec("mkdir -m 700 " + shellQuote(dir));
+      const script = await githubScript.text();
+      await provider.writeFile(account, session.ref, dir + "/gh", script);
+      const commands = [
+        "cd " + shellQuote(dir), "chmod 700 gh", "ln -s gh credential",
+        "git config --global credential.helper " + shellQuote(dir + "/credential"),
+        "git config --global credential.https://github.com.useHttpPath true",
+      ];
+      if (account.provider === "e2b") commands.push("sudo -n ln -sf /berth/github/gh /usr/local/bin/gh");
+      if (lease.user) commands.push(
+        "git config --global user.name " + shellQuote(lease.user.login),
+        "git config --global user.email " + shellQuote(lease.user.id + "+" + lease.user.login + "@users.noreply.github.com"),
+      );
+      await exec(commands.join(" && "));
+    }
+    await provider.writeFile(account, session.ref, dir + "/next", JSON.stringify(lease.tokens));
+    await exec("cd " + shellQuote(dir) + " && chmod 600 next && mv next tokens");
+    session.expiresAt = lease.expiresAt;
+  }
+
   private async startT3(account: SandboxAccount, ref: string, root: string, cwd: string) {
     const provider = this.svc.provider;
     await provider.spawn(
@@ -401,6 +488,30 @@ export class Fleet {
     const endpoint = await provider.endpoint(account, ref, T3_PORT);
     await untilHttp(`${endpoint.http}/.well-known/t3/environment`, endpoint.headers);
     return endpoint;
+  }
+
+  private async configureCodex(upstream: Upstream, root: string) {
+    const binaryPath = root + "/agents/codex";
+    try {
+      const settings = await Effect.runPromise(
+        (upstream.client["server.getSettings"]!({}) as Effect.Effect<{
+          providerInstances: { codex?: { config?: { binaryPath?: string } } };
+        }>).pipe(Effect.timeout("10 seconds")),
+      );
+      const current = settings.providerInstances.codex;
+      if (current?.config?.binaryPath === binaryPath) return;
+      await Effect.runPromise((upstream.client["server.updateSettings"]!({
+        patch: {},
+        providerInstanceMutation: {
+          operation: "upsert",
+          instanceId: "codex",
+          instance: { ...current, driver: "codex", config: { ...current?.config, binaryPath } },
+        },
+      }) as Effect.Effect<unknown>).pipe(Effect.timeout("15 seconds")));
+    } catch {
+      await upstream.close().catch(() => undefined);
+      throw new BerthError("provider_error", "Could not configure the Codex launcher in this thread.");
+    }
   }
 
   private async issueT3Token(account: SandboxAccount, ref: string, root: string) {
@@ -525,6 +636,7 @@ export class Fleet {
       .where(
         and(
           eq(schema.build.environmentId, input.environmentId),
+          eq(schema.build.organizationId, input.organizationId),
           eq(schema.build.status, "ready"),
           isNotNull(schema.build.snapshotRef),
         ),
@@ -575,15 +687,22 @@ export class Fleet {
         );
         if (moved.exitCode !== 0) throw new SandboxCommandFailed("prepare the thread workspace", moved);
         const env = await this.sandboxEnv(input.organizationId, build.settings, input.environmentId);
-        await provider.writeFile(account, ref, `${root}/env`, envFile(env));
+        const codex = await this.providers.install(input, account, ref, build.settings.providers.enabled, env);
+        const binding = await this.github.bind(input, env);
+        const github = binding ? { binding, organizationId: input.organizationId, userId: input.userId, ref, expiresAt: 0 } : null;
+        if (github) await this.updateGitHub(github, account, true);
+        const githubPath = github && account.provider === "local" ? `export BERTH_GH="$(command -v gh)"\nexport PATH=${shellQuote(root + "/github")}:"$PATH"\n` : "";
+        const path = codex ? `export BERTH_CODEX="$(command -v codex)"\nexport PATH=${shellQuote(root + "/agents")}:"$PATH"\n` : "";
+        await provider.writeFile(account, ref, `${root}/env`, envFile(env) + path + githubPath);
         const endpoint = await this.startT3(account, ref, root, workspace);
         const token = await this.issueT3Token(account, ref, root);
         const cipher = await this.svc.keys.cipher(input.organizationId);
         await this.svc.db
           .update(schema.sandbox)
-          .set({ t3Token: cipher.seal(token, `sandbox-token:${row!.id}`) })
+          .set({ t3Token: cipher.seal(token, `sandbox-token:${row!.id}`), codexAccountId: codex?.id, githubBinding: binding })
           .where(eq(schema.sandbox.id, row!.id));
         const upstream = await connectUpstream(endpoint, token);
+        if (codex) await this.configureCodex(upstream, root);
         const folders =
           build.settings.repositories.length > 0
             ? build.settings.repositories.map((repository) => ({ id: repository.id, folder: repository.folder }))
@@ -599,7 +718,7 @@ export class Fleet {
             }) as Effect.Effect<unknown>,
           );
         }
-        this.attach(input.threadId, row!.id, input.organizationId, upstream);
+        this.attach(input.threadId, row!.id, inserted[0]!, upstream, codex, github);
         await this.svc.db
           .update(schema.sandbox)
           .set({ state: "awake", lastActivityAt: new Date(), lastError: null })
@@ -619,8 +738,49 @@ export class Fleet {
     });
   }
 
-  private attach(threadId: string, sandboxId: string, organizationId: string, upstream: Upstream) {
+  async launchThread(started: { client: T3Client; worktreePath: string }, threadId: string, payload: Record<string, unknown>) {
+    const strategy = payload.workspaceStrategy as { type?: string; branch?: string } | undefined;
+    const request = {
+      ...payload,
+      threadId,
+      workspaceStrategy: {
+        type: "existing_worktree",
+        worktreePath: started.worktreePath,
+        ...(strategy?.branch ? { branch: strategy.branch } : {}),
+      },
+    };
+    try {
+      return await Effect.runPromise(started.client["orchestration.launchThread"]!(request) as Effect.Effect<unknown, unknown>);
+    } catch (error) {
+      await this.deleteThread(threadId).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  liveProviders(owner: { organizationId: string; userId: string }) {
+    return [...this.awake.values()]
+      .filter((a) => a.organizationId === owner.organizationId && a.thread.ownerUserId === owner.userId && a.providers.length)
+      .sort((a, b) => b.lastActivity - a.lastActivity)
+      .map((a) => ({
+        environmentId: a.thread.environmentId, createdAt: a.thread.createdAt.getTime(),
+        codexId: a.codex?.id ?? null, providers: a.providers,
+      }));
+  }
+
+  recordProviders(threadId: string, providers: ProviderStatus[]) {
+    const awake = this.awake.get(threadId);
+    if (!awake || !providers.length) return;
+    const combined = new Map(awake.providers.map((p) => [p.instanceId, p]));
+    for (const provider of providers) combined.set(provider.instanceId, provider);
+    awake.providers = [...combined.values()];
+    this.shells.configChanged(awake.organizationId, awake.thread.ownerUserId);
+  }
+
+  private attach(threadId: string, sandboxId: string, thread: ThreadOwner, upstream: Upstream, codex: CodexBinding | null, github: GitHubSession | null) {
+    const organizationId = thread.organizationId;
     const awake: Awake = {
+      thread,
+      providers: [],
       threadId,
       sandboxId,
       organizationId,
@@ -628,9 +788,17 @@ export class Fleet {
       lastActivity: Date.now(),
       lastKeepAlive: Date.now(),
       activeRun: false,
+      codex,
+      github,
     };
     this.awake.set(threadId, awake);
     this.settle(threadId, true);
+    const refresh = upstream.client["server.refreshProviders"]!({ fresh: true }) as Effect.Effect<unknown>;
+    void Effect.runPromise(refresh.pipe(Effect.timeout("45 seconds"))).then((answer) => {
+      if (this.awake.get(threadId) !== awake) return;
+      const { providers } = toJson("server.refreshProviders", answer) as { providers: ProviderStatus[] };
+      this.recordProviders(threadId, providers);
+    }).catch(() => undefined);
     const shell = upstream.client["orchestration.subscribeShell"]!({}) as Stream.Stream<Record<string, unknown>>;
     Effect.runFork(
       Stream.runForEach(shell, (item) =>
@@ -741,6 +909,19 @@ export class Fleet {
           throw new BerthError("precondition_failed", "The thread's sandbox is gone, and its history with it.");
         }
         if (state === "paused") await provider.resume(account, row.providerRef);
+        const [thread] = await this.svc.db.select().from(schema.thread).where(and(
+          eq(schema.thread.id, threadId), eq(schema.thread.organizationId, row.organizationId),
+        ));
+        if (!thread) throw new BerthError("not_found", "No such thread.");
+        const github = row.githubBinding ? {
+          binding: row.githubBinding, organizationId: row.organizationId, userId: thread.ownerUserId, ref: row.providerRef, expiresAt: 0,
+        } : null;
+        if (github) await this.updateGitHub(github, account);
+        let codex: CodexBinding | null = null;
+        if (row.codexAccountId) {
+          codex = { owner: { organizationId: row.organizationId, userId: thread.ownerUserId }, ref: row.providerRef, id: row.codexAccountId, expiresAt: 0 };
+          await this.providers.update(codex, account);
+        }
         const endpoint = await provider.endpoint(account, row.providerRef, T3_PORT);
         const alive = await fetch(`${endpoint.http}/.well-known/t3/environment`, { headers: endpoint.headers }).then(
           (response) => response.ok,
@@ -749,7 +930,8 @@ export class Fleet {
         if (!alive) await this.startT3(account, row.providerRef, row.root, `${threadRoot(row.root, threadId)}/workspace`);
         const cipher = await this.svc.keys.cipher(row.organizationId);
         const upstream = await connectUpstream(endpoint, cipher.open(row.t3Token, `sandbox-token:${row.id}`));
-        this.attach(threadId, row.id, row.organizationId, upstream);
+        if (codex) await this.configureCodex(upstream, row.root);
+        this.attach(threadId, row.id, thread, upstream, codex, github);
         await this.svc.db
           .update(schema.sandbox)
           .set({ state: "awake", lastActivityAt: new Date(), lastError: null })
@@ -818,6 +1000,7 @@ export class Fleet {
   }
 
   private async sweep() {
+    await this.providers.expire();
     const now = Date.now();
     for (const awake of [...this.awake.values()]) {
       if (this.transitions.has(awake.threadId)) continue;
@@ -836,7 +1019,15 @@ export class Fleet {
       if (now - awake.lastKeepAlive > KEEP_ALIVE_MS && row.providerRef) {
         awake.lastKeepAlive = now;
         const account = await this.account(awake.organizationId).catch(() => null);
-        if (account) await this.svc.provider.keepAlive(account, row.providerRef).catch(() => undefined);
+        if (account) {
+          await this.svc.provider.keepAlive(account, row.providerRef).catch(() => undefined);
+          if (awake.github && awake.github.expiresAt <= Date.now() + 10 * 60_000) {
+            await this.serialize(awake.threadId, async () => {
+              if (this.awake.get(awake.threadId) === awake && awake.github) await this.updateGitHub(awake.github, account);
+            }).catch(() => undefined);
+          }
+          if (awake.codex) await this.providers.update(awake.codex, account).catch(() => undefined);
+        }
         await this.svc.db
           .update(schema.sandbox)
           .set({ lastActivityAt: new Date(awake.lastActivity) })
@@ -860,6 +1051,7 @@ export class Fleet {
     for (const listed of await this.svc.provider.list(account)) {
       if (listed.metadata.berthOrganization !== organizationId) continue;
       if (known.has(listed.ref)) continue;
+      if (listed.metadata.berthLogin && await this.providers.inUse(organizationId, listed.metadata.berthLogin)) continue;
       const busyBuild = listed.metadata.berthBuild && this.builds.has(listed.metadata.berthBuild);
       if (busyBuild) continue;
       await this.svc.provider.kill(account, listed.ref).catch(() => undefined);

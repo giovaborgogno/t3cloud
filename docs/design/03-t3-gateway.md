@@ -1,6 +1,6 @@
 # T3 gateway
 
-The gateway makes each berth environment look like a T3 Code server, without running one.
+The gateway presents one berth deployment as a T3 Code server. Each environment contributes projects.
 It speaks T3's protocol using T3's own contracts (`@t3tools/contracts`, Effect Schema, from
 the commit in `T3_PIN`), answers what it can from Postgres, forwards a thread's calls to that
 thread's sandbox, and refuses everything else.
@@ -15,6 +15,11 @@ berth serves T3 Code on one host for the whole deployment: `berth.example`, or
   whole deployment is one T3 environment, with one `environmentId`. That is harmless: each
   device holds only its own connection, and its bearer says which person and organization
   it is.
+- **Separate T3 environments** would need distinct origins and descriptors with this
+  client. Each connection would have to be scoped to its Berth environment, including
+  discovery, provider settings, project events and thread access. Automatic linking
+  would also need client support to register new connections. Keep the single pairing
+  for first run so adding an environment needs no DNS changes or extra sign-in.
 - **The descriptor** returns the deployment's id, its name as the label, and the pinned T3
   version as the server version.
 - **Pair once per device.** A new environment shows up in T3 Code as new projects, with no

@@ -26,7 +26,7 @@ export interface Operation<I extends Schema.Top = Schema.Top, O extends Schema.T
 export type InputOf<Op> = Op extends Operation<infer I, Schema.Top> ? I["Type"] : never;
 export type OutputOf<Op> = Op extends Operation<Schema.Top, infer O> ? O["Type"] : never;
 
-export function operation<I extends Schema.Top, O extends Schema.Top>(op: Operation<I, O>) {
+export function operation<Id extends string, I extends Schema.Top, O extends Schema.Top>(op: Operation<I, O> & { readonly id: Id }) {
   return op;
 }
 

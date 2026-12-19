@@ -1,0 +1,61 @@
+import { existsSync, statSync } from "node:fs";
+import { join, normalize } from "node:path";
+import * as Effect from "effect/Effect";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import { BerthError } from "@berth/contract";
+import { apiRoutes } from "./api/router.ts";
+import { socketRoute } from "./gateway/socket.ts";
+import type { Berth } from "./server.ts";
+
+export function httpRoutes({ config, services, auth, usecases, gateway, t3 }: Berth) {
+  const socket = socketRoute(gateway, t3);
+  const handleT3 = webHandler((request) => t3.handle(request, new URL(request.url).pathname));
+  const forbidden = new BerthError("forbidden", "berth manages organizations itself.");
+  const routes: HttpRouter.Route[] = [
+    HttpRouter.route("*", "/healthz", HttpServerResponse.jsonUnsafe({ ok: true })),
+    HttpRouter.route("*", "/berth/sign-in-methods", HttpServerResponse.jsonUnsafe({
+      google: Boolean(config.google), github: Boolean(config.github), email: config.devLogin,
+    })),
+    HttpRouter.route("*", "/berth/auth/organization/*", HttpServerResponse.jsonUnsafe(forbidden.toBody(), { status: forbidden.status })),
+    HttpRouter.route("*", "/berth/auth/*", webHandler((request) => auth.handler(request))),
+    ...apiRoutes(services, auth, usecases),
+    HttpRouter.route("*", "/ws", (request) => request.method === "GET" ? socket : handleT3),
+    HttpRouter.route("*", "/api/*", handleT3),
+    HttpRouter.route("*", "/oauth/*", handleT3),
+    HttpRouter.route("*", "/.well-known/*", handleT3),
+    HttpRouter.route("*", "/*", webHandler((request) => serveWeb(config.webRoot, request))),
+  ];
+  return HttpRouter.addAll(routes);
+}
+
+function webHandler(handle: (request: Request) => Response | Promise<Response>) {
+  return Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const response = yield* Effect.promise(async () => handle(request.source as Request));
+    return HttpServerResponse.fromWeb(response);
+  });
+}
+
+const SECURITY_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+  "x-frame-options": "DENY",
+};
+
+function staticFile(webRoot: string, path: string) {
+  const safe = normalize(path).replace(/^(\.\.(\/|$))+/, "");
+  const candidate = join(webRoot, safe);
+  if (candidate.startsWith(webRoot) && existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+  return join(webRoot, "index.html");
+}
+
+function serveWeb(webRoot: string | null, request: Request) {
+  if (!webRoot || (request.method !== "GET" && request.method !== "HEAD")) return new Response("Not found", { status: 404 });
+  const file = Bun.file(staticFile(webRoot, new URL(request.url).pathname));
+  const isIndex = file.name?.endsWith("index.html");
+  return new Response(file, {
+    headers: { ...SECURITY_HEADERS, "cache-control": isIndex ? "no-store" : "public, max-age=31536000, immutable" },
+  });
+}

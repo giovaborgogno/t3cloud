@@ -122,5 +122,5 @@ Consequences:
 - Postgres is the only stateful dependency. Nothing on the server's disk needs to survive a
   restart.
 - The server refuses to start without a master key.
-- Sign-up on a self-hosted berth is closed by default: the first account becomes the owner,
-  and later sign-ins need an email on the deployment's allowlist.
+- Sign-up is closed by default. If an email allowlist is configured it applies to every
+  registration, including the first. With an empty list only the first registration is allowed.

@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { BerthError } from "@berth/contract";
-import * as schema from "../db/schema.ts";
+import * as schema from "@berth/db/schema";
 import type { Actor, Services } from "../core/services.ts";
 
 export async function listKeys(svc: Services, actor: Actor) {

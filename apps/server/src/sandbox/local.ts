@@ -52,6 +52,7 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
   const environment = (sandbox: LocalSandbox) => ({
     PATH: `${options.binPath}:${process.env.PATH ?? "/usr/bin:/bin"}`,
     HOME: join(rootOf(sandbox.ref), "user"),
+    CLAUDE_CONFIG_DIR: join(rootOf(sandbox.ref), "user", ".claude"),
     SHELL: "/bin/bash",
     BERTH_T3_PORT: String(sandbox.port),
     BERTH_T3_HOST: "127.0.0.1",

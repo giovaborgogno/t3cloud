@@ -16,5 +16,5 @@
     "types": ["bun"],
     "exactOptionalPropertyTypes": false
   },
-  "include": ["apps/*/src", "apps/*/test", "packages/*/src", "scripts", "t3/*/src"]
+  "include": ["apps/*/src", "apps/*/test", "packages/*/src", "scripts", "t3/*/src", ".railway/railway.ts"]
 }

@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { BerthError } from "@berth/contract";
-import type { Database } from "../db/client.ts";
-import * as schema from "../db/schema.ts";
+import type { Database } from "@berth/db";
+import * as schema from "@berth/db/schema";
 import type { Actor } from "../core/services.ts";
 import type { Auth } from "./auth.ts";
 

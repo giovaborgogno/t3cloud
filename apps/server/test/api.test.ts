@@ -29,6 +29,21 @@ afterAll(async () => {
 }, 60_000);
 
 describe("environments", () => {
+  test("the default environment stays protected by id and name after a rename without a rebuild", async () => {
+    const starter = await alice.client.call(Ops.environmentsGet, { id: "default" });
+    expect(starter.isDefault).toBe(true);
+    expect((await failure(alice.client.call(Ops.environmentsDelete, { id: starter.id }))).code).toBe("conflict");
+    const renamed = await alice.client.call(Ops.environmentsUpdate, { id: starter.id, name: "workspace" });
+    expect(renamed.isDefault).toBe(true);
+    expect(renamed.build?.id).toBe(starter.build?.id);
+    for (const id of ["default", "workspace", starter.id]) {
+      expect((await failure(alice.client.call(Ops.environmentsDelete, { id }))).code).toBe("conflict");
+    }
+    expect((await alice.client.call(Ops.environmentsGet, { id: "default" })).id).toBe(starter.id);
+    expect((await failure(alice.client.call(Ops.environmentsCreate, { name: "default" }))).code).toBe("conflict");
+    await alice.client.call(Ops.environmentsUpdate, { id: starter.id, name: "default" });
+  });
+
   test("create checks its input and names", async () => {
     expect((await failure(alice.client.call(Ops.environmentsCreate, { name: " spaced " }))).code).toBe("invalid_input");
     expect((await failure(alice.client.call(Ops.environmentsCreate, { name: "default" }))).code).toBe("conflict");
@@ -66,9 +81,9 @@ describe("environments", () => {
     expect((await alice.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["default"]);
   });
 
-  test("an environment's sandbox size is kept, defaults to 2 vCPUs, 4 GB and 10 GB, and changing it rebuilds", async () => {
+  test("an environment's sandbox size is kept, defaults to 4 vCPUs, 8 GB and 20 GB, and changing it rebuilds", async () => {
     const plain = await readyEnvironment(alice, "sized-default");
-    expect(plain.resources).toEqual({ cpus: 2, memoryGb: 4, diskGb: 10 });
+    expect(plain.resources).toEqual({ cpus: 4, memoryGb: 8, diskGb: 20 });
     const big = { cpus: 8, memoryGb: 8, diskGb: 25 };
     const updated = await alice.client.call(Ops.environmentsUpdate, { id: plain.id, resources: big });
     expect(updated.resources).toEqual(big);
@@ -215,6 +230,26 @@ describe("account", () => {
 });
 
 describe("REST surface", () => {
+  test("every contract route requires an actor before it reads input or runs a handler", async () => {
+    for (const operation of Ops.operations) {
+      const path = operation.path.replace(/\{\w+\}/g, "probe");
+      const response = await fetch(`${harness.url}/berth/v1${path}`, { method: operation.method });
+      expect(response.status, operation.id).toBe(401);
+      expect(await response.json()).toMatchObject({ error: { code: "unauthenticated" } });
+    }
+  });
+
+  test("the router decodes path parameters once and gives them precedence over the query and body", async () => {
+    const headers = { authorization: `Bearer ${alice.bearer}`, "content-type": "application/json" };
+    const endpoint = `${harness.url}/berth/v1/environments/%64efault`;
+    const get = await fetch(`${endpoint}?id=missing`, { headers });
+    expect(await get.json()).toMatchObject({ name: "default" });
+    const patch = await fetch(endpoint, { method: "PATCH", headers, body: JSON.stringify({ id: "missing", name: "default" }) });
+    expect(await patch.json()).toMatchObject({ name: "default" });
+    const twice = await fetch(`${harness.url}/berth/v1/environments/%2564efault`, { headers });
+    expect(twice.status).toBe(404);
+  });
+
   test("unknown routes and wrong methods answer with the error shape", async () => {
     const unknown = await fetch(`${harness.url}/berth/v1/nope`, { headers: { authorization: `Bearer ${alice.bearer}` } });
     expect(unknown.status).toBe(404);
@@ -257,6 +292,14 @@ describe("the web UI", () => {
       expect(await (await fetch(`${web.url}/berth/sign-in-methods`)).json()).toEqual({ google: false, github: false, email: true });
       expect(await (await fetch(`${web.url}/environments/x`)).text()).toContain("berth ui");
       expect(await (await fetch(`${web.url}/app.js`)).text()).toBe("console.log(1)");
+      for (const path of ["/berth/v1", "/berth/v1/unknown", "/berth/v1/account/", "/berth/v1/Account", "/berth/v1//account"]) {
+        const response = await fetch(web.url + path);
+        expect(response.status, path).toBe(404);
+        expect(await response.json()).toMatchObject({ error: { code: "not_found" } });
+      }
+      const organization = await fetch(`${web.url}/berth/auth/organization/list`);
+      expect(organization.status).toBe(403);
+      expect(await organization.json()).toMatchObject({ error: { code: "forbidden" } });
       const escape = await fetch(`${web.url}/..%2F..%2F..%2Fetc%2Fpasswd`);
       expect(await escape.text()).not.toContain("root:");
       expect((await fetch(`${web.url}/api/orchestration/shell`)).headers.get("content-type")).not.toContain("text/html");

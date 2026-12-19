@@ -6,14 +6,15 @@
 | ------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Runtime       | Bun, TypeScript                                                                                   | v1 runs on it; one runtime for server, CLI and tests; `bun build --compile` for a CLI binary.               |
 | Effect system | Effect 4, the version T3's contracts use at the pin                                               | The gateway must use T3's contracts, which are Effect Schema; one schema system across berth.               |
-| Contract      | Effect Schema + `HttpApi`                                                                         | One definition gives the REST API, its OpenAPI document and the typed SDK every client uses (below).        |
+| Contract      | Effect Schema + [berth operations](../decisions/0002-own-operation-layer.md)                     | One definition gives the REST API, its OpenAPI document and the typed SDK every client uses (below).        |
+| HTTP         | [Effect HTTP on Bun](../decisions/0006-http-routing.md)                                          | One router for the web UI, Better Auth, the REST API and T3's HTTP and WebSocket endpoints.                  |
 | Database      | Postgres, Drizzle 1.0 (RC today)                                                                  | v1 already uses it; migrations in the repository.                                                           |
 | Auth          | Better Auth with the organization, API key and device authorization plugins, Drizzle adapter         | Open source and runs inside berth, so self-hosting needs no third-party account (Clerk would).              |
 | Sandboxes     | E2B, behind a provider interface                                                                  | Pause and resume with disk, snapshots, egress allowlists. Others can follow.                            |
 | Web UI        | Vite, React 19, TanStack Router and Query, Tailwind, shadcn/ui                                    | A static app the server serves; shadcn components are source in the repository, easy for agents to edit.    |
 | CLI           | Effect's `cli` module, calling the API through the SDK                                            | Same schemas and errors as the server; no logic of its own.                                                 |
 | MCP           | Effect's `McpServer` (`effect/ai`), calling the API through the SDK                               | Tools generated from the contract; no logic of its own.                                                     |
-| Monorepo      | Bun workspaces, `bun run --filter`                                                                | Four workspaces need no task runner. Turborepo when builds or CI get slow enough to want its cache.        |
+| Monorepo      | Bun workspaces, `bun run --filter`                                                                | Bun links the local packages and runs workspace scripts from the repository root.                          |
 | Packaging     | One Docker image                                                                                  | Self-hostable; the only dependency is Postgres.                                                             |
 
 ### Alternative considered: oRPC and Zod
@@ -62,8 +63,10 @@ berth/
 ├── apps/
 │   ├── server/                the deployable: API, auth, gateway, workers, static UI
 │   │   └── src/
-│   │       ├── core/          use cases against ports; no I/O of its own
-│   │       ├── db/            Drizzle schema, migrations, repositories
+│   │       ├── server.ts      dependency wiring and process lifecycle
+│   │       ├── http.ts        HTTP routes and the web UI
+│   │       ├── api/           REST contract adapter and typed handlers
+│   │       ├── core/          use cases, builds and sandbox lifecycle
 │   │       ├── auth/          Better Auth configuration and access control
 │   │       ├── vault/         envelope encryption
 │   │       ├── sandbox/       E2B driver and an in-memory fake
@@ -71,7 +74,8 @@ berth/
 │   ├── web/                   the UI (Vite, React, shadcn/ui)
 │   └── cli/                   the `berth` command, including `berth mcp`
 ├── packages/
-│   └── contract/              operations, schemas, errors, permissions, and the SDK
+│   ├── contract/              operations, schemas, errors, permissions, and the SDK
+│   └── db/                    Postgres client, schema, relations and migrations
 ├── t3/                        T3 pin, vendored contracts, generated inventory, template
 ├── docs/
 │   ├── design/                this document
@@ -80,11 +84,10 @@ berth/
 └── .agents/skills/            procedures, first-party and pinned third-party
 ```
 
-One shared package, because the web UI and the CLI need the contract and nothing else of
-the server. Everything else is folders in `apps/server`. Dependencies point inward (`core`
-depends on `contract` and on port interfaces only), and a test checks the imports, not
-package boundaries. Effect is used where T3's contracts and berth's HTTP, CLI and MCP edges
-need it; the rest of the server is plain TypeScript where Effect adds nothing.
+The web UI and CLI depend on `@berth/contract`. The server also uses `@berth/db` to open
+Postgres and apply migrations, and imports tables and stored types from `@berth/db/schema`.
+The database package takes its resource defaults from the contract. The server owns the
+connection lifetime, tenant checks and queries for each use case.
 
 ## The contract
 
@@ -99,22 +102,19 @@ Every capability is one operation in `packages/contract`. An operation declares:
   arguments;
 - whether it is an MCP tool, and its hints (read-only, destructive, idempotent).
 
-The REST API is the only way in. The web UI, the CLI and the MCP server are its clients,
-all through the same SDK, so they cannot do anything the API does not allow. Effect gives
-the REST server, the OpenAPI document and the SDK from `HttpApi`. The CLI commands and MCP
-tools are generated by berth's own code walking the same operation list, and each one is a
-single SDK call:
+The web UI, CLI and MCP server call the REST API through `BerthClient`. Effect HTTP
+registers the paths declared by the operations. Each operation ID maps to a handler
+whose input and output types come from its schemas. The CLI and MCP server walk the same
+operation list. The reference generator writes the catalog and OpenAPI document.
 
 ```
-          packages/contract (operations)
-                     │
-         ┌───────────┴────────────┐
-         ▼                        ▼
-   REST API (HttpApi)        SDK (HttpApiClient)  ── OpenAPI document (generated)
-         │                        │
-         ▼                        ├── web UI
-   packages/core use cases        ├── CLI: one command per operation
-                                  └── MCP: one tool per operation
+                   packages/contract
+             ┌─────────────┼──────────────┐
+             ▼             ▼              ▼
+       REST adapter    BerthClient     OpenAPI and catalog
+             │             ├── web UI
+             ▼             ├── CLI
+      server/src/core      └── MCP
 ```
 
 - The web UI has no private endpoints.

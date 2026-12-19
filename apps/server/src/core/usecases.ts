@@ -1,9 +1,9 @@
 import { and, asc, count, desc, eq, gt, inArray, isNull } from "drizzle-orm";
-import { BerthError, FALLBACK_LIMITS, sizeProblem, type InputOf } from "@berth/contract";
+import { BerthError, DEFAULT_RESOURCES, FALLBACK_LIMITS, initialResources, sizeProblem, type InputOf } from "@berth/contract";
 import type * as Ops from "@berth/contract";
 import { createHash, randomBytes } from "node:crypto";
-import * as schema from "../db/schema.ts";
-import type { Fleet } from "./fleet.ts";
+import * as schema from "@berth/db/schema";
+import { MISSING_SANDBOX_KEY, type Fleet } from "./fleet.ts";
 import { DEFAULT_ENVIRONMENT, projectsOf } from "./projects.ts";
 import type { Actor, Services } from "./services.ts";
 
@@ -50,24 +50,37 @@ export class UseCases {
     await this.svc.db.insert(schema.environment).values({
       organizationId,
       name: DEFAULT_ENVIRONMENT,
+      isDefault: true,
       createdBy: user.id,
     });
-    await this.buildNeverBuilt(organizationId, user.id);
+    await this.buildPendingEnvironments(organizationId, user.id);
     return organizationId;
   }
 
-  private async buildNeverBuilt(organizationId: string, userId: string) {
+  private async buildPendingEnvironments(organizationId: string, userId: string) {
     const environments = await this.svc.db
-      .select({ id: schema.environment.id })
+      .select({ id: schema.environment.id, isDefault: schema.environment.isDefault })
       .from(schema.environment)
       .where(eq(schema.environment.organizationId, organizationId));
     for (const environment of environments) {
       const [built] = await this.svc.db
-        .select({ id: schema.build.id })
+        .select({ status: schema.build.status, error: schema.build.error })
         .from(schema.build)
         .where(eq(schema.build.environmentId, environment.id))
+        .orderBy(desc(schema.build.number))
         .limit(1);
-      if (built) continue;
+      if (built && !(built.status === "failed" && built.error === MISSING_SANDBOX_KEY)) continue;
+      if (!built && environment.isDefault) {
+        const limits = await this.sandboxLimits(organizationId);
+        if (limits) {
+          await this.svc.db.update(schema.environment).set({ resources: initialResources(limits) }).where(and(
+            eq(schema.environment.organizationId, organizationId),
+            eq(schema.environment.id, environment.id),
+            eq(schema.environment.createdAt, schema.environment.updatedAt),
+            eq(schema.environment.resources, DEFAULT_RESOURCES),
+          ));
+        }
+      }
       await this.fleet.startBuild(organizationId, environment.id, userId).catch((error) => {
         if (!(error instanceof BerthError && error.code === "sandbox_account_missing")) throw error;
       });
@@ -83,7 +96,10 @@ export class UseCases {
     const [byName] = await this.svc.db
       .select()
       .from(schema.environment)
-      .where(and(eq(schema.environment.organizationId, actor.organizationId), eq(schema.environment.name, idOrName)));
+      .where(and(
+        eq(schema.environment.organizationId, actor.organizationId),
+        idOrName === DEFAULT_ENVIRONMENT ? eq(schema.environment.isDefault, true) : eq(schema.environment.name, idOrName),
+      ));
     if (!byName) throw new BerthError("not_found", `No environment "${idOrName}".`);
     return byName;
   }
@@ -141,7 +157,7 @@ export class UseCases {
       .insert(schema.sandboxAccount)
       .values({ organizationId: actor.organizationId, apiKey })
       .onConflictDoUpdate({ target: schema.sandboxAccount.organizationId, set: { apiKey, updatedAt: new Date() } });
-    await this.buildNeverBuilt(actor.organizationId, actor.userId);
+    await this.buildPendingEnvironments(actor.organizationId, actor.userId);
     return { ok: true as const };
   }
 
@@ -226,6 +242,7 @@ export class UseCases {
     return (await this.summaries(actor, rows)).map((summary) => ({
       id: summary.environment.id,
       name: summary.environment.name,
+      isDefault: summary.environment.isDefault,
       repositories: summary.repositories,
       build: this.buildSummary(summary.build),
       threads: summary.threads,
@@ -245,6 +262,7 @@ export class UseCases {
     return {
       id: environment.id,
       name: environment.name,
+      isDefault: environment.isDefault,
       repositories: summary!.repositories,
       build: this.buildSummary(summary!.build),
       readyBuild: this.buildSummary(summary!.readyBuild),
@@ -345,6 +363,7 @@ export class UseCases {
   }
 
   async environmentsCreate(actor: Actor, input: In<typeof Ops.environmentsCreate>) {
+    if (input.name === DEFAULT_ENVIRONMENT) throw new BerthError("conflict", "The name default is reserved for the initial environment.");
     const repositories = this.checkRepositories(input.repositories ?? []);
     this.checkVariables(input.variables ?? [], true);
     await this.checkSize(actor.organizationId, input.resources);
@@ -362,7 +381,7 @@ export class UseCases {
         ...(input.network ? { network: { ...input.network, hosts: [...input.network.hosts] } } : {}),
         ...(input.providers ? { providers: { enabled: [...new Set(input.providers)] } } : {}),
         ...(input.idleMinutes ? { idleMs: input.idleMinutes * 60_000 } : {}),
-        ...(input.resources ? { resources: { ...input.resources } } : {}),
+        resources: input.resources ?? initialResources(await this.sandboxLimits(actor.organizationId)),
         createdBy: actor.userId,
       })
       .returning();
@@ -380,6 +399,8 @@ export class UseCases {
     const environment = await this.environmentRow(actor, input.id);
     await this.checkSize(actor.organizationId, input.resources);
     if (input.name && input.name !== environment.name) {
+      if (input.name === DEFAULT_ENVIRONMENT && !environment.isDefault)
+        throw new BerthError("conflict", "The name default is reserved for the initial environment.");
       const [taken] = await this.svc.db
         .select({ id: schema.environment.id })
         .from(schema.environment)
@@ -431,6 +452,7 @@ export class UseCases {
 
   async environmentsDelete(actor: Actor, input: { id: string }) {
     const environment = await this.environmentRow(actor, input.id);
+    if (environment.isDefault) throw new BerthError("conflict", "The default environment cannot be deleted.");
     const projects = await projectsOf(this.svc, actor.organizationId, environment.id);
     await this.fleet.deleteEnvironmentResources(environment.id);
     await this.svc.db.delete(schema.environment).where(eq(schema.environment.id, environment.id));
@@ -492,7 +514,6 @@ export class UseCases {
 
   async buildsStart(actor: Actor, input: { environmentId: string }) {
     const environment = await this.environmentRow(actor, input.environmentId);
-    await this.fleet.account(actor.organizationId);
     return this.buildOut(await this.fleet.startBuild(actor.organizationId, environment.id, actor.userId));
   }
 
@@ -623,13 +644,33 @@ export class UseCases {
     return this.threadsGet(actor, input);
   }
 
+  async providersList(actor: Actor) {
+    return this.fleet.providers.list(actor);
+  }
+
+  async providersAuth(actor: Actor, input: In<typeof Ops.providersAuth>) {
+    return this.fleet.providers.auth(actor, input);
+  }
+
   async threadsDelete(actor: Actor, input: { id: string }) {
     await this.threadsGet(actor, input);
     await this.fleet.deleteThread(input.id);
     return { ok: true as const };
   }
 
+  async githubStatus(actor: Actor) {
+    return this.fleet.github.status(actor);
+  }
+
+  async githubAuth(actor: Actor, input: In<typeof Ops.githubAuth>) {
+    const result = await this.fleet.github.auth(actor, input);
+    if (input.action === "disconnect" || (input.action === "complete" && !result.url)) await this.fleet.refreshGitHub(actor);
+    return result;
+  }
+
   async repositoriesAvailable(actor: Actor, input: { query?: string }) {
+    const connected = await this.fleet.github.available(actor);
+    if (connected) return connected.filter((repo) => repo.fullName.toLowerCase().includes(input.query?.toLowerCase() ?? ""));
     const [credential] = await this.svc.db
       .select()
       .from(schema.credential)

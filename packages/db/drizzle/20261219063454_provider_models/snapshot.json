@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "37a7556d-66bd-4f30-b02c-db99fd429fa4",
+  "prevIds": [
+    "020978c4-5a07-4827-9e5a-331f2a6de773"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "provider_account",
+        "models"
+      ],
+      "writes": [
+        "s|col|public.provider_account.models",
+        "n|col|public.provider_account.models",
+        "e|col|public.provider_account.models"
+      ],
+      "reads": [
+        "n|tbl|public.provider_account",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "provider_account",
+        "name": "models",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

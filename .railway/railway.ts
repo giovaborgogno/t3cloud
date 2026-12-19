@@ -1,0 +1,35 @@
+import { defineRailway, postgres, project, service } from "railway/iac";
+
+export default defineRailway(() => {
+  const database = postgres("Postgres");
+  const berth = service("berth", {
+    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
+    replicas: 1,
+    deploy: {
+      healthcheckPath: "/healthz",
+      healthcheckTimeout: 120,
+      overlapSeconds: 0,
+      drainingSeconds: 30,
+      restartPolicyType: "ON_FAILURE",
+    },
+    env: {
+      PORT: "8787",
+      DATABASE_URL: database.env.DATABASE_URL,
+      BERTH_URL: "https://${{RAILWAY_PUBLIC_DOMAIN}}",
+      BERTH_MASTER_KEY: { generator: "${{secret(64)}}" },
+      BERTH_SIGNUP: "closed",
+      BERTH_PERSONAL_PROVIDERS: "1",
+    },
+  });
+  return project("berth", {
+    resources: [database, berth],
+    variables: {
+      ignore: [
+        "berth/BERTH_ALLOWED_EMAILS",
+        "berth/GITHUB_CLIENT_ID",
+        "berth/GITHUB_CLIENT_SECRET",
+        "berth/BERTH_GITHUB_APP_VISIBILITY",
+      ],
+    },
+  });
+});

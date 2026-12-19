@@ -1,7 +1,10 @@
+import { useBlocker } from "@tanstack/react-router";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
   accountGet,
   cpuChoices,
+  credentialsList,
+  githubStatus,
   diskChoices,
   environmentsCreate,
   environmentsUpdate,
@@ -11,7 +14,7 @@ import {
   repositoriesAvailable,
   sizeProblem,
 } from "@berth/contract";
-import { ChevronRight, Lock, Plus, X } from "lucide-react";
+import { BookMarked, Bot, ChevronRight, Cpu, Globe, Lock, Plus, SquareTerminal, Variable, X, type LucideIcon } from "lucide-react";
 import { useId, useMemo, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
 import { useOp } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
@@ -29,7 +32,10 @@ import {
   type VariableDraft,
 } from "../lib/draft.ts";
 import { problem } from "../lib/validate.ts";
+import { GitHubButton } from "./github.tsx";
+import { CredentialDialog } from "./credential-dialog.tsx";
 import { Button } from "./ui/button.tsx";
+import { ConfirmDialog } from "./ui/confirm.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 import { Field, FieldError } from "./ui/field.tsx";
 import { Input, Textarea } from "./ui/input.tsx";
@@ -57,11 +63,21 @@ export function EnvironmentForm({
   readonly onCancel?: () => void;
 }) {
   const [draft, setDraft] = useState(initial);
+  const recipe = useMemo(() => ({
+    ...draft,
+    name: environmentId ? initial.name : draft.name,
+    variables: draft.variables.filter((variable) => variable.stored || variable.name.trim() || variable.value),
+  }), [draft, environmentId, initial.name]);
   const [attempted, setAttempted] = useState(false);
   const [open, setOpen] = useState<Section | null>(null);
-  const problems = useMemo(() => check(draft), [draft]);
-  const summary = summaries(draft);
-  const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(initial), [draft, initial]);
+  const problems = useMemo(() => check(recipe), [recipe]);
+  const summary = summaries(recipe);
+  const dirty = useMemo(() => JSON.stringify(recipe) !== JSON.stringify(initial), [recipe, initial]);
+  const blocker = useBlocker({
+    disabled: !dirty || pending,
+    shouldBlockFn: ({ current, next }) => current.pathname !== next.pathname && next.pathname !== "/sign-in",
+    withResolver: true,
+  });
   const shown: DraftProblems | null = attempted ? problems : null;
 
   const submit = (event: FormEvent) => {
@@ -75,49 +91,60 @@ export function EnvironmentForm({
       return;
     }
     const contractProblem = environmentId
-      ? problem(environmentsUpdate.input, updateInput(environmentId, draft))
-      : problem(environmentsCreate.input, createInput(draft));
+      ? problem(environmentsUpdate.input, updateInput(environmentId, recipe))
+      : problem(environmentsCreate.input, createInput(recipe));
     if (contractProblem) return;
-    onSubmit(draft);
+    onSubmit(recipe);
   };
 
   const contractProblem = attempted
     ? environmentId
-      ? problem(environmentsUpdate.input, updateInput(environmentId, draft))
-      : problem(environmentsCreate.input, createInput(draft))
+      ? problem(environmentsUpdate.input, updateInput(environmentId, recipe))
+      : problem(environmentsCreate.input, createInput(recipe))
     : null;
 
   const toggle = (section: Section) => (next: boolean) => setOpen(next ? section : open === section ? null : open);
 
+  const nameField = (
+    <Field label="Name" htmlFor="environment-name" error={shown?.name ?? (draft.name && problems.name) ?? null}>
+      <Input
+        id="environment-name"
+        value={draft.name}
+        maxLength={64}
+        placeholder="acme-api"
+        autoComplete="off"
+        spellCheck={false}
+        aria-invalid={Boolean(shown?.name) || undefined}
+        onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+        className="max-w-sm"
+      />
+    </Field>
+  );
+
   return (
-    <form onSubmit={submit} noValidate className="grid">
-      <div className="grid gap-5 px-4 py-4">
-        <Field label="Name" htmlFor="environment-name" error={shown?.name ?? (draft.name && problems.name) ?? null}>
-          <Input
-            id="environment-name"
-            value={draft.name}
-            maxLength={64}
-            placeholder="acme-api"
-            autoComplete="off"
-            spellCheck={false}
-            aria-invalid={Boolean(shown?.name) || undefined}
-            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-            className="max-w-sm"
-          />
-        </Field>
+    <form onSubmit={submit} noValidate className="grid grid-cols-1">
+      <ConfirmDialog
+        open={blocker.status === "blocked"}
+        onOpenChange={(open) => { if (!open) blocker.reset?.(); }}
+        title="Discard unsaved changes?"
+        description="Leaving this environment will discard your edits."
+        confirmLabel="Discard changes"
+        onConfirm={async () => blocker.proceed?.()}
+      />
+      {!environmentId && <div className="border-b p-5">{nameField}</div>}
+      <div className="p-5">
         <Repositories
+          dirty={dirty}
           repositories={draft.repositories}
           problems={shown?.repositories ?? {}}
           onChange={(repositories) => setDraft({ ...draft, repositories })}
         />
       </div>
       <div className="border-t">
-        <Row title="Network" summary={summary.network} open={open === "network"} onOpenChange={toggle("network")} invalid={Boolean(shown?.hosts)}>
-          <NetworkPanel draft={draft} error={shown?.hosts ?? null} onChange={(network) => setDraft({ ...draft, network })} />
-        </Row>
         <Row
+          icon={SquareTerminal}
           title="Setup script"
-          summary={summary.setupScript}
+          summary={draft.setupScript.trim() ? summary.setupScript : "Install dependencies or run build commands"}
           open={open === "setupScript"}
           onOpenChange={toggle("setupScript")}
           invalid={Boolean(shown?.setupScript)}
@@ -125,8 +152,9 @@ export function EnvironmentForm({
           <SetupScriptPanel value={draft.setupScript} error={shown?.setupScript ?? null} onChange={(setupScript) => setDraft({ ...draft, setupScript })} />
         </Row>
         <Row
-          title="Variables"
-          summary={summary.variables}
+          icon={Variable}
+          title="Environment variables"
+          summary={recipe.variables.length ? summary.variables : "Add variables and secrets for this environment"}
           open={open === "variables"}
           onOpenChange={toggle("variables")}
           invalid={Boolean(shown && Object.keys(shown.variables).length)}
@@ -137,7 +165,11 @@ export function EnvironmentForm({
             onChange={(variables) => setDraft({ ...draft, variables })}
           />
         </Row>
+        <Row icon={Globe} title="Network access" summary={summary.network} open={open === "network"} onOpenChange={toggle("network")} invalid={Boolean(shown?.hosts)}>
+          <NetworkPanel draft={draft} error={shown?.hosts ?? null} onChange={(network) => setDraft({ ...draft, network })} />
+        </Row>
         <Row
+          icon={Bot}
           title="Agent providers"
           summary={summary.providers}
           open={open === "providers"}
@@ -147,6 +179,7 @@ export function EnvironmentForm({
           <ProvidersPanel draft={draft} error={shown?.providers ?? null} onChange={(providers) => setDraft({ ...draft, providers })} />
         </Row>
         <Row
+          icon={Cpu}
           title="Sandbox size"
           summary={summary.resources}
           open={open === "resources"}
@@ -156,8 +189,8 @@ export function EnvironmentForm({
           <ResourcesPanel draft={draft} onChange={(resources) => setDraft({ ...draft, resources })} />
         </Row>
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-3 border-t px-4 py-3">
-        <div className="mr-auto min-w-0 text-[12.5px]">
+      {(!environmentId || dirty || pending) && <div className="z-10 flex flex-wrap items-center justify-end gap-3 rounded-b-[10px] border-t bg-surface px-5 py-3 sm:sticky sm:bottom-0">
+        <div className="mr-auto min-w-0 basis-full text-[12.5px] sm:basis-auto">
           {error ? (
             <ErrorState error={error} className="py-2" />
           ) : attempted && problems.count > 0 ? (
@@ -165,7 +198,7 @@ export function EnvironmentForm({
           ) : contractProblem ? (
             <FieldError>{contractProblem}</FieldError>
           ) : (
-            <span className="text-muted-foreground">Saving starts a build. Threads that exist keep their sandbox.</span>
+            <span className="text-muted-foreground">{environmentId ? "Changes apply to new threads after the build." : "Each thread gets its own sandbox."}</span>
           )}
         </div>
         {onCancel ? (
@@ -186,12 +219,13 @@ export function EnvironmentForm({
         <Button type="submit" variant="primary" pending={pending} disabled={!dirty && Boolean(environmentId)}>
           {submitLabel}
         </Button>
-      </div>
+      </div>}
     </form>
   );
 }
 
 function Row({
+  icon: Icon,
   title,
   summary,
   open,
@@ -199,6 +233,7 @@ function Row({
   invalid,
   children,
 }: {
+  readonly icon: LucideIcon;
   readonly title: string;
   readonly summary: string;
   readonly open: boolean;
@@ -208,39 +243,48 @@ function Row({
 }) {
   return (
     <Collapsible.Root open={open} onOpenChange={(next) => onOpenChange(next)} className="border-b last:border-b-0">
-      <Collapsible.Trigger className="group flex h-11 w-full items-center gap-3 px-4 text-left outline-none transition-colors duration-100 hover:bg-muted/60 focus-visible:bg-muted/60">
-        <span className="w-32 shrink-0 text-[13px] font-medium">{title}</span>
-        <span className={cn("min-w-0 flex-1 truncate text-[13px]", invalid ? "text-danger" : "text-muted-foreground")}>{summary}</span>
-        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out group-data-[panel-open]:rotate-90" />
+      <Collapsible.Trigger className="group flex min-h-14 w-full items-center gap-3 px-5 py-3 text-left outline-none transition-colors duration-100 hover:bg-muted/60 focus-visible:bg-muted/60">
+        <Icon className="size-4 shrink-0 text-muted-foreground group-data-[panel-open]:text-foreground" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-4">
+          <span className="shrink-0 text-[13px] font-medium">{title}</span>
+          <span className={cn("min-w-0 text-xs sm:ml-auto sm:truncate sm:text-[13px]", invalid ? "text-danger" : "text-muted-foreground")}>{summary}</span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:duration-150 group-data-[panel-open]:rotate-90" />
       </Collapsible.Trigger>
-      <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden transition-[height] duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[ending-style]:h-0 data-[starting-style]:h-0">
-        <div className="px-4 pt-1 pb-4">{children}</div>
+      <Collapsible.Panel className="h-[var(--collapsible-panel-height)] overflow-hidden motion-safe:transition-[height] motion-safe:duration-200 ease-[cubic-bezier(0.2,0,0,1)] data-[ending-style]:h-0 data-[starting-style]:h-0">
+        <div className="px-5 pt-1 pb-5">{children}</div>
       </Collapsible.Panel>
     </Collapsible.Root>
   );
 }
 
 function Repositories({
+  dirty,
   repositories,
   problems,
   onChange,
 }: {
+  readonly dirty: boolean;
   readonly repositories: readonly RepositoryDraft[];
   readonly problems: DraftProblems["repositories"];
   readonly onChange: (repositories: readonly RepositoryDraft[]) => void;
 }) {
   const listId = useId();
   const [added, setAdded] = useState<string | null>(null);
-  const available = useOp(repositoriesAvailable, {}, { staleTime: 60_000, retry: false });
+  const [addingToken, setAddingToken] = useState(false);
+  const credentials = useOp(credentialsList, {});
+  const github = useOp(githubStatus, {});
+  const hasToken = !github.data?.app && credentials.data?.some(({ name }) => name === "GITHUB_TOKEN");
+  const available = useOp(repositoriesAvailable, {}, { enabled: Boolean(github.data && hasToken), staleTime: 60_000, retry: false });
   const update = (key: string, patch: Partial<RepositoryDraft>) =>
     onChange(repositories.map((repository) => (repository.key === key ? { ...repository, ...patch } : repository)));
   return (
-    <div className="grid gap-2">
-      <div className="flex items-baseline justify-between">
-        <span className="text-[13px] font-medium">Repositories</span>
-        <span className="text-xs text-muted-foreground">Cloned on their default branch, each into its own folder.</span>
+    <div className="grid grid-cols-1 gap-3">
+      <div className="flex items-center gap-3 text-[13px] font-medium">
+        <BookMarked className="size-4 text-muted-foreground" /> Repositories
       </div>
-      {available.data?.length ? (
+      {hasToken && available.isError && <FieldError>Couldn’t list GitHub repositories. Check your token in Credentials.</FieldError>}
+      {hasToken && available.data?.length ? (
         <datalist id={listId}>
           {available.data.map((repository) => (
             <option key={repository.fullName} value={repository.fullName}>
@@ -251,7 +295,7 @@ function Repositories({
       ) : null}
       {repositories.length > 0 ? (
         <div className="grid gap-2">
-          <div className="grid grid-cols-[minmax(0,1fr)_120px_120px_28px] gap-2 text-[11.5px] text-muted-foreground">
+          <div className="hidden grid-cols-[minmax(0,1fr)_120px_120px_28px] gap-2 text-[11.5px] sm:grid text-muted-foreground">
             <span>URL or owner/name</span>
             <span>Branch or ref</span>
             <span>Folder</span>
@@ -260,7 +304,7 @@ function Repositories({
             const issue = problems[repository.key];
             return (
               <div key={repository.key} className="grid gap-1">
-                <div className="grid grid-cols-[minmax(0,1fr)_120px_120px_28px] items-center gap-2">
+                <div className="grid grid-cols-[1fr_1fr_28px] items-center gap-2 sm:grid-cols-[minmax(0,1fr)_120px_120px_28px]">
                   <Input
                     aria-label="Repository URL"
                     autoFocus={repository.key === added}
@@ -270,13 +314,13 @@ function Repositories({
                     spellCheck={false}
                     autoComplete="off"
                     aria-invalid={Boolean(issue?.url) || undefined}
-                    className="font-mono text-[12.5px]"
+                    className="col-span-3 font-mono text-[12.5px] sm:col-span-1"
                     onChange={(event) => update(repository.key, { url: event.target.value })}
                   />
                   <Input
                     aria-label="Branch or ref"
                     value={repository.ref}
-                    placeholder="default"
+                    placeholder="Default branch"
                     spellCheck={false}
                     aria-invalid={Boolean(issue?.ref) || undefined}
                     className="font-mono text-[12.5px]"
@@ -312,9 +356,9 @@ function Repositories({
           })}
         </div>
       ) : (
-        <p className="text-[13px] text-muted-foreground">No repositories. Threads start in an empty folder.</p>
+        <p className="text-[13px] text-muted-foreground">Add repositories to clone into every new thread.</p>
       )}
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           onClick={() => {
@@ -324,8 +368,21 @@ function Repositories({
           }}
         >
           <Plus />
-          Add repository
+          Add by URL
         </Button>
+        <GitHubButton dirty={dirty} onSelect={(name) => {
+          const existing = repositories.find((repo) => repo.url.toLowerCase().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "") === name.toLowerCase());
+          if (existing) return;
+          const blank = repositories.find((repo) => !repo.url.trim());
+          if (blank) update(blank.key, { url: name });
+          else onChange([...repositories, { key: newKey(), url: name, ref: "", folder: "" }]);
+        }} />
+        {credentials.data && !hasToken && !github.data?.app && (
+          <Button size="sm" variant="ghost" onClick={() => setAddingToken(true)}>
+            <Lock /> Use a token
+          </Button>
+        )}
+        {addingToken && <CredentialDialog editing={{ mode: "add", name: "GITHUB_TOKEN", fixedName: true }} onClose={() => setAddingToken(false)} />}
       </div>
     </div>
   );
@@ -334,7 +391,7 @@ function Repositories({
 function NetworkPanel({ draft, error, onChange }: { readonly draft: Draft; readonly error: string | null; readonly onChange: (network: Draft["network"]) => void }) {
   const options = [
     { mode: "full" as const, title: "Full internet", detail: "Sandboxes can reach any host." },
-    { mode: "limited" as const, title: "Limited", detail: "Only the hosts below, plus what berth itself needs." },
+    { mode: "limited" as const, title: "Limited", detail: "Allow listed hosts, agent APIs and repository hosts." },
   ];
   return (
     <div className="grid gap-4">
@@ -393,7 +450,7 @@ function SetupScriptPanel({ value, error, onChange }: { readonly value: string; 
       label="Bash script"
       htmlFor="setup-script"
       error={error}
-      hint="Runs once per build in the folder that holds the repositories, with the variables and secrets set. Every new thread starts from its result."
+      hint="Runs once per build in the workspace root. Use cd to enter a cloned repository."
     >
       <Textarea
         id="setup-script"
@@ -408,8 +465,12 @@ function SetupScriptPanel({ value, error, onChange }: { readonly value: string; 
   );
 }
 
+function emptyVariable(): VariableDraft {
+  return { key: newKey(), name: "", value: "", secret: false, stored: false };
+}
+
 function VariablesPanel({
-  variables,
+  variables: entries,
   problems,
   onChange,
 }: {
@@ -417,7 +478,8 @@ function VariablesPanel({
   readonly problems: DraftProblems["variables"];
   readonly onChange: (variables: readonly VariableDraft[]) => void;
 }) {
-  const [pasteAs, setPasteAs] = useState<"variables" | "secrets">("variables");
+  const [first] = useState(emptyVariable);
+  const variables = entries.length ? entries : [first];
   const [added, setAdded] = useState<string | null>(null);
   const update = (key: string, patch: Partial<VariableDraft>) =>
     onChange(variables.map((variable) => (variable.key === key ? { ...variable, ...patch } : variable)));
@@ -428,124 +490,104 @@ function VariablesPanel({
     const rows = parseDotEnv(text);
     if (rows.length === 0) return;
     event.preventDefault();
-    const secret = pasteAs === "secrets";
-    const pasted = rows.map((row) => ({ key: newKey(), name: row.name, value: row.value, secret, stored: false }));
     const index = variables.findIndex((variable) => variable.key === key);
     const current = variables[index];
-    const replaceCurrent = current && !current.name && !current.value;
+    const replaceCurrent = current && !current.stored && !current.name && !current.value;
+    const pasted = rows.map((row, position) => ({
+      ...(replaceCurrent && position === 0 ? current : emptyVariable()),
+      ...row,
+    }));
     const next = [...variables];
     next.splice(index, replaceCurrent ? 1 : 0, ...pasted);
     onChange(next);
   };
 
   const add = () => {
-    const key = newKey();
-    setAdded(key);
-    onChange([...variables, { key, name: "", value: "", secret: pasteAs === "secrets", stored: false }]);
+    const row = emptyVariable();
+    setAdded(row.key);
+    onChange([...variables, row]);
   };
 
   return (
     <div className="grid gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">Paste a .env file into a name field to add one row per line.</p>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          Paste as
-          <div role="radiogroup" aria-label="Paste rows as" className="flex rounded-md bg-muted p-0.5">
-            {(["variables", "secrets"] as const).map((kind) => (
-              <button
-                key={kind}
-                type="button"
-                role="radio"
-                aria-checked={pasteAs === kind}
-                onClick={() => setPasteAs(kind)}
-                className={cn(
-                  "h-6 rounded-[5px] px-2 text-xs capitalize outline-none transition-[background-color,color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-ring/60",
-                  pasteAs === kind ? "bg-surface text-foreground shadow-card" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {kind}
-              </button>
-            ))}
-          </div>
+      <p className="text-xs text-muted-foreground">Paste .env lines into a name field, then mark any secrets.</p>
+      <div className="grid gap-2">
+        <div className="hidden grid-cols-[minmax(0,2fr)_minmax(0,3fr)_64px_28px] gap-2 text-[11.5px] text-muted-foreground sm:grid">
+          <span>Name</span>
+          <span>Value</span>
+          <span>Secret</span>
         </div>
-      </div>
-      {variables.length > 0 ? (
-        <div className="grid gap-2">
-          <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_64px_28px] gap-2 text-[11.5px] text-muted-foreground">
-            <span>Name</span>
-            <span>Value</span>
-            <span>Secret</span>
-          </div>
-          {variables.map((variable) => {
-            const issue = problems[variable.key];
-            const hidden = variable.secret && variable.stored;
-            return (
-              <div key={variable.key} className="grid gap-1">
-                <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_64px_28px] items-center gap-2">
+        {variables.map((variable) => {
+          const issue = problems[variable.key];
+          const hidden = variable.secret && variable.stored;
+          return (
+            <div key={variable.key} className="grid gap-1">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_64px_28px]">
+                <Input
+                  aria-label="Variable name"
+                  autoFocus={variable.key === added}
+                  value={variable.name}
+                  placeholder="DATABASE_URL"
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-invalid={Boolean(issue?.name) || undefined}
+                  className="font-mono text-[12.5px]"
+                  onPaste={paste(variable.key)}
+                  onChange={(event) => update(variable.key, { name: event.target.value })}
+                />
+                <div className="relative max-sm:col-start-1 max-sm:row-start-2">
+                  {hidden ? <Lock className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" /> : null}
                   <Input
-                    aria-label="Variable name"
-                    autoFocus={variable.key === added}
-                    value={variable.name}
-                    placeholder="DATABASE_URL"
+                    aria-label={`Value of ${variable.name || "variable"}`}
+                    type={variable.secret ? "password" : "text"}
+                    value={variable.value}
+                    placeholder={hidden ? "Set · type to replace" : variable.secret ? "Secret value" : "value"}
                     spellCheck={false}
                     autoComplete="off"
-                    aria-invalid={Boolean(issue?.name) || undefined}
-                    className="font-mono text-[12.5px]"
-                    onPaste={paste(variable.key)}
-                    onChange={(event) => update(variable.key, { name: event.target.value })}
+                    aria-invalid={Boolean(issue?.value) || undefined}
+                    className={cn("font-mono text-[12.5px]", hidden && "pl-7")}
+                    onChange={(event) => update(variable.key, { value: event.target.value })}
                   />
-                  <div className="relative">
-                    {hidden ? <Lock className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" /> : null}
-                    <Input
-                      aria-label={`Value of ${variable.name || "variable"}`}
-                      type={variable.secret ? "password" : "text"}
-                      value={variable.value}
-                      placeholder={hidden ? "Set · type to replace" : variable.secret ? "Secret value" : "value"}
-                      spellCheck={false}
-                      autoComplete="off"
-                      aria-invalid={Boolean(issue?.value) || undefined}
-                      className={cn("font-mono text-[12.5px]", hidden && "pl-7")}
-                      onChange={(event) => update(variable.key, { value: event.target.value })}
-                    />
-                  </div>
-                  <div className="flex justify-center">
-                    <Switch
-                      aria-label={`${variable.name || "Variable"} is a secret`}
-                      checked={variable.secret}
-                      onCheckedChange={(secret) => update(variable.key, { secret })}
-                    />
-                  </div>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Remove ${variable.name || "variable"}`}
-                    onClick={() => onChange(variables.filter((other) => other.key !== variable.key))}
-                  >
-                    <X />
-                  </Button>
                 </div>
-                {issue ? (
-                  <FieldError>
-                    {[issue.name && `Name ${issue.name}`, issue.value && `${variable.stored && !variable.secret ? "Enter the value again to make it a variable; it" : "Value"} ${issue.value}`]
-                      .filter(Boolean)
-                      .join(". ")}
-                  </FieldError>
-                ) : !variable.secret && variable.stored ? (
-                  <p className="text-xs text-muted-foreground">Its secret value can't be read back; enter the value it should have as a variable.</p>
-                ) : null}
+                <div className="flex items-center justify-center gap-1.5 max-sm:col-start-2 max-sm:row-start-2">
+                  <span className="text-xs text-muted-foreground sm:hidden">Secret</span>
+                  <Switch
+                    aria-label={`${variable.name || "Variable"} is a secret`}
+                    checked={variable.secret}
+                    onCheckedChange={(secret) => update(variable.key, { secret })}
+                  />
+                </div>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className={cn("max-sm:justify-self-end", !entries.length && "invisible")}
+                  aria-label={`Remove ${variable.name || "variable"}`}
+                  onClick={() => onChange(variables.filter((other) => other.key !== variable.key))}
+                >
+                  <X />
+                </Button>
               </div>
-            );
-          })}
-        </div>
-      ) : null}
+              {issue ? (
+                <FieldError>
+                  {[issue.name && `Name ${issue.name}`, issue.value && `${variable.stored && !variable.secret ? "The new variable value" : "Value"} ${issue.value}`]
+                    .filter(Boolean)
+                    .join(". ")}
+                </FieldError>
+              ) : !variable.secret && variable.stored ? (
+                <p className="text-xs text-muted-foreground">Enter a new value to switch this secret to a variable.</p>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
       <div>
         <Button size="sm" onClick={add}>
           <Plus />
-          Add {pasteAs === "secrets" ? "secret" : "variable"}
+          Add variable
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        A secret is encrypted and never shown again; you can replace it. Variables stay visible here.
+        These values apply only to this environment and override shared secrets with the same name. Secrets stay hidden after saving.
       </p>
     </div>
   );
@@ -630,11 +672,8 @@ function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly o
         <FieldError>{refusal}</FieldError>
       ) : (
         <p className="text-xs text-muted-foreground">
-          Every thread's sandbox gets this much.{" "}
-          {known
-            ? `Your E2B team may run up to ${known.cpus} vCPUs, ${known.memoryGb} GB and ${known.diskGb} GB of disk; E2B support can raise that.`
-            : "berth could not read your E2B team's limits yet, so it offers the sizes every team may run."}{" "}
-          A new size builds its E2B template once.
+          {known ? "Each new thread gets this size. Larger sandboxes use more E2B credits."
+            : "Team limits are unavailable. Confirm this size is supported by your E2B plan."}
         </p>
       )}
     </div>

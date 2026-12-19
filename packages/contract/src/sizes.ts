@@ -12,6 +12,16 @@ export type SandboxLimitsValue = (typeof SandboxLimits)["Type"];
 
 export const FALLBACK_LIMITS: SandboxLimitsValue = { cpus: 8, memoryGb: 8, diskGb: 25 };
 
+export const DEFAULT_RESOURCES = { cpus: 4, memoryGb: 8, diskGb: 10 } as const;
+
+export function initialResources(limits: SandboxLimitsValue | null) {
+  if (!limits) return { ...DEFAULT_RESOURCES };
+  const cpus = cpuChoices(limits).filter((value) => value <= DEFAULT_RESOURCES.cpus).at(-1) ?? 1;
+  const memoryGb = memoryChoices(limits, cpus).filter((value) => value <= DEFAULT_RESOURCES.memoryGb).at(-1) ?? 1;
+  const diskGb = diskChoices(limits).filter((value) => value <= 20).at(-1) ?? 5;
+  return { cpus, memoryGb, diskGb };
+}
+
 const CPU_STEPS = [1, 2, 4, 8, 16, 32];
 const MEMORY_STEPS = [1, 2, 4, 8, 16, 32, 64];
 const DISK_STEPS = [5, 10, 20, 25, 50, 100];

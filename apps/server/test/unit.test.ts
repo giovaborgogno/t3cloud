@@ -3,7 +3,7 @@ import { operations, pathParams } from "@berth/contract";
 import { allowOut, gitHosts } from "../src/core/network.ts";
 import { maskSecrets, threadIdFromPath } from "../src/core/fleet.ts";
 import { limitFrom, templateName } from "../src/sandbox/e2b.ts";
-import { cpuChoices, diskChoices, memoryChoices, sizeProblem } from "@berth/contract";
+import { cpuChoices, diskChoices, initialResources, memoryChoices, sizeProblem } from "@berth/contract";
 import { projectIdFromPath } from "../src/core/projects.ts";
 import { storableShell } from "../src/core/shell.ts";
 import { modelProviders, normalizedPath, safePath } from "../src/gateway/rpc.ts";
@@ -53,6 +53,7 @@ describe("network", () => {
     expect(hosts).toContain("api.anthropic.com");
     expect(hosts).toContain("gitlab.com");
     expect(hosts).toContain("codeload.github.com");
+    expect(hosts).toContain("api.github.com");
     expect(hosts).not.toContain("registry.npmjs.org");
     expect(hosts).not.toContain("api.openai.com");
   });
@@ -82,6 +83,14 @@ describe("paths", () => {
 });
 
 describe("sandbox size", () => {
+  test("starter sizes fit the team and only choose extra disk when available", () => {
+    expect(initialResources(null)).toEqual({ cpus: 4, memoryGb: 8, diskGb: 10 });
+    expect(initialResources({ cpus: 16, memoryGb: 32, diskGb: 50 })).toEqual({ cpus: 4, memoryGb: 8, diskGb: 20 });
+    expect(initialResources({ cpus: 1, memoryGb: 8, diskGb: 10 })).toEqual({ cpus: 1, memoryGb: 4, diskGb: 10 });
+    expect(initialResources({ cpus: 2, memoryGb: 4, diskGb: 5 })).toEqual({ cpus: 2, memoryGb: 4, diskGb: 5 });
+  });
+
+
   test("each size and recipe gets its own E2B template", () => {
     const small = templateName("berth-t3-0-1-16", { cpus: 2, memoryGb: 4, diskGb: 10 });
     const large = templateName("berth-t3-0-1-16", { cpus: 8, memoryGb: 8, diskGb: 25 });

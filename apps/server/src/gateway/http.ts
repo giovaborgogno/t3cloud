@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
-import * as schema from "../db/schema.ts";
+import * as schema from "@berth/db/schema";
 import { hashToken, newToken } from "../core/usecases.ts";
 import type { Fleet } from "../core/fleet.ts";
 import type { Services } from "../core/services.ts";
@@ -39,16 +39,6 @@ const CORS = {
   "access-control-expose-headers": "etag",
   "access-control-max-age": "600",
 };
-
-export function isT3Path(path: string) {
-  return (
-    path === "/ws" ||
-    path.startsWith("/api/") ||
-    path === "/api" ||
-    path.startsWith("/oauth/") ||
-    path.startsWith("/.well-known/")
-  );
-}
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   Response.json(body, { status, headers: { ...CORS, "cache-control": "no-store", ...headers } });

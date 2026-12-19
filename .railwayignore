@@ -1,0 +1,12 @@
+.env
+.env.*
+**/.env
+**/.env.*
+.git
+.run
+.agents
+.claude
+vendor
+**/node_modules
+**/dist
+**/*.log

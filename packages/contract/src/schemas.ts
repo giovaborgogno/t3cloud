@@ -101,6 +101,7 @@ export const SetupScript = Schema.String.check(
 
 export const EnvironmentSummary = Schema.Struct({
   id: Id,
+  isDefault: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
   repositories: Schema.Array(Repository),
   build: Schema.NullOr(BuildSummary),
@@ -117,8 +118,6 @@ export const Resources = Schema.Struct({
   description:
     "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused.",
 });
-
-export const DEFAULT_RESOURCES = { cpus: 2, memoryGb: 4, diskGb: 10 } as const;
 
 export const Environment = Schema.Struct({
   ...EnvironmentSummary.fields,

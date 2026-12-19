@@ -6,8 +6,8 @@ import { bearer, deviceAuthorization, organization } from "better-auth/plugins";
 import { asc, count, eq } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import type { Config } from "../config.ts";
-import type { Database } from "../db/client.ts";
-import * as schema from "../db/schema.ts";
+import type { Database } from "@berth/db";
+import * as schema from "@berth/db/schema";
 
 export interface AuthHooks {
   readonly onUserCreated: (user: { id: string; name: string; email: string }) => Promise<void>;
@@ -48,9 +48,12 @@ export function makeAuth(config: Config, db: Database, hooks: AuthHooks) {
         create: {
           before: async (user) => {
             if (config.signup === "open") return;
-            const [existing] = await db.select({ total: count() }).from(schema.user);
-            if ((existing?.total ?? 0) === 0) return;
-            if (config.allowedEmails.includes(String(user.email).toLowerCase())) return;
+            if (config.allowedEmails.length === 0) {
+              const [existing] = await db.select({ total: count() }).from(schema.user);
+              if ((existing?.total ?? 0) === 0) return;
+            } else if (config.allowedEmails.includes(user.email.toLowerCase()) && (user.emailVerified || config.devLogin)) {
+              return;
+            }
             throw new APIError("FORBIDDEN", {
               message: "Sign-up is closed on this berth. Ask its owner to add your email to BERTH_ALLOWED_EMAILS.",
             });

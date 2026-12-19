@@ -1,6 +1,8 @@
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import type * as Rpc from "effect/rpc/Rpc";
+import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
@@ -14,7 +16,7 @@ import type { Gateway, GatewaySession } from "./rpc.ts";
 
 const group = WsRpcGroup as unknown as {
   requests: Map<string, unknown>;
-  toLayer: (build: Effect.Effect<Record<string, unknown>>) => Layer.Layer<never>;
+  toLayer: (build: Effect.Effect<Record<string, unknown>>) => Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof WsRpcGroup>>>;
 };
 
 const passThroughAuthorization = Layer.succeed(RpcScopeAuthorization)(((effect: unknown) => effect) as never);

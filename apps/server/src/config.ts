@@ -12,7 +12,9 @@ export interface Config {
   readonly devLogin: boolean;
   readonly google: { clientId: string; clientSecret: string } | null;
   readonly github: { clientId: string; clientSecret: string } | null;
+  readonly githubAppVisibility: "private" | "public";
   readonly sandboxProvider: "e2b" | "local";
+  readonly personalProviders: boolean;
   readonly deploymentE2bKey: string | null;
   readonly e2bTemplate: string;
   readonly localSandboxBase: string;
@@ -25,7 +27,11 @@ const pair = (id: string | undefined, secret: string | undefined) =>
 
 export function readConfig(env: Record<string, string | undefined> = process.env): Config {
   const port = Number(env.PORT ?? 8787);
+  const githubAppVisibility = env.BERTH_GITHUB_APP_VISIBILITY?.trim() || "private";
+  if (githubAppVisibility !== "public" && githubAppVisibility !== "private")
+    throw new Error("BERTH_GITHUB_APP_VISIBILITY must be private or public.");
   return {
+    githubAppVisibility,
     port,
     publicUrl: (env.BERTH_URL ?? `http://localhost:${port}`).replace(/\/+$/, ""),
     databaseUrl: env.DATABASE_URL ?? "postgres://berth:berth@127.0.0.1:5433/berth",
@@ -39,6 +45,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     google: pair(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
     github: pair(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET),
     sandboxProvider: env.BERTH_SANDBOX === "local" ? "local" : "e2b",
+    personalProviders: env.BERTH_PERSONAL_PROVIDERS === "1" && env.BERTH_SIGNUP !== "open",
     deploymentE2bKey: env.E2B_API_KEY || null,
     e2bTemplate: env.BERTH_E2B_TEMPLATE ?? "berth-t3-0-1-16",
     localSandboxBase: env.BERTH_LOCAL_SANDBOX_DIR ?? "/tmp/berth-local-sandboxes",

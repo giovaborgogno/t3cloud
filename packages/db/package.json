@@ -1,0 +1,19 @@
+{
+  "name": "@berth/db",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/client.ts",
+    "./schema": "./src/schema.ts"
+  },
+  "scripts": {
+    "db:generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@berth/contract": "workspace:*",
+    "drizzle-orm": "1.0.0-rc.6"
+  },
+  "devDependencies": {
+    "drizzle-kit": "1.0.0-rc.6"
+  }
+}

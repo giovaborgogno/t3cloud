@@ -206,7 +206,7 @@ export const environmentsDelete = operation({
   id: "environments.delete",
   summary: "Delete an environment, its threads and their sandboxes",
   description:
-    "Deletes an environment with every thread, sandbox, snapshot and secret it has. Threads' history is lost with their sandboxes.",
+    "Deletes an environment with every thread, sandbox, snapshot and secret it has. The default environment cannot be deleted, even after a rename.",
   method: "DELETE",
   path: "/environments/{id}",
   input: IdInput,
@@ -373,6 +373,48 @@ export const threadsWake = operation({
   mcp: { idempotent: true },
 });
 
+const SignInProvider = Schema.Literals(["codex", "claudeAgent"]);
+
+const SignInState = Schema.Struct({
+  phase: Schema.Literals(["starting", "waiting", "verifying", "succeeded", "failed", "cancelled", "unauthenticated"]),
+  flowId: Schema.optionalKey(Id),
+  url: Schema.optionalKey(Schema.String),
+  deviceCode: Schema.optionalKey(Schema.String),
+  expiresAt: Schema.optionalKey(Schema.String),
+  message: Schema.optionalKey(Schema.String),
+});
+
+export const providersList = operation({
+  id: "providers.list",
+  summary: "List personal provider connections",
+  description: "Shows which providers can sign in automatically in your new threads.",
+  method: "GET",
+  path: "/providers",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ enabled: Schema.Boolean, connected: Schema.Array(SignInProvider) }),
+  permission: "organization:read",
+  cli: {},
+  mcp: false,
+});
+
+export const providersAuth = operation({
+  id: "providers.auth",
+  summary: "Manage a personal provider login for new threads",
+  description: "Run the official CLI in a private temporary directory on the server. Only Claude takes a one-time code. Disconnect stops future use and renewal.",
+  method: "POST",
+  path: "/providers/auth",
+  input: Schema.Struct({
+    provider: SignInProvider,
+    action: Schema.Literals(["start", "poll", "complete", "cancel", "disconnect"]),
+    flowId: Schema.optionalKey(Id),
+    code: Schema.optionalKey(Schema.String),
+  }),
+  output: SignInState,
+  permission: "organization:write",
+  cli: {},
+  mcp: false,
+});
+
 export const threadsDelete = operation({
   id: "threads.delete",
   summary: "Delete a thread and its sandbox",
@@ -386,11 +428,50 @@ export const threadsDelete = operation({
   mcp: { destructive: true, idempotent: true },
 });
 
+export const githubStatus = operation({
+  id: "github.status",
+  summary: "Show your GitHub connection",
+  description: "Returns the GitHub App, personal login and installation settings for this account.",
+  method: "GET",
+  path: "/github",
+  input: Schema.Struct({}),
+  output: Schema.Struct({
+    app: Schema.NullOr(Schema.String),
+    login: Schema.NullOr(Schema.String),
+    manageUrl: Schema.NullOr(Schema.String),
+    visibility: Schema.Literals(["private", "public"]),
+  }),
+  permission: "organization:read",
+  cli: {},
+  mcp: false,
+});
+
+export const githubAuth = operation({
+  id: "github.auth",
+  summary: "Connect GitHub for your environments",
+  description: "Register a GitHub App, install it, authorize your account for all accessible repositories, or disconnect.",
+  method: "POST",
+  path: "/github/auth",
+  input: Schema.Struct({
+    action: Schema.Literals(["register", "install", "identify", "complete", "disconnect"]),
+    organization: Schema.optionalKey(Schema.String),
+    state: Schema.optionalKey(Schema.String),
+    code: Schema.optionalKey(Schema.String),
+  }),
+  output: Schema.Struct({
+    url: Schema.optionalKey(Schema.String),
+    manifest: Schema.optionalKey(Schema.String),
+  }),
+  permission: "organization:write",
+  cli: {},
+  mcp: false,
+});
+
 export const repositoriesAvailable = operation({
   id: "repositories.available",
-  summary: "List GitHub repositories the GITHUB_TOKEN credential can read",
+  summary: "List available GitHub repositories",
   description:
-    "Lists repositories visible to the GITHUB_TOKEN credential, for picking an environment's repositories. Empty when no GITHUB_TOKEN is set.",
+    "Lists repositories available to your GitHub App or manual GITHUB_TOKEN.",
   method: "GET",
   path: "/repositories",
   input: Schema.Struct({ query: Schema.optionalKey(Schema.String) }),
@@ -427,7 +508,11 @@ export const operations = [
   threadsGet,
   threadsSleep,
   threadsWake,
+  providersList,
+  providersAuth,
   threadsDelete,
+  githubStatus,
+  githubAuth,
   repositoriesAvailable,
 ] as const;
 

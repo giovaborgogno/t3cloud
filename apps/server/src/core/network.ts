@@ -1,4 +1,4 @@
-import type { Network } from "../db/schema.ts";
+import type { Network } from "@berth/db/schema";
 
 export const PACKAGE_MANAGER_HOSTS = [
   "registry.npmjs.org",
@@ -30,6 +30,7 @@ export function gitHosts(urls: readonly string[]) {
     const host = /^https:\/\/([^/]+)\//.exec(url)?.[1] ?? "github.com";
     hosts.add(host);
     if (host === "github.com") {
+      hosts.add("api.github.com");
       hosts.add("codeload.github.com");
       hosts.add("objects.githubusercontent.com");
     }

@@ -1,5 +1,6 @@
 import {
-  DEFAULT_RESOURCES,
+  initialResources,
+  type SandboxLimitsValue,
   environmentsCreate,
   environmentsUpdate,
   Folder,
@@ -19,8 +20,8 @@ export type ProviderKind = (typeof ProviderKinds)[number];
 type EnvironmentValue = (typeof Environment)["Type"];
 
 export const providerLabels: Record<ProviderKind, { name: string; detail: string }> = {
-  claudeAgent: { name: "Claude Code", detail: "Uses CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY" },
-  codex: { name: "Codex", detail: "Uses OPENAI_API_KEY" },
+  claudeAgent: { name: "Claude Code", detail: "Use a Claude account or an Anthropic API key" },
+  codex: { name: "Codex", detail: "Use a ChatGPT account or an OpenAI API key" },
   opencode: { name: "OpenCode", detail: "Uses the keys of the models you pick in it" },
 };
 
@@ -52,7 +53,7 @@ export interface Draft {
 let counter = 0;
 export const newKey = () => `row-${++counter}`;
 
-export function emptyDraft(): Draft {
+export function emptyDraft(limits: SandboxLimitsValue | null = null): Draft {
   return {
     name: "",
     repositories: [],
@@ -60,7 +61,7 @@ export function emptyDraft(): Draft {
     network: { mode: "full", hosts: "", packageManagers: true },
     variables: [],
     providers: ["claudeAgent", "codex"],
-    resources: { ...DEFAULT_RESOURCES },
+    resources: initialResources(limits),
   };
 }
 
@@ -122,7 +123,7 @@ export function createInput(draft: Draft): InputOf<typeof environmentsCreate> {
 }
 
 export function updateInput(id: string, draft: Draft): InputOf<typeof environmentsUpdate> {
-  return { id, name: draft.name.trim(), ...recipe(draft) };
+  return { id, ...recipe(draft) };
 }
 
 export interface DraftProblems {

@@ -45,9 +45,9 @@ doing less than is needed:
 | D5  | Unknown or unclassified T3 methods are refused (deny by default).                                          | Decided  |
 | D6  | Organization is the tenant (Better Auth organizations), one Postgres database, a key per tenant. Everyone gets a personal organization; teams are optional and hidden until used. | Decided  |
 | D7  | Agent providers are configured per environment (phase 0 checks T3 follows per-folder provider answers on one host). | Decided |
-| D8  | One contract (Effect Schema + Effect HttpApi) defines the REST API. The web UI, the CLI and the MCP server are clients of that API through one SDK. | Decided  |
+| D8  | One [operation contract](../decisions/0002-own-operation-layer.md) defines the REST API. The web UI, the CLI and the MCP server are clients of that API through one SDK. | Decided  |
 | D9  | Bring your own E2B key first; berth-managed sandboxes and billing later.                                   | Proposed |
-| D10 | One deployable (a Docker image) that a person can self-host.                                               | Decided  |
+| D10 | One [server process](../decisions/0006-http-routing.md) in a self-hostable Docker image.                                               | Decided  |
 | D11 | Sign in with Google or GitHub.                                                                             | Decided  |
 | D12 | "Thread", T3's and the industry's word, everywhere: docs, API, CLI, UI and tables.                         | Decided  |
 

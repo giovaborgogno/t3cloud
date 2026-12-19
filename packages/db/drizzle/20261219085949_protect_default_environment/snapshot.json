@@ -1,0 +1,90 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "207b837e-7797-4d3f-a1b7-77020b47c45a",
+  "prevIds": [
+    "3f59a6f3-e812-4ebe-b9fa-2a0e40b22826"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "environment",
+        "is_default"
+      ],
+      "writes": [
+        "s|col|public.environment.is_default",
+        "n|col|public.environment.is_default",
+        "e|col|public.environment.is_default"
+      ],
+      "reads": [
+        "n|tbl|public.environment",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "environment",
+        "environment_default_uidx"
+      ],
+      "writes": [
+        "s|idx|public.environment_default_uidx",
+        "n|idx|public.environment_default_uidx",
+        "e|idx|public.environment_default_uidx",
+        "n|rel|public.environment_default_uidx"
+      ],
+      "reads": [
+        "n|tbl|public.environment",
+        "n|sch|public",
+        "n|col|public.environment.organization_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "environment",
+        "name": "is_default",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "environment",
+        "name": "environment_default_uidx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"is_default\"",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

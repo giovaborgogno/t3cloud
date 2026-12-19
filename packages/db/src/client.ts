@@ -3,7 +3,7 @@ import { migrate } from "drizzle-orm/bun-sql/migrator";
 import { fileURLToPath } from "node:url";
 import { relations } from "./relations.ts";
 
-const migrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url));
+const migrationsFolder = fileURLToPath(new URL("../drizzle/", import.meta.url));
 
 export function openDatabase(url: string) {
   return drizzle(url, { relations });

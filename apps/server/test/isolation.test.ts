@@ -29,7 +29,7 @@ async function refused(promise: Promise<unknown>, codes: string[] = ["not_found"
 }
 
 beforeAll(async () => {
-  harness = await startHarness({ BERTH_SIGNUP: "open" });
+  harness = await startHarness({ BERTH_SIGNUP: "open", BERTH_PERSONAL_PROVIDERS: "1" });
   alice = await harness.signUp("alice@example.com");
   bob = await harness.signUp("bob@example.com");
   aliceOrganization = (await alice.client.call(Ops.accountGet, {})).organization.id;
@@ -59,6 +59,15 @@ afterAll(async () => {
 }, 60_000);
 
 describe("each sign-up gets its own organization", () => {
+  test("GitHub registration state belongs to one user and organization", async () => {
+    const start = await alice.client.call(Ops.githubAuth, { action: "register" });
+    const state = new URL(start.url!).searchParams.get("state")!;
+    await refused(bob.client.call(Ops.githubAuth, { action: "complete", state, code: "not-a-code" }), ["invalid_input"]);
+    expect(await bob.client.call(Ops.githubStatus, {})).toEqual({ app: null, login: null, manageUrl: null, visibility: "private" });
+    await refused(bob.client.call(Ops.githubAuth, { action: "identify" }));
+    expect(await bob.client.call(Ops.repositoriesAvailable, {})).toEqual([]);
+  });
+
   test("two people, two organizations, two keys, a default environment each", async () => {
     const a = await alice.client.call(Ops.accountGet, {});
     const b = await bob.client.call(Ops.accountGet, {});
@@ -68,6 +77,9 @@ describe("each sign-up gets its own organization", () => {
     expect(rows[0].wrapped_key).not.toBe(rows[1].wrapped_key);
     const bobEnvironments = await bob.client.call(Ops.environmentsList, {});
     expect(bobEnvironments.map((environment) => environment.name)).toEqual(["default"]);
+    expect(bobEnvironments[0]!.isDefault).toBe(true);
+    await refused(alice.client.call(Ops.environmentsDelete, { id: bobEnvironments[0]!.id }));
+    await refused(bob.client.call(Ops.environmentsDelete, { id: "default" }), ["conflict"]);
   });
 
   test("open sign-up without a deployment key asks for each person's own E2B key", async () => {
@@ -85,6 +97,11 @@ describe("each sign-up gets its own organization", () => {
 });
 
 describe("the REST API keeps organizations apart", () => {
+  test("open sign-up disables personal provider accounts even with opt-in", async () => {
+    expect(await bob.client.call(Ops.providersList, {})).toEqual({ enabled: false, connected: [] });
+    await refused(bob.client.call(Ops.providersAuth, { provider: "codex", action: "start" }), ["forbidden"]);
+  });
+
   test("Bob sees none of Alice's things", async () => {
     expect((await bob.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["default"]);
     expect(await bob.client.call(Ops.credentialsList, {})).toEqual([]);
@@ -129,6 +146,8 @@ describe("the REST API keeps organizations apart", () => {
     const created = await bob.client.call(Ops.apiKeysCreate, { name: "ci" });
     const keyed = new BerthClient({ baseUrl: harness.url, apiKey: created.key });
     expect((await keyed.call(Ops.accountGet, {})).user.email).toBe("bob@example.com");
+    await refused(keyed.call(Ops.providersList, {}), ["forbidden"]);
+    await refused(keyed.call(Ops.providersAuth, { provider: "codex", action: "start" }), ["forbidden"]);
     await refused(keyed.call(Ops.environmentsGet, { id: aliceEnvironment.id }));
     const aliceKeys = await alice.client.call(Ops.apiKeysList, {});
     expect(aliceKeys).toEqual([]);
@@ -172,8 +191,15 @@ describe("T3 keeps organizations apart", () => {
     }
   }, 60_000);
 
+  test("Bob cannot discover Alice's provider settings or refresh her project", async () => {
+    const settings = await bobRpc.call("server.getSettings", {});
+    expect(JSON.stringify(settings.exit?.value)).not.toContain(aliceProject);
+    const catalog = await bobRpc.call("server.refreshProviders", { cwd: "/berth/p/" + aliceProject });
+    expect(failureTag(catalog)).toBe("EnvironmentAuthorizationError");
+  });
+
   test("Bob cannot reach Alice's workspace by path", async () => {
-    for (const tag of ["projects.listEntries", "projects.readFile", "projects.writeFile", "vcs.listRefs", "subscribeVcsStatus", "review.getDiffPreview", "vcs.refreshBranch"]) {
+    for (const tag of ["server.refreshProviders", "projects.listEntries", "projects.readFile", "projects.writeFile", "vcs.listRefs", "subscribeVcsStatus", "review.getDiffPreview", "vcs.refreshBranch"]) {
       const fixture = (fixtures[tag] ?? {}) as Record<string, unknown>;
       const reply = await bobRpc.call(tag, { ...fixture, cwd: aliceWorktree, ...(typeof fixture.path === "string" ? { path: aliceWorktree } : {}) });
       expect({ tag, failure: failureTag(reply) }).toEqual({ tag, failure: "EnvironmentAuthorizationError" });
@@ -272,9 +298,40 @@ describe("secrets stay sealed", () => {
 });
 
 describe("closed sign-up", () => {
-  test("the first person is the owner, later ones need the allowlist", async () => {
-    const closed = await startHarness({ BERTH_SIGNUP: "closed", BERTH_ALLOWED_EMAILS: "friend@example.com" });
+  test("social sign-up requires a verified address on the deployment allowlist", async () => {
+    const closed = await startHarness({
+      BERTH_ALLOWED_EMAILS: "owner@example.com",
+      BERTH_DEV_LOGIN: "0",
+      BERTH_SANDBOX: "e2b",
+      GITHUB_CLIENT_ID: "test",
+      GITHUB_CLIENT_SECRET: "test",
+    });
     try {
+      const { internalAdapter } = await closed.berth.auth.$context;
+      const source = { method: "oauth", oauth: { providerId: "github" } } as const;
+      const owner = { email: "owner@example.com", name: "Owner", emailVerified: true };
+      await expect(internalAdapter.createUser({ ...owner, email: "other@example.com" }, source)).rejects.toThrow(/closed/i);
+      await expect(internalAdapter.createUser({ ...owner, emailVerified: false }, source)).rejects.toThrow(/closed/i);
+      expect((await internalAdapter.createUser(owner, source)).email).toBe(owner.email);
+    } finally {
+      await closed.close();
+    }
+  }, 30_000);
+
+  test("without an allowlist only the first person can sign up", async () => {
+    const closed = await startHarness({ BERTH_SIGNUP: "closed", BERTH_SANDBOX: "e2b" });
+    try {
+      await closed.signUp("owner@example.com");
+      await expect(closed.signUp("stranger@example.com")).rejects.toThrow(/403|closed/i);
+    } finally {
+      await closed.close();
+    }
+  });
+
+  test("an explicit allowlist protects the very first registration too", async () => {
+    const closed = await startHarness({ BERTH_SIGNUP: "closed", BERTH_ALLOWED_EMAILS: "Owner@example.com, friend@example.com" });
+    try {
+      await expect(closed.signUp("stranger@example.com")).rejects.toThrow(/403|closed/i);
       await closed.signUp("owner@example.com");
       await expect(closed.signUp("stranger@example.com")).rejects.toThrow(/403|closed/i);
       const friend = await closed.signUp("friend@example.com");

@@ -63,8 +63,18 @@ With teams (phase 3), roles through Better Auth's access control:
   so the agent can read them. Builds remove the file before the snapshot. (Injecting a
   secret on the way out, so it never enters the sandbox, is possible with E2B's network
   rules; v1 has it. v2 leaves it out until someone needs it.)
-- **Git.** A credential helper in the template hands `GITHUB_TOKEN` to git for github.com
-  (already in v1).
+- **GitHub.** Berth seals each user's App registration and OAuth grant with their
+  organization key. The registration and authorization callbacks consume separate, expiring
+  state values bound to that user and organization. OAuth also uses PKCE. Private apps are
+  limited to their owner's installation. The server lists installations and repositories
+  with the user's token and checks access again before building. Builds get one read-only
+  installation token per installation, scoped to the selected repositories.
+  Every new thread receives the same short-lived user token, including threads with no
+  cloned repositories. All code in the sandbox can use it to act as that user across
+  every repository the user and app can access. Git uses the token for HTTPS on github.com
+  and the `gh` launcher passes it to the CLI as `GH_TOKEN`. The refresh token stays on the
+  server. Berth renews access before expiry and on wake. With no connected app, manual
+  GitHub credentials follow the shared credential rules above.
 - **Never logged.** Logs carry secret names, never values. Masking known values in build
   logs is best effort.
 - **What a build sees stays in the snapshot.** A setup script can copy a secret anywhere on
@@ -98,7 +108,7 @@ With teams (phase 3), roles through Better Auth's access control:
 | A leaked pairing link                            | One-time, short-lived, bound to the person and organization; revocable connections.    |
 | A malicious setup script or agent                | Runs in its own VM with its environment's secrets and its owner's credentials; what it sends the gateway is decoded and checked. |
 | A member changes what runs in others' threads    | `server.updateSettings` from T3 is refused; only environment editors change provider settings in berth. |
-| Strangers sign up on a self-hosted berth         | Sign-up is closed by default: first account is the owner, then an email allowlist.     |
+| Strangers sign up on a self-hosted berth         | Set a verified email allowlist before the first registration and keep development login off. |
 | Abuse of berth-paid sandboxes (mining, spam)     | Not possible while organizations bring their own key (D9); quotas when berth pays.     |
 | A stolen database dump                           | Secret values are encrypted with keys the dump does not contain.                       |
 | A T3 upgrade adds a dangerous method             | Deny by default; CI fails until the method has a policy.                               |

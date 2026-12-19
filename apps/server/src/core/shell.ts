@@ -58,6 +58,12 @@ export function storableShell(shell: Record<string, unknown>) {
 }
 
 export class ShellHub {
+  readonly configuration = Effect.runSync(PubSub.unbounded<{ organizationId: string; userId?: string }>());
+
+  configChanged(organizationId: string, userId?: string) {
+    Effect.runSync(PubSub.publish(this.configuration, { organizationId, userId }));
+  }
+
   private readonly start = Date.now();
   private readonly sequences = new Map<string, number>();
   private readonly hubs = new Map<string, PubSub.PubSub<ShellItem>>();
@@ -82,6 +88,7 @@ export class ShellHub {
   }
 
   publish(organizationId: string, item: Omit<ShellItem, "sequence">) {
+    if (item.kind === "project.updated" || item.kind === "project.removed") this.configChanged(organizationId);
     const sequence = this.next(organizationId);
     Effect.runSync(PubSub.publish(this.hub(organizationId), { ...item, sequence } as unknown as ShellItem));
     return sequence;

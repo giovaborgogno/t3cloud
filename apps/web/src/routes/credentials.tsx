@@ -1,85 +1,78 @@
-import { credentialsDelete, credentialsList, credentialsSet, VariableName } from "@berth/contract";
+import { credentialsDelete, credentialsList, repositoriesAvailable, providersAuth, providersList, type InputOf } from "@berth/contract";
+import { GitHubAccount } from "../components/github.tsx";
+import { SignInDialog } from "../components/provider-sign-in.tsx";
+import { providerLabels } from "../lib/draft.ts";
 import { Plus } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Button } from "../components/ui/button.tsx";
 import { Card, CardHeader, PageHeader } from "../components/ui/card.tsx";
 import { ConfirmDialog } from "../components/ui/confirm.tsx";
-import { Dialog } from "../components/ui/dialog.tsx";
-import { Field } from "../components/ui/field.tsx";
-import { Input } from "../components/ui/input.tsx";
-import { Empty, ErrorState, Loading } from "../components/ui/states.tsx";
+import { ErrorState, Loading } from "../components/ui/states.tsx";
 import { Status } from "../components/ui/status.tsx";
 import { useOp, useOpMutation } from "../lib/api.ts";
 import { ago, exactTime } from "../lib/time.ts";
-import { problem } from "../lib/validate.ts";
+import { CredentialDialog, type Editing } from "../components/credential-dialog.tsx";
 
-const presets: ReadonlyArray<{ name: string; title: string; detail: string }> = [
-  { name: "CLAUDE_CODE_OAUTH_TOKEN", title: "Claude subscription", detail: "Run claude setup-token and paste what it prints. Claude Code then uses your Pro or Max plan." },
-  { name: "ANTHROPIC_API_KEY", title: "Anthropic API key", detail: "Claude Code bills the Anthropic API instead of a subscription." },
-  { name: "OPENAI_API_KEY", title: "OpenAI API key", detail: "For Codex." },
-  { name: "GITHUB_TOKEN", title: "GitHub token", detail: "Clones private repositories, pushes branches and lists repositories to pick from." },
-];
-
-type Editing = { mode: "add" | "rotate"; name: string; fixedName: boolean } | null;
+function AgentAccounts() {
+  const accounts = useOp(providersList, {});
+  const [signingIn, setSigningIn] = useState<InputOf<typeof providersAuth>["provider"] | null>(null);
+  const [removing, setRemoving] = useState<InputOf<typeof providersAuth>["provider"] | null>(null);
+  const disconnect = useOpMutation(providersAuth, { invalidates: [providersList] });
+  if (accounts.isPending) return <Loading />;
+  if (accounts.isError) return <ErrorState error={accounts.error} onRetry={() => accounts.refetch()} />;
+  if (!accounts.data.enabled) return null;
+  return (
+    <Card>
+      <CardHeader title="Personal accounts" description="Connect once for your new T3 Code threads. Each thread still runs in its own sandbox." />
+      {(["codex", "claudeAgent"] as const).map((provider) => {
+        const connected = accounts.data.connected.includes(provider);
+        return (
+          <div key={provider} className="flex flex-wrap items-center gap-3 border-t px-4 py-3 text-[13px]">
+            <div className="mr-auto">
+              <div className="font-medium">{providerLabels[provider].name}</div>
+              <p className="text-xs text-muted-foreground">{provider === "codex" ? "Sign in with ChatGPT. Berth encrypts new sessions and renews access for your threads." : "Sign in with Claude. Berth encrypts and saves the subscription token."}</p>
+            </div>
+            {connected && (
+              <>
+                <Status tone="success">Connected</Status>
+                <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(provider)}>Disconnect</Button>
+              </>
+            )}
+            {!connected && <Button size="sm" onClick={() => setSigningIn(provider)}>Connect</Button>}
+          </div>
+        );
+      })}
+      {signingIn && <SignInDialog agent={signingIn} close={() => setSigningIn(null)} />}
+      <p className="border-t px-4 py-3 text-xs text-muted-foreground">
+        Only connect accounts on a private server you control. New threads receive credentials for enabled providers, overriding manual keys. Code in those sandboxes can read them.
+      </p>
+      <ConfirmDialog
+        open={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title={removing ? `Disconnect ${providerLabels[removing].name}?` : "Disconnect account?"}
+        description="New threads will use manual credentials if available. Existing sandboxes may retain access. Revoke it with the provider to end access everywhere."
+        confirmLabel="Disconnect"
+        onConfirm={() => disconnect.mutateAsync({ provider: removing!, action: "disconnect" })}
+      />
+    </Card>
+  );
+}
 
 export function CredentialsPage() {
   const credentials = useOp(credentialsList, {});
   const [editing, setEditing] = useState<Editing>(null);
   const [removing, setRemoving] = useState<string | null>(null);
-  const remove = useOpMutation(credentialsDelete, { invalidates: [credentialsList] });
-
-  const stored = new Map((credentials.data ?? []).map((credential) => [credential.name, credential]));
-  const custom = (credentials.data ?? []).filter((credential) => !presets.some((preset) => preset.name === credential.name));
-
-  const row = (name: string, title: string, detail?: string) => {
-    const credential = stored.get(name);
-    return (
-      <li key={name} className="flex items-center gap-4 border-b px-4 py-3 last:border-0">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-[13px] font-medium">{title}</span>
-            {title !== name ? <code className="font-mono text-[12px] text-muted-foreground">{name}</code> : null}
-          </div>
-          {detail ? <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p> : null}
-        </div>
-        <div className="w-36 shrink-0 text-right">
-          {credential ? (
-            <Status tone="success" className="justify-end">
-              <span title={exactTime(credential.updatedAt)}>Set {ago(credential.updatedAt)}</span>
-            </Status>
-          ) : (
-            <Status tone="neutral">Not set</Status>
-          )}
-        </div>
-        <div className="flex w-[148px] shrink-0 justify-end gap-1">
-          {credential ? (
-            <>
-              <Button size="sm" onClick={() => setEditing({ mode: "rotate", name, fixedName: true })}>
-                Rotate
-              </Button>
-              <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(name)}>
-                Remove
-              </Button>
-            </>
-          ) : (
-            <Button size="sm" onClick={() => setEditing({ mode: "add", name, fixedName: true })}>
-              Add
-            </Button>
-          )}
-        </div>
-      </li>
-    );
-  };
+  const remove = useOpMutation(credentialsDelete, { invalidates: [credentialsList, repositoriesAvailable] });
 
   return (
     <>
       <PageHeader
         title="Credentials"
-        description="Logins for agents and git. Every thread gets them as environment variables. Values are write-only: berth never shows them again."
+        description="Shared secrets are available as environment variables in all environments."
         action={
           <Button variant="primary" onClick={() => setEditing({ mode: "add", name: "", fixedName: false })}>
             <Plus />
-            Add credential
+            Add shared secret
           </Button>
         }
       />
@@ -91,18 +84,31 @@ export function CredentialsPage() {
         <ErrorState error={credentials.error} onRetry={() => credentials.refetch()} />
       ) : (
         <div className="grid gap-6">
-          <Card>
-            <CardHeader title="Agents and git" />
-            <ul>{presets.map((preset) => row(preset.name, preset.title, preset.detail))}</ul>
-          </Card>
-          <Card>
-            <CardHeader title="Other" description="Anything else your threads need, by variable name." />
-            {custom.length === 0 ? (
-              <Empty title="No other credentials" />
-            ) : (
-              <ul>{custom.map((credential) => row(credential.name, credential.name))}</ul>
-            )}
-          </Card>
+          <AgentAccounts />
+          <GitHubAccount />
+          {credentials.data.length > 0 && (
+            <Card>
+              <CardHeader title="Shared secrets" />
+              <ul className="divide-y">
+                {credentials.data.map(({ name, updatedAt }) => (
+                  <li key={name} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                    <div className="mr-auto grid min-w-0 gap-0.5">
+                      <code className="text-[13px] wrap-anywhere">{name}</code>
+                      <span className="text-xs text-muted-foreground" title={exactTime(updatedAt)}>Set {ago(updatedAt)}</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button size="sm" onClick={() => setEditing({ mode: "rotate", name, fixedName: true })}>
+                        Rotate
+                      </Button>
+                      <Button size="sm" variant="danger-ghost" onClick={() => setRemoving(name)}>
+                        Remove
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
       )}
       {editing ? <CredentialDialog key={`${editing.mode}:${editing.name}`} editing={editing} onClose={() => setEditing(null)} /> : null}
@@ -110,82 +116,10 @@ export function CredentialsPage() {
         open={removing !== null}
         onOpenChange={(open) => !open && setRemoving(null)}
         title={`Remove ${removing ?? ""}?`}
-        description="New threads won't get it. Threads already running keep the value they started with."
+        description="This removes the secret from new builds and threads in all environments. Existing threads keep their current value."
         confirmLabel="Remove"
         onConfirm={() => remove.mutateAsync({ name: removing! })}
       />
     </>
-  );
-}
-
-function CredentialDialog({ editing, onClose }: { readonly editing: NonNullable<Editing>; readonly onClose: () => void }) {
-  const [open, setOpen] = useState(true);
-  const close = () => {
-    setOpen(false);
-    setTimeout(onClose, 200);
-  };
-  const [name, setName] = useState(editing.name);
-  const [value, setValue] = useState("");
-  const [attempted, setAttempted] = useState(false);
-  const save = useOpMutation(credentialsSet, { invalidates: [credentialsList], onSuccess: close });
-  const nameProblem = problem(VariableName, name.trim());
-  const valueProblem = value.length === 0 ? "is required" : value.length > 32_768 ? "is at most 32 KB" : null;
-
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    setAttempted(true);
-    if (nameProblem || valueProblem) return;
-    save.mutate({ name: name.trim(), value });
-  };
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => !next && close()}
-      title={editing.mode === "rotate" ? `Rotate ${editing.name}` : editing.fixedName ? `Add ${editing.name}` : "Add a credential"}
-      description={
-        editing.mode === "rotate"
-          ? "The new value replaces the old one for new threads. Running threads keep the value they started with."
-          : "Stored encrypted. You won't be able to see the value again."
-      }
-    >
-      <form onSubmit={submit} noValidate className="grid gap-3">
-        {editing.fixedName ? null : (
-          <Field label="Name" htmlFor="credential-name" error={attempted ? nameProblem : null}>
-            <Input
-              id="credential-name"
-              value={name}
-              autoFocus
-              spellCheck={false}
-              autoComplete="off"
-              placeholder="NPM_TOKEN"
-              className="font-mono"
-              aria-invalid={(attempted && Boolean(nameProblem)) || undefined}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </Field>
-        )}
-        <Field label="Value" htmlFor="credential-value" error={attempted ? valueProblem : null}>
-          <Input
-            id="credential-value"
-            type="password"
-            value={value}
-            autoFocus={editing.fixedName}
-            spellCheck={false}
-            autoComplete="off"
-            className="font-mono text-[12.5px]"
-            aria-invalid={(attempted && Boolean(valueProblem)) || undefined}
-            onChange={(event) => setValue(event.target.value)}
-          />
-        </Field>
-        {save.error ? <ErrorState error={save.error} /> : null}
-        <div className="flex justify-end gap-2 pt-2 pb-3">
-          <Button onClick={close}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={save.isPending}>
-            {editing.mode === "rotate" ? "Replace value" : "Save"}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
   );
 }

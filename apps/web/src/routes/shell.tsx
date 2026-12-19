@@ -1,12 +1,13 @@
-import { accountGet } from "@berth/contract";
+import { accountGet, environmentsList } from "@berth/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { RedirectTo } from "../components/redirect.tsx";
-import { Boxes, KeyRound, LogOut, Settings } from "lucide-react";
+import { Box, Boxes, KeyRound, LogOut, Plus, Settings } from "lucide-react";
 import type { ComponentType } from "react";
 import { BrandMark } from "../components/brand.tsx";
 import { ErrorState, Loading } from "../components/ui/states.tsx";
 import { isUnauthenticated, useOp } from "../lib/api.ts";
+import { FirstVisit } from "./onboarding.tsx";
 import { signOut } from "../lib/auth.ts";
 
 const nav: Array<{ to: "/environments" | "/credentials" | "/settings"; label: string; icon: ComponentType<{ className?: string }> }> = [
@@ -14,6 +15,23 @@ const nav: Array<{ to: "/environments" | "/credentials" | "/settings"; label: st
   { to: "/credentials", label: "Credentials", icon: KeyRound },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
+
+function EnvironmentLinks() {
+  const environments = useOp(environmentsList, {});
+  return (
+    <nav aria-label="Your environments" className="mt-5 grid min-h-0 gap-px overflow-y-auto border-t py-4">
+      <Link to="/environments/new" className="mb-1 flex h-8 items-center gap-2 rounded-md px-2 text-[13px] font-medium hover:bg-muted data-[status=active]:bg-subtle">
+        <Plus className="size-4" /> New environment
+      </Link>
+      {environments.data?.map((environment) => (
+        <Link key={environment.id} to="/environments/$environmentId" params={{ environmentId: environment.id }}
+          className="flex h-8 min-w-0 items-center gap-2 truncate rounded-md px-2 text-[13px] text-muted-foreground hover:bg-muted hover:text-foreground data-[status=active]:bg-subtle data-[status=active]:text-foreground">
+          <Box className="size-4 shrink-0" /><span className="truncate">{environment.name}</span>
+        </Link>
+      ))}
+    </nav>
+  );
+}
 
 export function AppShell() {
   const account = useOp(accountGet, {}, { staleTime: 60_000 });
@@ -38,7 +56,22 @@ export function AppShell() {
     await navigate({ to: "/sign-in" });
   };
 
-  return (
+  if (location.pathname === "/onboarding") {
+    return (
+      <div className="flex min-h-dvh flex-col">
+        <header className="flex items-center justify-between gap-4 p-4 sm:px-8">
+          <div className="flex items-center gap-2 font-semibold"><BrandMark /> berth</div>
+          <button type="button" onClick={leave} className="flex h-11 min-w-0 items-center gap-2 text-xs text-muted-foreground hover:text-foreground" aria-label="Sign out" title="Sign out">
+            <span className="truncate">{user.email}</span>
+            <LogOut className="size-4 shrink-0" />
+          </button>
+        </header>
+        <Outlet />
+      </div>
+    );
+  }
+
+  const shell = (
     <div className="flex min-h-dvh">
       <aside className="sticky top-0 hidden h-dvh w-[220px] shrink-0 flex-col border-r bg-background px-3 py-3 md:flex">
         <Link to="/environments" className="mb-4 flex h-8 items-center gap-2 rounded-md px-2 text-[14px] font-semibold tracking-[-0.01em]">
@@ -48,6 +81,7 @@ export function AppShell() {
         <nav className="grid gap-px">
           {nav.map((item) => (
             <Link
+              activeOptions={{ exact: true }}
               key={item.to}
               to={item.to}
               className="group flex h-8 items-center gap-2.5 rounded-md px-2 text-[13px] text-muted-foreground transition-colors duration-150 hover:bg-muted hover:text-foreground data-[status=active]:bg-subtle data-[status=active]:font-medium data-[status=active]:text-foreground"
@@ -57,6 +91,7 @@ export function AppShell() {
             </Link>
           ))}
         </nav>
+        <EnvironmentLinks />
         <div className="mt-auto flex items-center gap-2 rounded-md px-2 py-1.5">
           <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-subtle text-[11px] font-semibold uppercase">
             {(user.name || user.email).slice(0, 1)}
@@ -77,10 +112,10 @@ export function AppShell() {
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-        <div className="flex h-12 items-center gap-1 border-b px-3 md:hidden">
-          <Link to="/environments" className="mr-2 flex items-center gap-2 font-semibold">
+        <div className="flex h-12 items-center gap-0.5 border-b px-2 md:hidden">
+          <Link to="/environments" className="mr-1 flex items-center gap-2 font-semibold" aria-label="Berth home">
             <BrandMark />
-            berth
+            <span className="hidden min-[390px]:inline">berth</span>
           </Link>
           {nav.map((item) => (
             <Link
@@ -98,4 +133,5 @@ export function AppShell() {
       </div>
     </div>
   );
+  return location.pathname === "/environments" ? <FirstVisit userId={user.id}>{shell}</FirstVisit> : shell;
 }

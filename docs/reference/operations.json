@@ -498,6 +498,9 @@
             "minLength": 1,
             "maxLength": 128
           },
+          "isDefault": {
+            "type": "boolean"
+          },
           "name": {
             "type": "string"
           },
@@ -666,6 +669,9 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128
+        },
+        "isDefault": {
+          "type": "boolean"
         },
         "name": {
           "type": "string"
@@ -1136,6 +1142,9 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 128
+        },
+        "isDefault": {
+          "type": "boolean"
         },
         "name": {
           "type": "string"
@@ -1614,6 +1623,9 @@
           "minLength": 1,
           "maxLength": 128
         },
+        "isDefault": {
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
@@ -1921,7 +1933,7 @@
   {
     "id": "environments.delete",
     "summary": "Delete an environment, its threads and their sandboxes",
-    "description": "Deletes an environment with every thread, sandbox, snapshot and secret it has. Threads' history is lost with their sandboxes.",
+    "description": "Deletes an environment with every thread, sandbox, snapshot and secret it has. The default environment cannot be deleted, even after a rename.",
     "method": "DELETE",
     "path": "/berth/v1/environments/{id}",
     "permission": "organization:write",
@@ -3162,6 +3174,131 @@
     }
   },
   {
+    "id": "providers.list",
+    "summary": "List personal provider connections",
+    "description": "Shows which providers can sign in automatically in your new threads.",
+    "method": "GET",
+    "path": "/berth/v1/providers",
+    "permission": "organization:read",
+    "cli": {},
+    "mcp": false,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "connected": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "codex",
+              "claudeAgent"
+            ]
+          }
+        }
+      },
+      "required": [
+        "enabled",
+        "connected"
+      ],
+      "additionalProperties": true
+    }
+  },
+  {
+    "id": "providers.auth",
+    "summary": "Manage a personal provider login for new threads",
+    "description": "Run the official CLI in a private temporary directory on the server. Only Claude takes a one-time code. Disconnect stops future use and renewal.",
+    "method": "POST",
+    "path": "/berth/v1/providers/auth",
+    "permission": "organization:write",
+    "cli": {},
+    "mcp": false,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "codex",
+            "claudeAgent"
+          ]
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "start",
+            "poll",
+            "complete",
+            "cancel",
+            "disconnect"
+          ]
+        },
+        "flowId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "phase": {
+          "type": "string",
+          "enum": [
+            "starting",
+            "waiting",
+            "verifying",
+            "succeeded",
+            "failed",
+            "cancelled",
+            "unauthenticated"
+          ]
+        },
+        "flowId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "url": {
+          "type": "string"
+        },
+        "deviceCode": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "phase"
+      ],
+      "additionalProperties": true
+    }
+  },
+  {
     "id": "threads.delete",
     "summary": "Delete a thread and its sandbox",
     "description": "Deletes the thread's sandbox and the thread. Its history is lost.",
@@ -3210,9 +3347,127 @@
     }
   },
   {
+    "id": "github.status",
+    "summary": "Show your GitHub connection",
+    "description": "Returns the GitHub App, personal login and installation settings for this account.",
+    "method": "GET",
+    "path": "/berth/v1/github",
+    "permission": "organization:read",
+    "cli": {},
+    "mcp": false,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "app": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "login": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "manageUrl": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "visibility": {
+          "type": "string",
+          "enum": [
+            "private",
+            "public"
+          ]
+        }
+      },
+      "required": [
+        "app",
+        "login",
+        "manageUrl",
+        "visibility"
+      ],
+      "additionalProperties": true
+    }
+  },
+  {
+    "id": "github.auth",
+    "summary": "Connect GitHub for your environments",
+    "description": "Register a GitHub App, install it, authorize your account for all accessible repositories, or disconnect.",
+    "method": "POST",
+    "path": "/berth/v1/github/auth",
+    "permission": "organization:write",
+    "cli": {},
+    "mcp": false,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "register",
+            "install",
+            "identify",
+            "complete",
+            "disconnect"
+          ]
+        },
+        "organization": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "manifest": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": true
+    }
+  },
+  {
     "id": "repositories.available",
-    "summary": "List GitHub repositories the GITHUB_TOKEN credential can read",
-    "description": "Lists repositories visible to the GITHUB_TOKEN credential, for picking an environment's repositories. Empty when no GITHUB_TOKEN is set.",
+    "summary": "List available GitHub repositories",
+    "description": "Lists repositories available to your GitHub App or manual GITHUB_TOKEN.",
     "method": "GET",
     "path": "/berth/v1/repositories",
     "permission": "organization:read",

@@ -1,0 +1,1 @@
+ALTER TABLE "provider_account" ADD COLUMN "models" jsonb;

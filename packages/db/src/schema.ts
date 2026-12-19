@@ -1,3 +1,5 @@
+import { sql } from "drizzle-orm";
+import { DEFAULT_RESOURCES } from "@berth/contract/sizes";
 import {
   bigserial,
   boolean,
@@ -69,6 +71,18 @@ export const sandboxAccount = pgTable("sandbox_account", {
   updatedAt: updatedAt(),
 });
 
+export const githubAccount = pgTable(
+  "github_account",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    secret: text("secret").notNull(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [uniqueIndex("github_account_owner_uidx").on(table.organizationId, table.userId)],
+);
+
 export const credential = pgTable(
   "credential",
   {
@@ -88,6 +102,7 @@ export const environment = pgTable(
     id: id(),
     organizationId: organizationId(),
     name: text("name").notNull(),
+    isDefault: boolean("is_default").notNull().default(false),
     setupScript: text("setup_script").notNull().default(""),
     network: jsonb("network")
       .$type<Network>()
@@ -95,12 +110,15 @@ export const environment = pgTable(
       .default({ mode: "full", hosts: [], packageManagers: true }),
     providers: jsonb("providers").$type<ProviderSettings>().notNull().default({ enabled: ["claudeAgent", "codex"] }),
     idleMs: integer("idle_ms").notNull().default(300_000),
-    resources: jsonb("resources").$type<Resources>().notNull().default({ cpus: 2, memoryGb: 4, diskGb: 10 }),
+    resources: jsonb("resources").$type<Resources>().notNull().default(DEFAULT_RESOURCES),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (table) => [uniqueIndex("environment_name_uidx").on(table.organizationId, table.name)],
+  (table) => [
+    uniqueIndex("environment_name_uidx").on(table.organizationId, table.name),
+    uniqueIndex("environment_default_uidx").on(table.organizationId).where(sql`${table.isDefault}`),
+  ],
 );
 
 export const environmentRepository = pgTable(
@@ -238,6 +256,8 @@ export const sandbox = pgTable(
     root: text("root").notNull(),
     state: text("state").$type<SandboxState>().notNull().default("starting"),
     t3Token: text("t3_token"),
+    codexAccountId: text("codex_account_id"),
+    githubBinding: jsonb("github_binding").$type<{ accountId: string }>(),
     lastError: text("last_error"),
     lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow(),
     lastWakeAt: timestamp("last_wake_at", { withTimezone: true }),
@@ -249,3 +269,18 @@ export const sandbox = pgTable(
   ],
 );
 
+export type ProviderModel = { slug: string; name: string; isDefault: boolean; isCustom: false; capabilities: null };
+
+export const providerAccount = pgTable(
+  "provider_account",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<"codex" | "claudeAgent">().notNull(),
+    secret: text("secret").notNull(),
+    models: jsonb("models").$type<ProviderModel[]>(),
+    createdAt: createdAt(),
+  },
+  (table) => [uniqueIndex("provider_account_owner_uidx").on(table.organizationId, table.userId, table.provider)],
+);

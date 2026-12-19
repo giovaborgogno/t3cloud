@@ -1,30 +1,24 @@
-import { environmentsCreate, environmentsList } from "@berth/contract";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { accountGet, environmentsCreate, environmentsList } from "@berth/contract";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { EnvironmentForm } from "../components/environment-form.tsx";
 import { Card, PageHeader } from "../components/ui/card.tsx";
-import { useOpMutation } from "../lib/api.ts";
+import { useOp, useOpMutation } from "../lib/api.ts";
 import { createInput, emptyDraft } from "../lib/draft.ts";
 
 export function NewEnvironmentPage() {
   const navigate = useNavigate();
-  const [initial] = useState(emptyDraft);
+  const account = useOp(accountGet, {}, { staleTime: 60_000 });
+  const [initial] = useState(() => emptyDraft(account.data?.sandboxAccount.limits));
   const create = useOpMutation(environmentsCreate, {
     invalidates: [environmentsList],
-    onSuccess: (environment) => navigate({ to: "/environments/$environmentId", params: { environmentId: environment.id } }),
+    onSuccess: (environment) => navigate({ to: "/environments/$environmentId", params: { environmentId: environment.id }, ignoreBlocker: true }),
   });
   return (
     <>
       <PageHeader
         title="New environment"
-        description={
-          <>
-            <Link to="/environments" className="hover:text-foreground">
-              Environments
-            </Link>{" "}
-            / new
-          </>
-        }
+        description="Only a name is required. New environments appear in T3 Code automatically once built."
       />
       <Card>
         <EnvironmentForm

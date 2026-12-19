@@ -15,10 +15,21 @@ export const SANDBOX_TIMEOUT_MS = 10 * 60 * 1000;
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 const TRAFFIC_HEADER = "e2b-traffic-access-token";
 
+const installGitHubCli = [
+  'arch=$(dpkg --print-architecture)',
+  'case "$arch" in amd64) sum=698c8d88cc19cc92bfe96bad58d10b2a5b274c52433d6dc57799c81f6139d5fc ;; arm64) sum=33ccd2ad7ce639c927e1cb209e36555b0e1fbb89f7a38239c0568040ec758612 ;; *) exit 1 ;; esac',
+  'curl -fsSL --retry 3 "https://github.com/cli/cli/releases/download/v2.100.0/gh_2.100.0_linux_${arch}.deb" -o /tmp/gh.deb',
+  'echo "$sum  /tmp/gh.deb" | sha256sum -c -',
+  'dpkg -i /tmp/gh.deb',
+  'rm /tmp/gh.deb',
+  'gh --version',
+].join(" && ");
+
 export function templateRecipe(t3Version: string) {
   return Template()
     .fromNodeImage("24")
     .aptInstall(["git", "curl", "ca-certificates", "procps", "ripgrep", "sudo"])
+    .runCmd(installGitHubCli, { user: "root" })
     .runCmd("echo 'user ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/berth-user && chmod 440 /etc/sudoers.d/berth-user", { user: "root" })
     .npmInstall([`t3@${t3Version}`, "@anthropic-ai/claude-code", "@openai/codex", "opencode-ai"], { g: true })
     .runCmd("mkdir -p /berth && chmod 777 /berth", { user: "root" })
@@ -61,7 +72,7 @@ export function templateName(base: string, resources: SandboxResources) {
   return `${base}-r${TEMPLATE_RECIPE_VERSION}-${resources.cpus}cpu-${resources.memoryGb}gb-${resources.diskGb}gbdisk`;
 }
 
-const TEMPLATE_RECIPE_VERSION = 2;
+const TEMPLATE_RECIPE_VERSION = 3;
 
 export function e2bProvider(options: { domain?: string } = {}): SandboxProvider {
   const domain = options.domain ?? "e2b.app";

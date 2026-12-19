@@ -60,53 +60,55 @@ Most people use berth alone, so berth must feel like a personal tool:
 
 ### First run
 
-1. Sign in with Google or GitHub. berth creates a personal organization and an environment
-   called `default` with no repositories.
-2. Add one agent credential (a Claude subscription token or an OpenAI key, for example).
-3. Connect T3 Code, once per device: one button that opens T3's hosted pairing page for
-   berth (`app.t3.codes/pair`). `default` shows up in T3 Code as a project, and a T3 thread started with no project runs in it.
-4. Start a thread. The first build needs a sandbox account, so berth asks for the E2B key
-   there if it does not have it, with one sentence on why. On a self-hosted berth the key
-   is a deployment variable and this step does not exist.
-5. Add repositories when you want them: a GitHub token, then an environment with repos.
+1. Sign in. Berth creates a personal organization and an empty environment named
+   `default`. The first visit goes to `/onboarding` when this is the only environment
+   and it has no repositories, threads or active T3 connections.
+2. Enter an E2B API key only if the account needs one. Closed deployments can supply
+   it through `E2B_API_KEY`. Start the first build when the key becomes available.
+3. While the build runs, connect Codex or Claude Code. Private deployments with personal
+   accounts enabled offer sign-in. Others accept an API key. An existing account or
+   credential for an enabled provider satisfies this step.
+4. Connect GitHub once or skip it. GitHub returns to onboarding. Repository selection
+   happens later in the environment.
+5. Wait for a ready build, then pair T3 Code once per device. Both the hosted and
+   desktop links redeem the same single-use code. The first thread can start in
+   `default` without a repository. A failed build can be retried without signing in again.
+6. Choose **Configure environment** to adjust the sandbox. The sidebar lists environments
+   and offers **New environment**. New projects use the existing connection.
 
-The same steps work from the CLI (`berth login`, `berth env create`, `berth connect`) and
-from an agent through MCP.
+Setup reads progress from the account, provider connections, credentials, environment
+and active T3 connections. Skipping only stores a dismissal preference in that browser.
+Opening `/onboarding` explicitly resumes from the saved state.
 
 ### Create or edit an environment
 
-One form, only the name is required. Name and repositories sit on top; every other section
-is one row with a one-line summary ("Full internet", "Not set", "4 variables, 1 secret")
-that opens its own panel, so a new environment is a name and a click.
+A new environment requires only a name. Existing environments open on **Configuration**,
+with separate tabs for threads and build logs. Switching tabs preserves edits. Each
+configuration row summarizes the current setting and opens its own panel.
 
-1. **Name.**
-2. **Repositories**, zero or more. "Add" lists the repositories the GitHub token can read,
-   with search; a pasted git URL works too. Each is cloned on its default branch into a
-   folder named after it.
-3. **Network.** Full internet (default) or Limited: one host per line, `*.example.com` for
-   subdomains, and an "Allow package managers" box (on) that adds npm, PyPI and the other
-   common registries. Limited always lets through what berth itself needs: the enabled
-   providers' APIs and the repositories' git host. There is no "no internet" option,
-   because an agent with no route to its model can't work.
-4. **Setup script.** Bash, up to 64 KB, typed or uploaded. The panel says when it runs (once
-   per build, in the folder that holds the repositories, as root like other cloud
-   environments), that its result is kept for every new thread, and that it can read the
-   variables and secrets. Threads run as an ordinary user with passwordless `sudo`.
-5. **Variables**, one list as in Vercel. Each row is a name, a value and a Secret switch.
-   Pasting `.env` text adds one row per line, and a choice above them marks the pasted rows
-   as variables or secrets; any row can be switched after. A variable's value stays visible;
-   a secret's is encrypted, can be replaced and is never shown again, so turning a secret
-   back into a variable asks for its value again.
-6. **Agent providers**: which ones the environment offers and their settings. A first
-   version; this panel needs a proper design later.
-7. **Sandbox size**: vCPUs, memory and free disk for every thread's sandbox, 2 vCPUs, 4 GB
-   and 10 GB by default, picked from what the organization's E2B team may run: vCPUs first,
-   then the memory that goes with them, then disk. E2B's API key cannot read the team's
+1. **Name.** Set it on creation or use the pencil beside the title. Renaming leaves the
+   build and any unsaved configuration edits intact. Each organization has a protected
+   starter identified by `isDefault`. The name `default` is reserved for that environment
+   and remains a valid lookup after renaming.
+2. **Repositories.** Pick repositories from GitHub or paste Git URLs. Each repository
+   is cloned into its own folder. Threads can access every repository you and the app
+   can access on GitHub.
+3. **Setup script.** Bash runs once per build in the workspace root with variables and
+   secrets available. New threads start from the result.
+4. **Environment variables.** The first row is ready for input. Paste .env lines into a name
+   field, then mark secrets per row. Blank rows are ignored. Secret values are encrypted
+   and hidden after saving.
+5. **Network access.** Full internet is the default. Limited allows specified hosts,
+   enabled provider APIs and repository hosts. Package registries are optional.
+6. **Agent providers.** Choose which providers the environment offers.
+7. **Sandbox size.** New environments target 4 vCPUs, 8 GB RAM and 20 GB free disk
+   within the team's limits. With unknown limits, disk starts at 10 GB. When the
+   first key arrives, Berth sizes the untouched starter before its first build.
+   E2B's API key cannot read the team's
    limits directly, so berth asks E2B for an impossible template size and reads the limit
    from the refusal, which E2B gives before it builds anything. E2B fixes the size in the
    template, so berth builds one template per size in the person's E2B team, once.
-8. Save. A build starts. Its status and live log show on the environment's page; when it
-   ends, new threads use it.
+8. Save to start a build. Follow progress in **Build logs**. New threads use the latest successful build.
 
 Editing starts a new build. Threads that already exist keep their sandbox and their disk; only
 new threads use the new build.

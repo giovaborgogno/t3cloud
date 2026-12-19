@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3f59a6f3-e812-4ebe-b9fa-2a0e40b22826",
+  "prevIds": [
+    "c54b84a9-c937-4b70-871b-a9d3a96ca6c5"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "environment",
+        "resources"
+      ],
+      "writes": [
+        "s|colprop|public.environment.resources.default"
+      ],
+      "reads": [
+        "n|tbl|public.environment",
+        "n|sch|public",
+        "n|col|public.environment.resources"
+      ],
+      "sqlHash": "b6c5336066f76aa2"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "columns\u0000[\"public\",\"environment\",\"resources\"]",
+      "set": {
+        "default": "'{\"cpus\":4,\"memoryGb\":8,\"diskGb\":10}'"
+      }
+    }
+  ]
+}

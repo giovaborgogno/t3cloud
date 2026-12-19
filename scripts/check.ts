@@ -5,7 +5,7 @@ const steps: Array<[string, string[]]> = [
   ["T3 vendor pin", ["bun", "scripts/t3-vendor.ts", "--check"]],
   ["T3 inventory", ["bun", "scripts/t3-inventory.ts", "--check"]],
   ["web build", ["bun", "run", "--cwd", "apps/web", "build"]],
-  ["tests", ["bun", "test", "./apps/server/test"]],
+  ["tests", ["bun", "test", "./apps/web/test", "./apps/server/test"]],
 ];
 
 let failed = 0;

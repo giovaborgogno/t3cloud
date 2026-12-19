@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@berth/contract": "workspace:*",
+    "@berth/db": "workspace:*",
     "@better-auth/api-key": "1.7.30",
     "@better-auth/drizzle-adapter": "1.7.30",
     "@effect/platform-bun": "4.2.0",
@@ -19,7 +20,6 @@
     "effect": "4.2.0"
   },
   "devDependencies": {
-    "drizzle-kit": "1.0.0-rc.6",
     "t3": "0.1.16"
   }
 }
