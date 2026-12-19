@@ -48,6 +48,34 @@ to the first registration too. Without one, the first visitor to register can cl
 initial account. The OAuth App signs you in to Berth. Repository access uses a separate,
 optional GitHub App connected during onboarding.
 
+### Optional: one GitHub App for everyone
+
+By default each person registers their own GitHub App for repository access during onboarding.
+To share one app across the deployment, [register a GitHub App](https://github.com/settings/apps/new)
+yourself, the same way as the OAuth App.
+
+| GitHub field | Value |
+| --- | --- |
+| Homepage URL | `https://YOUR-DOMAIN` |
+| Callback URL | `https://YOUR-DOMAIN/github` |
+| Expire user authorization tokens | On |
+| Setup URL | `https://YOUR-DOMAIN/github`, with **Redirect on update** on |
+| Webhook | Off |
+| Repository permissions | Contents, Pull requests, Issues and Actions: read and write. Checks and Commit statuses: read |
+| Where can this GitHub App be installed? | Any account, so that everyone can install it |
+
+Generate a client secret and a private key, then set these variables on the berth service.
+
+| Variable | Value |
+| --- | --- |
+| `BERTH_GITHUB_APP_CLIENT_ID` | The GitHub App client ID |
+| `BERTH_GITHUB_APP_CLIENT_SECRET` | The GitHub App client secret |
+| `BERTH_GITHUB_APP_PRIVATE_KEY` | The private key PEM; `\n` escapes are accepted |
+| `BERTH_GITHUB_APP_VISIBILITY` | `public` when the app installs on any account |
+
+Each person still authorizes their own GitHub account and installs the app on their own
+repositories. Berth stores only their tokens; the app's secret and key stay in Railway.
+
 ## 3. Upload this checkout
 
 ```sh

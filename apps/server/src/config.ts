@@ -13,6 +13,7 @@ export interface Config {
   readonly google: { clientId: string; clientSecret: string } | null;
   readonly github: { clientId: string; clientSecret: string } | null;
   readonly githubAppVisibility: "private" | "public";
+  readonly githubApp: { clientId: string; clientSecret: string; privateKey: string } | null;
   readonly sandboxProvider: "e2b" | "local";
   readonly personalProviders: boolean;
   readonly deploymentE2bKey: string | null;
@@ -30,8 +31,16 @@ export function readConfig(env: Record<string, string | undefined> = process.env
   const githubAppVisibility = env.BERTH_GITHUB_APP_VISIBILITY?.trim() || "private";
   if (githubAppVisibility !== "public" && githubAppVisibility !== "private")
     throw new Error("BERTH_GITHUB_APP_VISIBILITY must be private or public.");
+  const [appClientId, appClientSecret, appPrivateKey] = [
+    env.BERTH_GITHUB_APP_CLIENT_ID, env.BERTH_GITHUB_APP_CLIENT_SECRET, env.BERTH_GITHUB_APP_PRIVATE_KEY,
+  ].map((value) => value?.trim() || undefined);
+  if ((appClientId || appClientSecret || appPrivateKey) && !(appClientId && appClientSecret && appPrivateKey))
+    throw new Error("Set BERTH_GITHUB_APP_CLIENT_ID, BERTH_GITHUB_APP_CLIENT_SECRET and BERTH_GITHUB_APP_PRIVATE_KEY together.");
   return {
     githubAppVisibility,
+    githubApp: appClientId && appClientSecret && appPrivateKey
+      ? { clientId: appClientId, clientSecret: appClientSecret, privateKey: appPrivateKey.replaceAll("\\n", "\n") }
+      : null,
     port,
     publicUrl: (env.BERTH_URL ?? `http://localhost:${port}`).replace(/\/+$/, ""),
     databaseUrl: env.DATABASE_URL ?? "postgres://berth:berth@127.0.0.1:5433/berth",

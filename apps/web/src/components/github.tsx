@@ -121,7 +121,7 @@ export function GitHubAccount() {
   const disconnect = useOpMutation(githubAuth, { invalidates: [githubStatus, repositoriesAvailable] });
   const account = status.data;
   const description = account?.login ? "Connected as @" + account.login
-    : account?.visibility === "public" ? "This deployment registers a public GitHub App. Choose accounts and repositories on GitHub."
+    : account?.visibility === "public" ? "This deployment's GitHub App is public. Choose accounts and repositories on GitHub."
     : "Open pull requests and check Actions from your threads.";
   return (
     <Card>

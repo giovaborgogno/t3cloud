@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import * as Ops from "@berth/contract";
 import { githubName } from "@berth/contract";
 import { readFileSync } from "node:fs";
+import { readConfig } from "../src/config.ts";
 import { startHarness } from "./harness.ts";
 import { readyEnvironment } from "./t3.ts";
 import { mockGitHub } from "./fixtures/github.ts";
@@ -173,3 +174,51 @@ test("one public app login covers all user installations while builds stay scope
     await h.close();
   }
 }, 60_000);
+
+test("one deployment GitHub App serves every person without registering their own", async () => {
+  const mock = mockGitHub();
+  const h = await startHarness({
+    BERTH_SIGNUP: "open",
+    BERTH_GITHUB_APP_VISIBILITY: "public",
+    BERTH_GITHUB_APP_CLIENT_ID: "Iv1.demo",
+    BERTH_GITHUB_APP_CLIENT_SECRET: "client-secret",
+    BERTH_GITHUB_APP_PRIVATE_KEY: mock.pem.replaceAll("\n", "\\n"),
+  });
+  try {
+    Object.assign(h.berth.fleet.github, { request: mock.request });
+    const alice = await h.signUp("octo@example.com");
+    const bob = await h.signUp("bob@example.com");
+    for (const person of [alice, bob])
+      expect(await person.client.call(Ops.githubStatus, {})).toEqual({ app: "berth-demo", login: null, manageUrl: null, visibility: "public" });
+    const start = await alice.client.call(Ops.githubAuth, { action: "register" });
+    expect(start.manifest).toBeUndefined();
+    const params = new URL(start.url!).searchParams;
+    expect(new URL(start.url!).pathname).toBe("/login/oauth/authorize");
+    expect(params.get("client_id")).toBe("Iv1.demo");
+    const oauth = { action: "complete" as const, state: params.get("state")!, code: "sample" };
+    await expect(bob.client.call(Ops.githubAuth, oauth)).rejects.toMatchObject({ code: "invalid_input" });
+    expect(await alice.client.call(Ops.githubAuth, oauth)).toEqual({});
+    expect((await alice.client.call(Ops.githubAuth, { action: "install" })).url).toBe("https://github.com/apps/berth-demo/installations/new");
+    expect((await alice.client.call(Ops.repositoriesAvailable, {})).map((repo) => repo.fullName))
+      .toEqual(["octo/demo", "octo/other", "team/private"]);
+    expect(await alice.client.call(Ops.githubStatus, {})).toMatchObject({ app: "berth-demo", login: "octo" });
+    expect(await bob.client.call(Ops.repositoriesAvailable, {})).toEqual([]);
+    expect((await bob.client.call(Ops.githubStatus, {})).login).toBeNull();
+    const { db } = h.berth.services;
+    expect(JSON.stringify(await db.$client`select * from github_account`)).not.toMatch(/ghu_|ghr_|client-secret|PRIVATE KEY/);
+    expect(mock.appLookups).toBe(1);
+    await alice.client.call(Ops.githubAuth, { action: "disconnect" });
+    expect(mock.revoked).toBe(true);
+    expect(await alice.client.call(Ops.githubStatus, {})).toMatchObject({ app: "berth-demo", login: null });
+  } finally {
+    await h.close();
+  }
+}, 60_000);
+
+test("the deployment GitHub App needs its client ID, secret and private key together", () => {
+  expect(() => readConfig({ BERTH_GITHUB_APP_CLIENT_ID: "Iv1.demo" })).toThrow("BERTH_GITHUB_APP_PRIVATE_KEY");
+  expect(readConfig({}).githubApp).toBeNull();
+  expect(readConfig({
+    BERTH_GITHUB_APP_CLIENT_ID: "Iv1.demo", BERTH_GITHUB_APP_CLIENT_SECRET: "secret", BERTH_GITHUB_APP_PRIVATE_KEY: "-----BEGIN\\nKEY",
+  }).githubApp?.privateKey).toBe("-----BEGIN\nKEY");
+});

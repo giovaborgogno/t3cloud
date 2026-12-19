@@ -7,7 +7,10 @@ export function mockGitHub() {
     id: i + 41, full_name: name, clone_url: "https://github.com/" + name + ".git", default_branch: "main", private: true,
   }));
   const orgRepo = { ...repositories[1], id: 43, full_name: "team/private", clone_url: "https://github.com/team/private.git" };
+  const pem = String(privateKey.export({ type: "pkcs1", format: "pem" }));
   const mock = {
+    pem,
+    appLookups: 0,
     logins: 0,
     teamAccess: true,
     renewals: 0,
@@ -20,8 +23,12 @@ export function mockGitHub() {
       const auth = new Headers(input.headers).get("authorization");
       if (path === "/app-manifests/registration/conversions") return Response.json({
         id: 12, client_id: "Iv1.demo", client_secret: "client-secret", slug: "berth-demo", owner: user,
-        pem: privateKey.export({ type: "pkcs1", format: "pem" }),
+        pem,
       });
+      if (path === "/app" && auth?.startsWith("Bearer ey")) {
+        mock.appLookups++;
+        return Response.json({ id: 12, client_id: "Iv1.demo", slug: "berth-demo", owner: user });
+      }
       const personal = auth === "Bearer ghu_personal" || auth === "Bearer ghu_renewed";
       if (path === "/user/installations" && personal) return Response.json({
         total_count: mock.teamAccess ? 4 : 3,

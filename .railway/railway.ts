@@ -30,6 +30,9 @@ export default defineRailway(() => {
         "berth/GITHUB_CLIENT_ID",
         "berth/GITHUB_CLIENT_SECRET",
         "berth/BERTH_GITHUB_APP_VISIBILITY",
+        "berth/BERTH_GITHUB_APP_CLIENT_ID",
+        "berth/BERTH_GITHUB_APP_CLIENT_SECRET",
+        "berth/BERTH_GITHUB_APP_PRIVATE_KEY",
       ],
     },
   });

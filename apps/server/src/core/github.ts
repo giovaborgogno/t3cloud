@@ -17,6 +17,7 @@ type Installation = { id: number; app_id: number; account: Identity; html_url: s
 type Connection = {
   id: string;
   app: Registration;
+  shared?: true;
   user?: Identity;
   visibility?: "private" | "public";
   access?: Access;
@@ -46,7 +47,7 @@ const listed = (repo: Omit<Repository, "id">): AvailableRepository => ({
   fullName: repo.full_name, url: repo.clone_url, private: repo.private, defaultBranch: repo.default_branch,
 });
 
-function jwt(app: Registration) {
+function jwt(app: Pick<Registration, "client_id" | "pem">) {
   const now = Math.floor(Date.now() / 1000);
   const value = encoded({ alg: "RS256", typ: "JWT" }) + "." + encoded({ iss: app.client_id, iat: now - 60, exp: now + 540 });
   return value + "." + sign("RSA-SHA256", Buffer.from(value), app.pem).toString("base64url");
@@ -55,6 +56,7 @@ function jwt(app: Registration) {
 export class GitHub {
   private flows = new Map<string, Flow>();
   private queue = new KeyedQueue();
+  private shared?: Promise<Registration>;
 
   constructor(
     private svc: Services,
@@ -87,16 +89,35 @@ export class GitHub {
     return await response.json() as T;
   }
 
+  private deploymentApp(): Promise<Registration> | null {
+    const config = this.svc.config.githubApp;
+    if (!config) return null;
+    this.shared ??= this.call<Partial<Registration>>("/app", jwt({ client_id: config.clientId, pem: config.privateKey }))
+      .then(({ id, slug, owner }) => {
+        if (!id || !slug || !/^[\w-]+$/.test(slug) || !owner?.id) throw fail("GitHub refused the deployment's GitHub App.");
+        return { id, slug, owner, client_id: config.clientId, client_secret: config.clientSecret, pem: config.privateKey };
+      })
+      .catch((error) => {
+        this.shared = undefined;
+        throw error;
+      });
+    return this.shared;
+  }
+
   private async load(owner: Owner): Promise<Connection | null> {
     const [row] = await this.svc.db.select().from(table).where(owned(owner));
     if (!row) return null;
     const cipher = await this.svc.keys.cipher(owner.organizationId);
-    return JSON.parse(cipher.open(row.secret, purpose.githubAccount(owner)));
+    const conn: Connection = JSON.parse(cipher.open(row.secret, purpose.githubAccount(owner)));
+    if (!conn.shared) return conn;
+    const app = await this.deploymentApp();
+    return app ? { ...conn, app } : null;
   }
 
   private async save(owner: Owner, connection: Connection) {
     const cipher = await this.svc.keys.cipher(owner.organizationId);
-    const secret = cipher.seal(JSON.stringify(connection), purpose.githubAccount(owner));
+    const stored = connection.shared ? { ...connection, app: undefined } : connection;
+    const secret = cipher.seal(JSON.stringify(stored), purpose.githubAccount(owner));
     await this.svc.db.insert(table).values({
       id: connection.id, organizationId: owner.organizationId, userId: owner.userId, secret,
     }).onConflictDoUpdate({ target: [table.organizationId, table.userId], set: { secret } });
@@ -104,8 +125,9 @@ export class GitHub {
 
   async status(owner: Owner) {
     const conn = await this.load(owner);
+    const app = conn?.app ?? await this.deploymentApp();
     return {
-      app: conn?.app.slug ?? null,
+      app: app?.slug ?? null,
       login: conn?.access ? conn.user?.login ?? null : null,
       manageUrl: conn?.manageUrl ?? null,
       visibility: conn ? conn.visibility ?? "private" : this.svc.config.githubAppVisibility,
@@ -221,7 +243,8 @@ export class GitHub {
       throw fail("Reconnect with the same GitHub account.");
     const installations = await this.installations(conn, access.token).catch(() => []);
     await this.save(actor, {
-      id: conn.id, app: conn.app, visibility: conn.visibility, user: { id, login }, access, manageUrl: this.manageUrl(installations),
+      id: conn.id, app: conn.app, shared: conn.shared, visibility: conn.visibility, user: { id, login }, access,
+      manageUrl: this.manageUrl(installations),
     });
     return { changed: true };
   }
@@ -251,7 +274,8 @@ export class GitHub {
       }
       for (const [id, flow] of this.flows) if (flow.deadline < Date.now()) this.flows.delete(id);
       const flow: Flow = { state: state(), deadline: Date.now() + 10 * 60_000 };
-      if (input.action === "register") {
+      const shared = conn ? null : await this.deploymentApp();
+      if (input.action === "register" && !shared) {
         if (conn) throw new BerthError("invalid_input", "GitHub is already configured.");
         const org = input.organization?.trim();
         if (org && this.svc.config.githubAppVisibility === "public")
@@ -273,15 +297,17 @@ export class GitHub {
           }),
         };
       }
-      if (!conn) throw new BerthError("not_found", "Connect GitHub first.");
-      if (input.action === "install") return { url: github + "/apps/" + conn.app.slug + "/installations/new" };
+      const current = conn ?? (shared && { id: crypto.randomUUID(), app: shared, shared: true as const, visibility: this.svc.config.githubAppVisibility });
+      if (!current) throw new BerthError("not_found", "Connect GitHub first.");
+      if (!conn) await this.save(actor, current);
+      if (input.action === "install") return { url: github + "/apps/" + current.app.slug + "/installations/new" };
       const verifier = state();
-      flow.authorization = { connection: conn.id, verifier };
+      flow.authorization = { connection: current.id, verifier };
       this.flows.set(queueKey(actor), flow);
       const params = new URLSearchParams({
-        client_id: conn.app.client_id, state: flow.state, redirect_uri: this.callback, scope: "offline_access",
+        client_id: current.app.client_id, state: flow.state, redirect_uri: this.callback, scope: "offline_access",
         code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
-        ...(conn.user && { login: conn.user.login }),
+        ...(current.user && { login: current.user.login }),
       });
       return { url: github + "/login/oauth/authorize?" + params };
     });
