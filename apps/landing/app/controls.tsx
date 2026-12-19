@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type SubmitEvent } from "react";
 
-export function AccessForm({ endpoint }) {
-  const [state, setState] = useState("idle");
+type AccessState = "idle" | "pending" | "joined" | "error";
 
-  async function request(event) {
+export function AccessForm({ endpoint }: { endpoint: string }) {
+  const [state, setState] = useState<AccessState>("idle");
+
+  async function request(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (state === "pending") return;
     setState("pending");

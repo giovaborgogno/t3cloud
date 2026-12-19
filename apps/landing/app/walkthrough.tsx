@@ -18,12 +18,13 @@ const steps = [
   },
 ];
 
-function followScroll(root) {
+function followScroll(root: HTMLDivElement) {
   const stage = root.querySelector(".stage");
   const steps = Array.from(root.querySelectorAll("article"));
+  if (!stage || !steps.length) return;
   let frame = 0;
 
-  function update() {
+  const update = () => {
     frame = 0;
     const scene = stage.getBoundingClientRect();
     const first = steps[0].getBoundingClientRect();
@@ -32,7 +33,7 @@ function followScroll(root) {
     const index = steps.findIndex(step => step.getBoundingClientRect().bottom > focus);
     const next = String(index === -1 ? steps.length - 1 : index);
     if (root.dataset.step !== next) root.dataset.step = next;
-  }
+  };
 
   function schedule() {
     if (!frame) frame = requestAnimationFrame(update);
@@ -65,7 +66,13 @@ function followScroll(root) {
   };
 }
 
-function Thread({ agent, children, status }) {
+type ThreadProps = {
+  agent: "codex" | "claude";
+  children: string;
+  status: string;
+};
+
+function Thread({ agent, children, status }: ThreadProps) {
   return (
     <div className="thread">
       <i className={agent} />
@@ -121,8 +128,10 @@ function Scene() {
 }
 
 export function Walkthrough() {
-  const root = useRef(null);
-  useEffect(() => followScroll(root.current), []);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (root.current) return followScroll(root.current);
+  }, []);
   return (
     <div className="walkthrough" ref={root} data-step="0">
       <Scene />

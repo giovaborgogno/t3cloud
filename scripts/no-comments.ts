@@ -8,6 +8,7 @@ for (const root of roots) {
   for await (const file of glob.scan({ cwd: root, dot: false })) {
     if (file.includes("node_modules/") || file.includes("/dist/") || file.startsWith("dist/")) continue;
     const path = `${root}/${file}`;
+    if (path === "apps/landing/next-env.d.ts") continue;
     const text = await Bun.file(path).text();
     const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
     const seen = new Set<number>();

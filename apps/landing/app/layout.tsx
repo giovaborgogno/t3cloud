@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { description, site, title } from "./site";
 import "./globals.css";
@@ -10,7 +11,7 @@ const card = {
   alt: "Berth — Cloud environments for T3 Code. A sailboat crosses the harbor at sunset.",
 };
 
-export const metadata = {
+export const metadata: Metadata = {
   metadataBase: site,
   title,
   description,
@@ -27,7 +28,7 @@ export const metadata = {
   twitter: { card: "summary_large_image", title, description, images: [card] },
 };
 
-export default function Layout({ children }) {
+export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body className={geist.className}>{children}</body>

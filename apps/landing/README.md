@@ -1,10 +1,10 @@
 # Berth landing
 
-Next.js App Router workspace. The build exports a static site with a scroll-driven walkthrough. The page submits access requests directly to Formspree.
+Next.js App Router workspace with strict TypeScript and Bun. The build exports a static site with a scroll-driven walkthrough. The page submits access requests directly to Formspree.
 
 ## Develop
 
-From the repository root, run `bun install --frozen-lockfile` and `bun run --cwd apps/landing dev`. For a static build, run `bun run --cwd apps/landing build`. Files go to `apps/landing/out`.
+From the repository root, run `bun install --frozen-lockfile` and `bun run --cwd apps/landing dev`. Run `bun run --cwd apps/landing typecheck` to check the landing. For a static build, run `bun run --cwd apps/landing build`. Files go to `apps/landing/out`.
 
 ## Deploy on Vercel
 

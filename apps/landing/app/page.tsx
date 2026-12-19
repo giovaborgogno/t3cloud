@@ -1,8 +1,9 @@
+import type { Metadata } from "next";
 import { Walkthrough } from "./walkthrough";
 import { AccessForm } from "./controls";
 import { description, indexable, site } from "./site";
 
-export const metadata = {
+export const metadata: Metadata = {
   alternates: { canonical: site },
   robots: indexable ? { index: true, follow: true, "max-image-preview": "large" } : { index: false },
 };
