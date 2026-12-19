@@ -1,0 +1,177 @@
+* { box-sizing: border-box }
+body {
+  --ink: #101f3b;
+  margin: 0;
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; border: none; background: none; padding: 0; letter-spacing: -.015em }
+button { cursor: pointer; font-weight: 530; white-space: nowrap; transition: background .16s, color .16s }
+:focus-visible { outline: 3px solid #4f7bb7; outline-offset: 3px }
+.hero {
+  isolation: isolate;
+  position: relative;
+  overflow: hidden;
+  min-height: 100svh;
+  padding: clamp(35px, 6.8svh, 106px) 16px max(232px, 36svh);
+  background: linear-gradient(#f7fbff, #e4f2ff 40%);
+  text-align: center;
+}
+.harbor {
+  position: absolute;
+  z-index: -1;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max(100%, 1060px);
+  height: 55%;
+  image-rendering: pixelated;
+}
+.harbor img { display: block; width: 100%; height: 100% }
+.harbor div {
+  position: absolute;
+  height: 45%;
+  aspect-ratio: 128 / 117;
+  left: 50%;
+  bottom: 14%;
+  transform: translateX(-50%);
+  background: url(/boat.png) center / contain no-repeat;
+}
+.brand, .signup, button { display: flex; align-items: center; justify-content: center }
+.brand { font-weight: 670; font-size: 31px; line-height: 1; letter-spacing: -.06em; gap: 8px }
+h1 {
+  font-size: clamp(54px, min(7.65vw, 9.6svh), 116px);
+  line-height: 1.01;
+  letter-spacing: -.064em;
+  font-weight: 565;
+  margin: clamp(32px, 5.5svh, 78px) 0 0;
+}
+.hero p {
+  text-wrap: balance;
+  margin: clamp(18px, 2.5svh, 31px) auto 0;
+  font-size: clamp(18px, 1.46vw, 22px);
+  line-height: 1.48;
+  max-width: 28em;
+  letter-spacing: -.023em;
+  color: #405270;
+}
+form { width: min(100%, 446px); margin: clamp(24px, 3.6svh, 40px) auto 0 }
+.signup, form.joined [role=status] {
+  background: #ffffffed;
+  border: 1px solid #17294824;
+  border-radius: 50px;
+  padding: 5px;
+  min-height: 60px;
+  box-shadow: 0 5px 14px #375c9310, 0 1px 2px #2646750e;
+}
+.signup:focus-within { border-color: #537db9; box-shadow: 0 0 0 3px #598bd422 }
+input { width: 100%; min-width: 0; padding: 0 16px; font-size: 16px; height: 46px; outline: none }
+input::placeholder { color: #65758b }
+.signup button {
+  height: 48px;
+  border-radius: 99px;
+  padding: 0 21px;
+  background: var(--ink);
+  color: white;
+  font-size: 15px;
+  gap: 10px;
+  box-shadow: inset 0 1px 2px #ffffff40, 0 2px 4px #1a387326;
+}
+.signup button:hover { background: #293e62 }
+.signup button:disabled { opacity: .7; cursor: progress }
+[role=status]:not(:empty) { font-size: 14px; color: #903416; margin-top: 10px }
+form.joined [role=status] { display: grid; place-items: center; color: var(--ink); font-size: 16px; font-weight: 520 }
+.tour-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-weight: 520; letter-spacing: -.015em; margin: 13px auto 0; font-size: 14px; gap: 7px; min-height: 44px; color: #283d5e }
+.tour-link:hover { color: #2763ba }
+.hero p + .tour-link { margin-top: clamp(24px, 3.6svh, 40px); padding: 0 24px; min-height: 50px; border-radius: 50px; background: var(--ink); color: white; font-size: 15px }
+.hero p + .tour-link:hover { background: #293e62 }
+@media (prefers-reduced-motion: no-preference) {
+  .harbor div { animation: sail 4.6s ease-in-out }
+  @keyframes sail {
+    0% { transform: translate(-59%, 1%) }
+    40% { transform: translate(-56%, -1.5%) rotate(1deg) }
+    70% { transform: translate(-52%, 1%) rotate(-1deg) }
+  }
+}
+@media (min-width: 721px) and (max-height: 770px) {
+  .hero { padding-top: 5.5svh }
+  h1 { margin-top: 4.6svh }
+  .tour-link { margin-top: 6px }
+}
+@media (max-width: 720px) {
+  .hero { padding: clamp(34px, 7svh, 90px) 16px max(223px, 35svh) }
+  .brand { font-size: 26px; gap: 6px }
+  .brand svg { width: 26px }
+  h1 { font-size: 9.25vw; line-height: 1.06; letter-spacing: -.056em; margin-top: 5.7svh }
+  .hero p { font-size: 16px; max-width: 23em; margin-top: 18px }
+  .harbor { width: min(196%, 920px); height: 50% }
+  .harbor div { height: 40%; bottom: 16% }
+  .signup button { font-size: 14px; padding: 0 15px; height: 44px; gap: 6px }
+  input { height: 44px; padding: 0 11px }
+  .signup { min-height: 56px }
+  .tour-link { margin-top: 10px }
+}
+@media (max-height: 620px) and (max-width: 720px) {
+  .hero { padding-top: 28px }
+  h1 { margin-top: 24px }
+}
+@media (max-width: 365px) {
+  .signup button svg { display: none }
+  .signup button { padding-inline: 11px }
+  input { padding: 0 7px }
+}
+.tour, .questions, .footer-content { width: min(1100px, 88%); margin-inline: auto }
+.tour { padding: clamp(48px, 9svh, 118px) 0 }
+h2 { margin: 0; font-size: clamp(29px, 3.6vw, 44px); font-weight: 570; letter-spacing: -.052em }
+.questions { border-top: 1px solid #dce4f0; padding-block: clamp(56px, 7vw, 96px); display: grid; grid-template-columns: 41% 1fr }
+.questions h2 { font-size: clamp(28px, 3vw, 36px) }
+details + details { border-top: 1px solid #e4eaf3 }
+details:first-child { margin-top: -11px }
+summary { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 21px; font-weight: 530; font-size: 19px; letter-spacing: -.025em; cursor: pointer }
+summary::-webkit-details-marker { display: none }
+summary::after { content: "+"; font: 22px/1 system-ui; color: #526789 }
+details[open] summary::after { content: "−" }
+details p, article p { margin: 0; line-height: 1.55; color: #475d7c; letter-spacing: -.013em; text-wrap: pretty }
+details p { padding: 0 24px 24px 0 }
+summary:hover { color: #2763ba }
+footer { color: #fff; background: #101b35 }
+.footer-content, footer nav { display: flex; align-items: center; justify-content: space-between }
+.footer-content { padding-top: clamp(42px, 5vw, 72px); gap: 24px }
+footer .brand { font-size: 26px; gap: 7px; justify-content: flex-start }
+footer svg { width: 26px }
+footer p { margin: 8px 0 0; font-size: 15px; color: #c0cde6; letter-spacing: -.015em }
+footer nav { gap: clamp(18px, 3vw, 38px) }
+footer a { font-size: 15px; color: inherit; text-decoration: none; font-weight: 500; letter-spacing: -.02em; padding-block: 12px }
+footer a:hover { text-decoration: underline; text-underline-offset: 4px }
+footer a[href="#access"] { border-radius: 24px; background: #f4f8ff; color: var(--ink); padding-inline: 18px; font-weight: 560 }
+footer a[href="#access"]:hover { background: #d6e8ff; text-decoration: none }
+footer a span { margin-left: 5px }
+footer::after {
+  content: "";
+  display: block;
+  height: clamp(182px, 25vw, 520px);
+  background: url(/moonlight.png) center bottom / 100% 135% no-repeat;
+  image-rendering: pixelated;
+  mask-image: linear-gradient(transparent, black 27%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth }
+}
+@media (max-width: 760px) {
+  .tour, .questions, .footer-content { width: min(90%, 580px) }
+  .footer-content { flex-direction: column; text-align: center }
+  footer .brand, footer nav { justify-content: center }
+  footer nav { flex-wrap: wrap; gap: 8px 20px }
+  footer a { font-size: 14px }
+  footer a[href="#access"] { padding-inline: 14px }
+  footer::after { height: 42vw; min-height: 152px; background-size: 116% 116% }
+  .questions { display: block }
+  .questions h2 { margin-bottom: 22px }
+  summary { font-size: 17px }
+  .tour { padding-bottom: 20px }
+}
+@media (max-width: 470px) {
+  .tour h2 { font-size: 28px }
+  footer nav { gap: 8px 15px }
+  footer a[href="#access"] { padding-inline: 12px }
+}

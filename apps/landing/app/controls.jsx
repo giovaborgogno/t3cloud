@@ -1,0 +1,44 @@
+"use client";
+
+import { useState } from "react";
+
+export function AccessForm({ endpoint }) {
+  const [state, setState] = useState("idle");
+
+  async function request(event) {
+    event.preventDefault();
+    if (state === "pending") return;
+    setState("pending");
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { Accept: "application/json" },
+        body: new FormData(event.currentTarget),
+        signal: AbortSignal.timeout(12000),
+      });
+      setState(response.ok ? "joined" : "error");
+    } catch {
+      setState("error");
+    }
+  }
+
+  return (
+    <form action={endpoint} method="post" onSubmit={request} className={state} aria-label="Request access to Berth">
+      {state !== "joined" && (
+        <div className="signup">
+          <input name="email" type="email" aria-label="Email address" placeholder="you@example.com" required autoComplete="email" maxLength={254} />
+          <button type="submit" disabled={state === "pending"} aria-busy={state === "pending"}>
+            {state === "pending" ? "Requesting…" : "Request access"}
+            <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 10h14m-6-6 6 6-6 6" />
+            </svg>
+          </button>
+        </div>
+      )}
+      <div role="status">
+        {state === "joined" && "You’re on the list. Thanks for joining!"}
+        {state === "error" && "Couldn’t save your email. Please try again."}
+      </div>
+    </form>
+  );
+}

@@ -1,0 +1,36 @@
+import localFont from "next/font/local";
+import { description, site, title } from "./site";
+import "./globals.css";
+
+const geist = localFont({ src: "../public/geist.woff2", weight: "100 900" });
+const card = {
+  url: "/berth-card.png",
+  width: 1200,
+  height: 630,
+  alt: "Berth — Cloud environments for T3 Code. A sailboat crosses the harbor at sunset.",
+};
+
+export const metadata = {
+  metadataBase: site,
+  title,
+  description,
+  icons: { icon: { url: "/favicon.svg", type: "image/svg+xml", sizes: "any" } },
+  openGraph: {
+    type: "website",
+    siteName: "Berth",
+    url: site,
+    locale: "en_US",
+    title,
+    description,
+    images: [card],
+  },
+  twitter: { card: "summary_large_image", title, description, images: [card] },
+};
+
+export default function Layout({ children }) {
+  return (
+    <html lang="en">
+      <body className={geist.className}>{children}</body>
+    </html>
+  );
+}
