@@ -1,68 +1,62 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Setup } from "./setup";
 import "./walkthrough.css";
 
-const setupSteps = [
+const steps = [
   {
+    id: "setup-agent",
     title: "Choose your agent.",
     text: "Connect Codex or Claude Code once with your existing account. New threads use that connection automatically.",
   },
   {
+    id: "setup-github",
     title: "Connect GitHub.",
     text: "Give your agent access to private repos so it can open pull requests and follow CI runs. You can skip this step.",
   },
   {
+    id: "setup-pair",
     title: "Pair T3 Code.",
     text: "Pair once per device, on desktop or in your browser. Each repo in your environment appears as a T3 Code project.",
   },
   {
+    id: "setup-ready",
     title: "Start your first thread.",
     text: "Open a project and send your first prompt. Berth starts a cloud sandbox for that thread and runs your agent there.",
   },
-];
-
-const steps = [
   {
+    id: "build",
     title: "Build once.",
     text: "Berth clones your repos, runs your setup script and snapshots the result. New threads start with dependencies already installed.",
   },
   {
+    id: "parallel",
     title: "One sandbox per thread.",
     text: "Each thread starts from the same snapshot with its own filesystem, processes and compute. Parallel builds and test suites stay off your laptop.",
   },
   {
+    id: "phone",
     title: "Close your laptop.",
     text: "Your agents keep running. Review diffs and approve commands from your phone, then pick up the same thread on desktop.",
   },
 ];
 
-function followScroll(root: HTMLDivElement) {
+function followScroll(root: HTMLDivElement, setActive: (index: number) => void) {
   const stage = root.querySelector(".stage");
-  const track = root.querySelector(".setup-track");
-  const intro = track?.querySelector("article");
   const articles = Array.from(root.querySelectorAll(".steps > article"));
-  const tour = root.closest("section");
-  if (!stage || !track || !intro || !tour) return;
+  if (!stage || !articles.length) return;
   let frame = 0;
 
   const update = () => {
     frame = 0;
     const scene = stage.getBoundingClientRect();
-    const first = track.getBoundingClientRect();
+    const first = articles[0].getBoundingClientRect();
     const stacked = first.left < scene.right && first.right > scene.left;
     const inset = stacked ? scene.height : 0;
     const focus = inset + (window.innerHeight - inset) * (stacked ? 0.44 : 0.5);
-    const top = Math.round(Math.max(inset, focus - intro.offsetHeight / 2));
-    const secondScreen = Math.max(tour.getBoundingClientRect().top + 100, first.top - top);
-    const remaining = setupSteps.length - 1;
-    const distance = Math.max(1, (first.bottom - focus - secondScreen) / remaining);
-    const phase = secondScreen > 0 ? 0 : Math.min(remaining, 1 + Math.floor(-secondScreen / distance));
-    const step = articles.filter(article => article.getBoundingClientRect().top <= focus).length;
-    if (intro.style.top !== `${top}px`) intro.style.top = `${top}px`;
-    if (root.dataset.step !== String(step)) root.dataset.step = String(step);
-    if (root.dataset.setup !== String(phase)) root.dataset.setup = String(phase);
+    const index = articles.findIndex(article => article.getBoundingClientRect().bottom > focus);
+    setActive(index < 0 ? articles.length - 1 : index);
   };
 
   function schedule() {
@@ -80,7 +74,7 @@ function followScroll(root: HTMLDivElement) {
   observer.observe(root);
   const resize = new ResizeObserver(schedule);
   resize.observe(stage);
-  resize.observe(intro);
+  resize.observe(root);
   window.addEventListener("resize", schedule);
 
   return () => {
@@ -156,29 +150,17 @@ function Scene() {
 
 export function Walkthrough() {
   const root = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(0);
   useEffect(() => {
-    if (root.current) return followScroll(root.current);
+    if (root.current) return followScroll(root.current, setActive);
   }, []);
   return (
-    <div className="walkthrough" ref={root} data-step="0" data-setup="0">
+    <div className="walkthrough" ref={root} data-step={steps[active].id}>
       <Scene />
       <div className="steps">
-        <div className="setup-track">
-          <article>
-            <span aria-hidden="true">01</span>
-            <div className="setup-captions">
-              {setupSteps.map(({ title, text }) => (
-                <div key={title}>
-                  <h3>{title}</h3>
-                  <p>{text}</p>
-                </div>
-              ))}
-            </div>
-          </article>
-        </div>
-        {steps.map(({ title, text }, index) => (
-          <article key={title}>
-            <span aria-hidden="true">0{index + 2}</span>
+        {steps.map(({ id, title, text }, index) => (
+          <article key={id} aria-current={active === index ? "step" : undefined}>
+            <span aria-hidden="true">0{index + 1}</span>
             <h3>{title}</h3>
             <p>{text}</p>
           </article>

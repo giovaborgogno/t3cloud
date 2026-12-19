@@ -1,7 +1,3 @@
-.setup-track article { position: sticky; top: 0 }
-.setup-track::after { content: ""; display: block; height: clamp(420px, 64svh, 680px) }
-.setup-captions { display: grid }
-.setup-captions > div { grid-area: 1/1; align-self: start }
 .setup {
   position: absolute;
   inset: 7cqw 13cqw;
@@ -13,25 +9,22 @@
   transform: translateY(-7cqw) scale(.96);
   transition: transform .46s var(--ease), opacity .25s;
 }
-[data-step="0"] .setup { opacity: 1; transform: none }
+[data-step^="setup-"] .setup { opacity: 1; transform: none }
 .setup-harbor { width: 48cqw; margin: 3cqw auto 0; display: block }
 .setup-sail { transform: translateX(101px); transition: transform .52s var(--ease) }
-[data-setup="1"] .setup-sail { transform: translateX(148px) }
-[data-setup="2"] .setup-sail { transform: translateX(177px) }
-[data-setup="3"] .setup-sail { transform: translateX(207px) }
-[data-setup="3"] .setup-flag { color: #198260 }
-.setup-panel { position: absolute; inset: 17cqw 6cqw auto }
-.setup-panel, .setup-captions > div {
+[data-step="setup-github"] .setup-sail { transform: translateX(148px) }
+[data-step="setup-pair"] .setup-sail { transform: translateX(177px) }
+[data-step="setup-ready"] .setup-sail { transform: translateX(207px) }
+[data-step="setup-ready"] .setup-flag { color: #198260 }
+.setup-panel {
+  position: absolute;
+  inset: 17cqw 6cqw auto;
   opacity: 0;
   transform: translateY(8px);
   transition: opacity .12s, transform .24s var(--ease);
   pointer-events: none;
 }
-[data-setup="0"] .setup-captions > :nth-child(1),
-[data-setup="1"] .setup-captions > :nth-child(2),
-[data-setup="2"] .setup-captions > :nth-child(3),
-[data-setup="3"] .setup-captions > :nth-child(4),
-[data-setup="0"] .choose, [data-setup="1"] .github, [data-setup="2"] .pairing, [data-setup="3"] .paired {
+[data-step="setup-agent"] .choose, [data-step="setup-github"] .github, [data-step="setup-pair"] .pairing, [data-step="setup-ready"] .paired {
   opacity: 1;
   transform: none;
   transition-delay: .1s;
@@ -62,12 +55,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .setup-pointer { opacity: 1; transition: transform .42s var(--ease), opacity .2s }
-  [data-setup="1"] .setup-pointer { transform: translate(-7cqw, 3cqw) }
-  [data-setup="2"] .setup-pointer { transform: translate(-1cqw, 1cqw) }
-  [data-setup="3"] .setup-pointer { opacity: 0; transform: translate(0, 5cqw) }
-}
-@media (scripting: none) {
-  .setup-track::after { display: none }
-  .setup-track article { position: static }
-  .setup-captions > div { grid-area: auto; opacity: 1; transform: none; pointer-events: auto }
+  [data-step="setup-github"] .setup-pointer { transform: translate(-7cqw, 3cqw) }
+  [data-step="setup-pair"] .setup-pointer { transform: translate(-1cqw, 1cqw) }
+  [data-step="setup-ready"] .setup-pointer { opacity: 0; transform: translate(0, 5cqw) }
 }
