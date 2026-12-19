@@ -85,9 +85,11 @@ test("one private login serves two T3 launches with one Codex renewal and indepe
       expect(updates[1]).toMatchObject({ type: "providerStatuses" });
       const threadRpc = await h.berth.fleet.clientFor(ids[0]!);
       const settings = await Effect.runPromise(threadRpc["server.getSettings"]!({}) as Effect.Effect<{
-        providerInstances: { codex: { config: { binaryPath: string } } };
+        providerInstances: Record<"codex" | "claudeAgent", { driver: string; config: { binaryPath: string } }>;
       }>);
       expect(settings.providerInstances.codex.config.binaryPath).toEndWith("/agents/codex");
+      expect(settings.providerInstances.claudeAgent).toMatchObject({ driver: "claudeAgent" });
+      expect(settings.providerInstances.claudeAgent.config.binaryPath).toEndWith("/agents/claude");
       await client.call(Ops.threadsSleep, { id: ids[0]! });
       await client.call(Ops.threadsWake, { id: ids[0]! });
       for (const launch of launches) await checkProviders(rpc, launch, "authenticated");

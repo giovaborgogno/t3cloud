@@ -22,6 +22,7 @@ import { storableShell, type ShellHub } from "./shell.ts";
 export const MISSING_SANDBOX_KEY = "This organization has no E2B API key. Set one in Settings (or with `berth account set-sandbox-key`).";
 
 const T3_PORT = 3773;
+const LAUNCHER_INSTANCES = { codex: "codex", claude: "claudeAgent" } as const;
 const KEEP_ALIVE_MS = 120_000;
 const SWEEP_MS = 5_000;
 const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -605,27 +606,38 @@ export class Fleet {
     return endpoint;
   }
 
-  private async configureCodex(upstream: Upstream, root: string) {
-    const binaryPath = root + "/agents/codex";
+  private async installedLaunchers(account: SandboxAccount, ref: string, root: string) {
+    const names = Object.keys(LAUNCHER_INSTANCES);
+    const result = await this.svc.provider.exec(account, ref,
+      `for name in ${names.join(" ")}; do [ ! -x ${shellQuote(root + "/agents")}/$name ] || echo $name; done`);
+    return result.stdout.split("\n").filter((name): name is keyof typeof LAUNCHER_INSTANCES => name in LAUNCHER_INSTANCES);
+  }
+
+  private async configureLaunchers(upstream: Upstream, root: string, launchers: readonly (keyof typeof LAUNCHER_INSTANCES)[]) {
+    if (!launchers.length) return;
     try {
       const settings = await Effect.runPromise(
         (upstream.client["server.getSettings"]!({}) as Effect.Effect<{
-          providerInstances: { codex?: { config?: { binaryPath?: string } } };
+          providerInstances: Record<string, { config?: { binaryPath?: string } } | undefined>;
         }>).pipe(Effect.timeout("10 seconds")),
       );
-      const current = settings.providerInstances.codex;
-      if (current?.config?.binaryPath === binaryPath) return;
-      await Effect.runPromise((upstream.client["server.updateSettings"]!({
-        patch: {},
-        providerInstanceMutation: {
-          operation: "upsert",
-          instanceId: "codex",
-          instance: { ...current, driver: "codex", config: { ...current?.config, binaryPath } },
-        },
-      }) as Effect.Effect<unknown>).pipe(Effect.timeout("15 seconds")));
+      for (const launcher of launchers) {
+        const instanceId = LAUNCHER_INSTANCES[launcher];
+        const binaryPath = root + "/agents/" + launcher;
+        const current = settings.providerInstances[instanceId];
+        if (current?.config?.binaryPath === binaryPath) continue;
+        await Effect.runPromise((upstream.client["server.updateSettings"]!({
+          patch: {},
+          providerInstanceMutation: {
+            operation: "upsert",
+            instanceId,
+            instance: { ...current, driver: instanceId, config: { ...current?.config, binaryPath } },
+          },
+        }) as Effect.Effect<unknown>).pipe(Effect.timeout("15 seconds")));
+      }
     } catch {
       await upstream.close().catch(() => undefined);
-      throw new BerthError("provider_error", "Could not configure the Codex launcher in this thread.");
+      throw new BerthError("provider_error", "Could not configure the agent launchers in this thread.");
     }
   }
 
@@ -722,9 +734,10 @@ export class Fleet {
     if (awake) await awake.upstream.close().catch(() => undefined);
   }
 
-  private async connect(endpoint: SandboxEndpoint, token: string, root: string, codex: CodexBinding | null) {
+  private async connect(account: SandboxAccount, ref: string, endpoint: SandboxEndpoint, token: string, root: string) {
+    const launchers = await this.installedLaunchers(account, ref, root);
     const upstream = await connectUpstream(endpoint, token);
-    if (codex) await this.configureCodex(upstream, root);
+    await this.configureLaunchers(upstream, root, launchers);
     return upstream;
   }
 
@@ -815,7 +828,7 @@ export class Fleet {
           .update(schema.sandbox)
           .set({ t3Token: cipher.seal(token, purpose.sandboxToken(row!.id)), codexAccountId: codex?.id, githubBinding: binding })
           .where(eq(schema.sandbox.id, row!.id));
-        const upstream = await this.connect(endpoint, token, root, codex);
+        const upstream = await this.connect(account, ref, endpoint, token, root);
         const folders = environmentFolders(input.environmentId, build.settings.repositories);
         for (const { id, folder } of folders) {
           await Effect.runPromise(
@@ -1039,7 +1052,7 @@ export class Fleet {
         if (!alive) await this.startT3(account, ref, row.root, threadWorkspace(row.root, threadId));
         const cipher = await this.svc.keys.cipher(row.organizationId);
         const token = cipher.open(row.t3Token, purpose.sandboxToken(row.id));
-        const upstream = await this.connect(endpoint, token, row.root, codex);
+        const upstream = await this.connect(account, ref, endpoint, token, row.root);
         this.attach({ threadId, sandboxId: row.id, ref, thread, upstream, endpoint, token, codex, github });
         await this.markAwake(row.id);
       } catch (error) {
