@@ -18,8 +18,9 @@ if (process.argv[1].endsWith("/credential")) {
     console.error("Connect your GitHub account in Berth.");
     process.exit(1);
   }
-  const child = spawn(process.env.BERTH_GH || "/usr/bin/gh", args, {
-    stdio: "inherit", env: { ...process.env, GH_TOKEN: token, GH_HOST: "github.com" },
+  const reentered = process.env.BERTH_GH_SHIM === "1";
+  const child = spawn((!reentered && process.env.BERTH_GH) || "/usr/bin/gh", args, {
+    stdio: "inherit", env: { ...process.env, GH_TOKEN: token, GH_HOST: "github.com", BERTH_GH_SHIM: "1" },
   });
   child.on("error", () => {
     console.error("GitHub CLI is missing. Rebuild this environment with the latest Berth template.");

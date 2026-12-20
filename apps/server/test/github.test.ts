@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import * as Ops from "@berth/contract";
 import { githubName } from "@berth/contract";
-import { readFileSync } from "node:fs";
+import { chmodSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { readConfig } from "../src/config.ts";
 import { startHarness } from "./harness.ts";
 import { readyEnvironment } from "./t3.ts";
@@ -13,6 +15,24 @@ test("GitHub names are exact and never match other hosts or URL credentials", ()
   for (const url of ["https://github.com.evil.org/octo/demo", "https://github.com@evil.org/octo/demo", "octo/demo/sub", "http://github.com/octo/demo"])
     expect(githubName(url)).toBeUndefined();
 });
+
+test("the gh shim never runs itself when BERTH_GH points back at it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "berth-gh-"));
+  try {
+    const gh = join(dir, "gh");
+    cpSync(new URL("../src/sandbox/agents/github.mjs", import.meta.url), gh);
+    chmodSync(gh, 0o700);
+    writeFileSync(join(dir, "tokens"), JSON.stringify({ "*": "ghu_token" }));
+    const result = Bun.spawnSync(["node", gh, "config", "get", "http_unix_socket"], {
+      env: { ...process.env, BERTH_GH: gh },
+      timeout: 3_000,
+    });
+    expect(result.exitedDueToTimeout).toBeFalsy();
+    expect(result.signalCode).toBeFalsy();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 10_000);
 
 test("private app registration, one personal login, read-only clone and personal Git and gh after wake", async () => {
   const h = await startHarness({ BERTH_SIGNUP: "open" });
