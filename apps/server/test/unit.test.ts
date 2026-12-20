@@ -175,6 +175,15 @@ describe("from the review", () => {
     });
     await expect(createBerth(config)).rejects.toThrow(/localhost/);
   });
+
+  test("development email sign-in refuses to start on a public URL", async () => {
+    const config = readConfig({
+      BERTH_URL: "https://berth.example.com",
+      BERTH_DEV_LOGIN: "1",
+      BERTH_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
+    });
+    await expect(createBerth(config)).rejects.toThrow(/BERTH_DEV_LOGIN=1.*localhost/);
+  });
 });
 
 describe("providers", () => {

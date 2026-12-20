@@ -48,6 +48,10 @@ export async function createBerth(config: Config): Promise<Berth> {
     throw new Error(
       "BERTH_SANDBOX=local runs every setup script and terminal on this machine, so it only starts when BERTH_URL is localhost.",
     );
+  if (config.devLogin && !isLoopback(config.publicUrl))
+    throw new Error(
+      "BERTH_DEV_LOGIN=1 lets anyone register an unverified email and password, so it only starts when BERTH_URL is localhost. Turn it off and use GitHub or Google sign-in.",
+    );
   const vault = new Vault(config.masterKey);
   const db = openDatabase(config.databaseUrl);
   await migrateDatabase(db);

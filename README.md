@@ -127,7 +127,7 @@ configure signing in to Berth.
 | `E2B_API_KEY` | The deployment's E2B key, used when sign-up is closed. With open sign-up each person sets their own |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Sign-in |
 | `BERTH_GITHUB_APP_VISIBILITY` | `private` (default) or `public` for new GitHub App registrations |
-| `BERTH_DEV_LOGIN=1` | Email and password sign-in, for development |
+| `BERTH_DEV_LOGIN=1` | Email and password sign-in, for development. Berth refuses to start with it unless `BERTH_URL` is localhost |
 
 ### Docker
 
@@ -163,4 +163,7 @@ inventory, and the tests. See [AGENTS.md](AGENTS.md).
 
 ## License
 
-MIT. `t3/` is T3 Code's, under its MIT license.
+MIT. `t3/` is T3 Code's, under its MIT license. The agent skills in `.agents/skills` come
+from [emilkowalski/skills](https://github.com/emilkowalski/skills) and
+[jakubkrehel/make-interfaces-feel-better](https://github.com/jakubkrehel/make-interfaces-feel-better),
+under their MIT licenses, kept in that folder. [`skills-lock.json`](skills-lock.json) maps each skill to its source.
