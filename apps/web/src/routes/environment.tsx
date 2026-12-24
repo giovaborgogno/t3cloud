@@ -182,7 +182,7 @@ function EnvironmentView({ environment }: { readonly environment: EnvironmentVal
       <Tabs.Root value={panel} onValueChange={(value) => setPanel(String(value))}>
         <Tabs.List aria-label="Environment" className="mb-5 flex gap-5 border-b sm:gap-7">
           <Tabs.Tab className={tab} value="config">Configuration</Tabs.Tab>
-          <Tabs.Tab className={tab} value="threads">Threads <Badge>{environment.threads}</Badge></Tabs.Tab>
+          <Tabs.Tab className={tab} value="threads">Sandboxes <Badge>{environment.threads}</Badge></Tabs.Tab>
           <Tabs.Tab className={tab} value="logs">Build logs</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="config" keepMounted>
@@ -203,7 +203,7 @@ function EnvironmentView({ environment }: { readonly environment: EnvironmentVal
             </Button>
           </div>}
         </Tabs.Panel>
-        <Tabs.Panel value="threads"><ThreadsCard environment={environment} /></Tabs.Panel>
+        <Tabs.Panel value="threads"><SandboxesCard environment={environment} /></Tabs.Panel>
         <Tabs.Panel value="logs"><BuildCard environment={environment} onChanged={refresh} /></Tabs.Panel>
       </Tabs.Root>
       <ConfirmDialog
@@ -321,7 +321,7 @@ function BuildLog({ buildId, live, onDone }: { readonly buildId: string; readonl
   );
 }
 
-function ThreadsCard({ environment }: { readonly environment: EnvironmentValue }) {
+function SandboxesCard({ environment }: { readonly environment: EnvironmentValue }) {
   const threads = useOp(
     threadsList,
     { environmentId: environment.id },
@@ -333,16 +333,16 @@ function ThreadsCard({ environment }: { readonly environment: EnvironmentValue }
   return (
     <Card>
       <CardHeader
-        title="Threads"
-        description="Each thread in T3 Code has its own sandbox. It sleeps when idle and keeps its disk."
+        title="One sandbox per thread"
+        description="Each T3 Code thread runs in its own isolated micro-VM. It sleeps when idle and keeps its files."
       />
       {threads.isPending ? (
         <Loading />
       ) : threads.isError ? (
         <ErrorState className="m-3" error={threads.error} onRetry={() => threads.refetch()} />
       ) : threads.data.length === 0 ? (
-        <Empty title="No threads yet">
-          Start a thread in T3 Code under {environment.repositories.length > 1 ? environment.name + " / " + environment.repositories[0].folder : environment.name}. It will appear here.
+        <Empty title="No sandboxes yet">
+          Start a thread in T3 Code under {environment.repositories.length > 1 ? environment.name + " / " + environment.repositories[0].folder : environment.name} to create a sandbox.
         </Empty>
       ) : (
         <ul>
@@ -373,10 +373,11 @@ function ThreadRow({ thread, latest }: { readonly thread: ThreadValue; readonly 
   return (
     <li className="border-b px-4 py-2.5 last:border-0">
       <div className="flex items-center gap-3">
+        <Box aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-[13px] font-medium">{thread.title || "Untitled thread"}</span>
-            {thread.buildNumber !== null ? <Badge>#{thread.buildNumber}</Badge> : null}
+            {thread.buildNumber !== null ? <Badge>Build #{thread.buildNumber}</Badge> : null}
             {older ? <span className="text-xs text-muted-foreground">older build</span> : null}
             {thread.archived ? <span className="text-xs text-muted-foreground">archived</span> : null}
           </div>
