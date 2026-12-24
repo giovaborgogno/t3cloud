@@ -48,7 +48,7 @@ export default function Home() {
           </div>
           <Brand />
           <h1>Cloud environments <br />for T3 Code</h1>
-          <p>You set up your repo once. Every new thread starts with its own copy and the dependencies already&nbsp;installed.</p>
+          <p>A self-hosted server that runs each thread in its own E2B&nbsp;sandbox.</p>
           <div className="actions">
             <a href={deployUrl}>Deploy on Railway</a>
             <a href={repoUrl}>View on GitHub</a>
