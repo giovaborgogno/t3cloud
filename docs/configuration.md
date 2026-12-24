@@ -11,6 +11,7 @@
 | `T3CLOUD_CLIENT_IP_HEADER` | The header in which your reverse proxy sends the client’s address, such as `x-real-ip`. t3cloud limits sign-in attempts per address. The proxy must overwrite any value the client sends. Without this variable everyone behind the proxy shares one limit. Railway sets it up for you. |
 | `T3CLOUD_SANDBOX` | The [sandbox provider](sandbox-providers.md) of the deployment. Defaults to `e2b`. Use `local` only for development on localhost. The server then listens on `127.0.0.1` only. |
 | `E2B_API_KEY` or [another provider's variables](sandbox-providers.md#one-key-for-the-whole-deployment) | Fallback for organizations without a key when sign-up is closed. With open sign-up each user supplies a key. |
+| `T3CLOUD_PREWARM` | On by default. Set to `0` to stop [preparing a sandbox while someone writes](environments.md#how-a-thread-starts). |
 | `T3CLOUD_PERSONAL_PROVIDERS` | Set to `1` to enable [personal provider accounts](provider-sign-in.md). Off by default. |
 
 Back up `T3CLOUD_MASTER_KEY` separately from Postgres. Without it, t3cloud can’t decrypt

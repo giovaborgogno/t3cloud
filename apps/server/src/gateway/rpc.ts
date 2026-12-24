@@ -537,6 +537,9 @@ export class Gateway {
           const providers = yield* Effect.promise(() => providerCatalog(this.svc, this.fleet, session, project?.environmentId));
           if (project && payload.instanceId && !providers.some((p) => p.instanceId === payload.instanceId))
             return yield* Effect.fail(denied("t3cloud: this provider is disabled."));
+          if (project && payload.instanceId)
+            void this.fleet.prewarm({ organizationId: session.organizationId, userId: session.userId, environmentId: project.environmentId })
+              .catch((error) => console.error("[t3cloud] could not prepare a sandbox ahead of its thread", error));
           return { providers };
         });
       case "server.getProviderRuntimeModeLimits":

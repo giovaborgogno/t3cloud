@@ -10,8 +10,8 @@ hosts automatically. Package registry access is optional. Not every
 [provider](sandbox-providers.md) can restrict outbound traffic.
 
 Click **Save and rebuild**. t3cloud clones the repositories and runs the setup script.
-It saves the result as a snapshot. New threads use the latest successful build.
-Existing threads keep their sandboxes. When a thread goes idle, t3cloud pauses
+It saves the result as a snapshot. New threads use the latest successful build and
+[start with the newest commits](#how-a-thread-starts). Existing threads keep their sandboxes. When a thread goes idle, t3cloud pauses
 the sandbox. Its files and history are there when you resume.
 
 With no repositories, the environment appears in T3 Code as one project with an
@@ -21,6 +21,21 @@ empty Git repository. With repositories, each gets its own project. Choose
 Use the pencil beside the name to rename an environment without rebuilding it.
 You can’t delete the initial environment. The name `default` still refers to it
 after you rename it.
+
+## How a thread starts
+
+When you open a new thread’s message box or type in it, t3cloud starts preparing a sandbox, so
+it can be ready when you send. It prepares one per person and removes it after five minutes
+if you don’t send anything. Your sandbox provider bills that time.
+[`T3CLOUD_PREWARM=0`](configuration.md#server-variables) turns this off.
+
+Each new thread fetches its branches and moves them to the newest commit. A repository set to a
+commit or a tag stays there. So does one whose files the setup script changed in a way
+that conflicts with the new commits, or whose host doesn’t answer. The thread then starts from the build.
+
+New commits can need new dependencies, which come from the setup script. When a thread finds
+new commits and the last build is more than a day old, t3cloud builds the environment
+again in the background. An environment nobody uses isn’t rebuilt.
 
 ## Work with it from T3 Code
 

@@ -1,6 +1,7 @@
 import {
   DEFAULT_RESOURCES, describeSize, errorText, networkProblem, offeredSize, sameSize, SANDBOX_PROVIDERS, type SandboxProviderId,
 } from "@t3cloud/contract";
+import { createHash } from "node:crypto";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, type SQL } from "drizzle-orm";
@@ -16,6 +17,7 @@ import { SANDBOX_USER } from "../sandbox/sdk/user.ts";
 import { shellQuote } from "../sandbox/shell-quote.ts";
 import { askT3, connectUpstream, untilT3Answers, type T3Client, type Upstream } from "../sandbox/upstream.ts";
 import { purpose } from "../vault/vault.ts";
+import { fastForwardCommand, fetchCommand, followsABranch, movedForward } from "./fresh-code.ts";
 import { GitHub, type GitHubBinding } from "./github.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
 import { newMcpBinding, readMcpNames, syncMcp, type McpBinding } from "./mcp-sandbox.ts";
@@ -50,6 +52,10 @@ const ABANDONED_AFTER_MS = 10 * 60_000;
 const RETRY_REMOVAL_MS = 60 * 60_000;
 const PARALLEL_SANDBOXES = 8;
 const ENDPOINT_RENEW_MS = 10 * 60_000;
+const WARM_MS = 5 * 60_000;
+const WARM_PROBE = "5 seconds";
+const FETCH_MS = 45_000;
+const REBUILD_AFTER_MS = 24 * 60 * 60_000;
 const THREAD_ID = /^(?!thread-import-)[A-Za-z0-9_-]{1,80}$/;
 const IMPORTED_THREAD_ID = /^thread:import:[0-9a-f]{32}$/;
 
@@ -73,6 +79,8 @@ type ThreadOwner = Pick<
 >;
 type Owner = { organizationId: string; userId: string };
 type SandboxRow = typeof schema.sandbox.$inferSelect;
+type BuildRow = typeof schema.build.$inferSelect;
+type EnvironmentOwner = Owner & { environmentId: string };
 type Placement = Pick<SandboxRow, "organizationId" | "sandboxProvider" | "accountFingerprint">;
 
 type GitHubSession = { binding: GitHubBinding; userId: string; organizationId: string; ref: string; expiresAt: number };
@@ -91,6 +99,25 @@ interface Connected {
   readonly github: GitHubSession | null;
   readonly mcp: McpBinding;
 }
+
+type SignIns = Pick<Connected, "github" | "codex" | "claude">;
+
+interface Prepared extends Omit<Connected, "threadId" | "sandboxId" | "placement" | "thread"> {
+  readonly row: SandboxRow;
+  readonly account: SandboxAccount;
+  readonly root: string;
+  readonly binding: GitHubBinding | null;
+  readonly codeMoved: boolean;
+}
+
+interface Warm {
+  readonly environmentId: string;
+  readonly inputs: string;
+  readonly ready: Promise<Prepared | null>;
+  readonly expiry: ReturnType<typeof setTimeout>;
+}
+
+const warmKey = ({ organizationId, userId }: Owner) => JSON.stringify([organizationId, userId]);
 
 interface Awake extends Connected {
   providers: ProviderStatus[];
@@ -198,8 +225,16 @@ interface RunningBuild {
   readonly halted: PromiseWithResolvers<never>;
 }
 
+class SnapshotGone extends Error {}
+
+const startFailed = (error: unknown) =>
+  new T3CloudError("provider_error", `Starting the thread's sandbox failed: ${errorText(error)}`);
+
 export class Fleet {
   private readonly awake = new Map<string, Awake>();
+  private readonly warm = new Map<string, Warm>();
+  private readonly discarding = new Set<Promise<void>>();
+  private stopping = false;
   private readonly transitions = new KeyedQueue();
   private readonly buildStarts = new KeyedQueue();
   private readonly builds = new Map<string, RunningBuild>();
@@ -290,9 +325,12 @@ export class Fleet {
   }
 
   async stop() {
+    this.stopping = true;
     for (const timer of this.timers) clearInterval(timer);
+    for (const key of [...this.warm.keys()]) this.discardWarm(key);
     await this.providers.expire(true);
     await Promise.race([Promise.allSettled([...this.builds.values()].map(({ done }) => done)), Bun.sleep(15_000)]);
+    await Promise.race([Promise.allSettled([...this.discarding]), Bun.sleep(15_000)]);
     for (const threadId of [...this.awake.keys()]) await this.detach(threadId);
   }
 
@@ -724,8 +762,15 @@ export class Fleet {
     for (const result of results) if (result.status === "rejected") console.error("[t3cloud] could not refresh a thread's sign-ins", result.reason);
   }
 
+  private async refreshSignIns(owner: Owner, refresh: (signIns: SignIns, account: SandboxAccount) => Promise<void>) {
+    const warm = this.warm.get(warmKey(owner));
+    void warm?.ready.then((prepared) => prepared && refresh(prepared, prepared.account)).catch((error) =>
+      console.error("[t3cloud] could not refresh the sign-ins of a sandbox prepared ahead", error));
+    await this.refreshOwned(owner, refresh);
+  }
+
   async refreshGitHub(owner: Owner) {
-    await this.refreshOwned(owner, async ({ github }, account) => {
+    await this.refreshSignIns(owner, async ({ github }, account) => {
       if (!github) return;
       github.expiresAt = 0;
       await this.updateGitHub(github, account);
@@ -733,7 +778,7 @@ export class Fleet {
   }
 
   private async refreshPersonal(owner: Owner) {
-    await this.refreshOwned(owner, async ({ codex, claude }, account) => {
+    await this.refreshSignIns(owner, async ({ codex, claude }, account) => {
       if (codex) {
         codex.expiresAt = 0;
         await this.providers.update(codex, account);
@@ -943,25 +988,32 @@ export class Fleet {
   }
 
   private async connect(account: SandboxAccount, ref: string, endpoint: SandboxEndpoint, token: string, root: string, thread: ThreadOwner) {
+    const connected = await this.openT3(account, ref, endpoint, token, root, await this.enabledProviders(thread));
+    await this.applySettings(connected.upstream, thread, { ref, mcp: connected.mcp }, account);
+    return connected;
+  }
+
+  private async enabledProviders({ organizationId, environmentId }: Pick<ThreadOwner, "organizationId" | "environmentId">) {
+    const [environment] = await this.svc.db.select({ providers: schema.environment.providers }).from(schema.environment).where(and(
+      eq(schema.environment.id, environmentId), eq(schema.environment.organizationId, organizationId),
+    ));
+    return environment?.providers.enabled ?? [];
+  }
+
+  private async openT3(account: SandboxAccount, ref: string, endpoint: SandboxEndpoint, token: string, root: string, enabled: readonly string[]) {
     const { launchers, mcp } = await this.installed(account, ref, root);
     const upstream = await connectUpstream(endpoint, token);
-    const [environment] = await this.svc.db.select({ providers: schema.environment.providers }).from(schema.environment).where(and(
-      eq(schema.environment.id, thread.environmentId), eq(schema.environment.organizationId, thread.organizationId),
-    ));
-    await this.configureProviders(upstream, root, launchers, environment?.providers.enabled ?? []);
-    await this.applySettings(upstream, thread, { ref, mcp }, account);
+    await this.configureProviders(upstream, root, launchers, enabled);
     return { upstream, mcp };
   }
 
   private async applySettings(upstream: Upstream, thread: ThreadOwner, sandbox: Pick<Connected, "ref" | "mcp">, account: SandboxAccount) {
     try {
-      const [settings, [environment]] = await Promise.all([
+      const [settings, enabled] = await Promise.all([
         this.settings.read({ organizationId: thread.organizationId, userId: thread.ownerUserId }),
-        this.svc.db.select({ providers: schema.environment.providers }).from(schema.environment).where(and(
-          eq(schema.environment.id, thread.environmentId), eq(schema.environment.organizationId, thread.organizationId),
-        )),
+        this.enabledProviders(thread),
       ]);
-      await this.pushSettings(upstream, sandboxSettings(settings, thread.projectId, environment?.providers.enabled ?? []));
+      await this.pushSettings(upstream, sandboxSettings(settings, thread.projectId, enabled));
       await this.syncMcp(upstream, thread, settings, sandbox, account);
     } catch (error) {
       console.error("[t3cloud] could not apply T3 Code settings to a thread", error);
@@ -992,20 +1044,8 @@ export class Fleet {
     linkId?: string;
   }) {
     if (!THREAD_ID.test(input.threadId) && !(input.linkId && IMPORTED_THREAD_ID.test(input.threadId))) throw new T3CloudError("invalid_input", "Thread ids must be letters, digits, - or _.");
-    const [build] = await this.svc.db
-      .select()
-      .from(schema.build)
-      .where(
-        and(
-          eq(schema.build.environmentId, input.environmentId),
-          eq(schema.build.organizationId, input.organizationId),
-          eq(schema.build.status, "ready"),
-          isNotNull(schema.build.snapshotRef),
-        ),
-      )
-      .orderBy(desc(schema.build.number))
-      .limit(1);
-    if (!build?.snapshotRef)
+    const build = await this.latestBuild(input);
+    if (!build)
       throw new T3CloudError("precondition_failed", "This environment has no ready build yet. Wait for its build to finish.");
     const inserted = await this.svc.db
       .insert(schema.thread)
@@ -1022,79 +1062,228 @@ export class Fleet {
       .returning();
     if (!inserted.length) throw new T3CloudError("conflict", "That thread id is taken.");
     return this.serialize(input.threadId, async () => {
-      const provider = this.svc.provider;
-      const [account, ref] = await (async () => {
-        const account = await this.accountFor({ ...build, accountFingerprint: null });
-        const ref = await provider.create(account, {
-          source: { kind: "snapshot", id: build.snapshotRef! },
-          resources: build.settings.resources ?? DEFAULT_RESOURCES,
-          metadata: { t3cloud: "thread", t3cloudThread: input.threadId, t3cloudOrganization: input.organizationId },
-          network: this.networkFor(build.settings),
-        });
-        return [account, ref] as const;
-      })().catch(async (error) => {
+      const prepared = (await this.takeWarm(input, build)) ?? (await this.prepareFor(input, build));
+      const started = await this.claim(prepared, build, inserted[0]!).catch(async (error) => {
+        await this.discard(prepared);
         await this.abandonThread(input.threadId);
-        if (!isNotFound(error)) throw error;
-        await this.startBuildIfPossible(input.organizationId, input.environmentId, input.userId);
-        throw new T3CloudError("precondition_failed",
-          "This environment's build is no longer in the sandbox account, so t3cloud is building it again. Start the thread when that build is ready.");
+        throw startFailed(error);
       });
-      const root = provider.root(account, ref);
-      const [row] = await this.svc.db
-        .insert(schema.sandbox)
-        .values({
-          organizationId: input.organizationId,
-          threadId: input.threadId,
-          sandboxProvider: account.provider,
-          accountFingerprint: accountFingerprint(account),
-          providerRef: ref,
-          root,
-          state: "starting",
-          lastWakeAt: new Date(),
-        })
-        .returning();
-      try {
-        const workspace = threadWorkspace(root, input.threadId);
-        await execOk(provider, account, ref, "prepare the thread workspace",
-          `mkdir -p ${threadRoot(root, input.threadId)} && mv ${root}/build/workspace ${workspace} && git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`);
-        const env = await this.sandboxEnv(input.organizationId, build.settings, input.environmentId);
-        const { codex, claude, profile } = await this.providers.install(input, account, ref, build.settings.providers.enabled);
-        const binding = await this.github.bind(input, env);
-        const github = binding ? { binding, organizationId: input.organizationId, userId: input.userId, ref, expiresAt: 0 } : null;
-        if (github) await this.updateGitHub(github, account, true);
-        const githubPath = github && account.provider === "local" ? launcherProfile(root + "/github", ["gh"]) : "";
-        await provider.writeFile(account, ref, `${root}/env`, envFile(env) + profile + githubPath);
-        const endpoint = await this.startT3(account, ref, root, workspace);
-        const token = await this.issueT3Token(account, ref, root);
-        const cipher = await this.svc.keys.cipher(input.organizationId);
-        await this.svc.db
-          .update(schema.sandbox)
-          .set({ t3Token: cipher.seal(token, purpose.sandboxToken(row!.id)), codexAccountId: codex?.id, githubBinding: binding })
-          .where(eq(schema.sandbox.id, row!.id));
-        const { upstream, mcp } = await this.connect(account, ref, endpoint, token, root, inserted[0]!);
-        const folders = environmentFolders(input.environmentId, build.settings.repositories);
-        for (const { id, folder } of folders) {
-          await Effect.runPromise(
-            upstream.client["projects.mutate"]!({
-              type: "project.create",
-              commandId: crypto.randomUUID(),
-              projectId: id,
-              title: folder,
-              workspaceRoot: `${workspace}/${folder}`,
-            }) as Effect.Effect<unknown>,
-          );
-        }
-        this.attach({ threadId: input.threadId, sandboxId: row!.id, placement: row!, ref, thread: inserted[0]!, upstream, endpoint, token, codex, claude, github, mcp });
-        await this.markAwake(row!.id);
-        const folder = folders.find((candidate) => candidate.id === input.projectId)?.folder ?? folders[0]!.folder;
-        return { client: upstream.client, worktreePath: `${workspace}/${folder}` };
-      } catch (error) {
-        const message = errorText(error);
-        await this.removeOrRetryLater(row!);
-        await this.abandonThread(input.threadId);
-        throw new T3CloudError("provider_error", `Starting the thread's sandbox failed: ${message}`);
-      }
+      if (prepared.codeMoved)
+        void this.rebuildIfOld(input).catch((error) => console.error("[t3cloud] could not rebuild an environment whose code moved on", error));
+      return started;
     });
+  }
+
+  private async latestBuild({ organizationId, environmentId }: EnvironmentOwner) {
+    const [build] = await this.svc.db
+      .select()
+      .from(schema.build)
+      .where(
+        and(
+          eq(schema.build.environmentId, environmentId),
+          eq(schema.build.organizationId, organizationId),
+          eq(schema.build.status, "ready"),
+          isNotNull(schema.build.snapshotRef),
+        ),
+      )
+      .orderBy(desc(schema.build.number))
+      .limit(1);
+    return build ?? null;
+  }
+
+  private async rebuildIfOld({ organizationId, environmentId, userId }: EnvironmentOwner) {
+    const [last] = await this.svc.db
+      .select({ createdAt: schema.build.createdAt })
+      .from(schema.build)
+      .where(eq(schema.build.environmentId, environmentId))
+      .orderBy(desc(schema.build.number))
+      .limit(1);
+    if (last && last.createdAt.getTime() < Date.now() - REBUILD_AFTER_MS) await this.startBuildIfPossible(organizationId, environmentId, userId);
+  }
+
+  private async prepareFor(input: EnvironmentOwner & { threadId: string }, build: BuildRow) {
+    try {
+      return await this.prepare(input, build, input.threadId);
+    } catch (error) {
+      await this.abandonThread(input.threadId);
+      if (!(error instanceof SnapshotGone)) throw error;
+      await this.startBuildIfPossible(input.organizationId, input.environmentId, input.userId);
+      throw new T3CloudError("precondition_failed",
+        "This environment's build is no longer in the sandbox account, so t3cloud is building it again. Start the thread when that build is ready.");
+    }
+  }
+
+  private async prepare(owner: EnvironmentOwner, build: BuildRow, threadId: string | null): Promise<Prepared> {
+    const provider = this.svc.provider;
+    const account = await this.accountFor({ ...build, accountFingerprint: null });
+    const ref = await provider.create(account, {
+      source: { kind: "snapshot", id: build.snapshotRef! },
+      resources: build.settings.resources ?? DEFAULT_RESOURCES,
+      metadata: { t3cloud: "thread", ...(threadId ? { t3cloudThread: threadId } : {}), t3cloudOrganization: owner.organizationId },
+      network: this.networkFor(build.settings),
+    }).catch((error) => {
+      throw isNotFound(error) ? new SnapshotGone() : error;
+    });
+    const root = provider.root(account, ref);
+    const [row] = await this.svc.db
+      .insert(schema.sandbox)
+      .values({
+        organizationId: owner.organizationId,
+        threadId,
+        sandboxProvider: account.provider,
+        accountFingerprint: accountFingerprint(account),
+        providerRef: ref,
+        root,
+        state: "starting",
+        lastWakeAt: new Date(),
+      })
+      .returning()
+      .catch(async (error) => {
+        await provider.kill(account, ref).catch(() => undefined);
+        throw error;
+      });
+    try {
+      await execOk(provider, account, ref, "prepare the sandbox", `git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`);
+      const env = await this.sandboxEnv(owner.organizationId, build.settings, owner.environmentId);
+      const { codex, claude, profile } = await this.providers.install(owner, account, ref, build.settings.providers.enabled);
+      const binding = await this.github.bind(owner, env);
+      const github = binding ? { binding, organizationId: owner.organizationId, userId: owner.userId, ref, expiresAt: 0 } : null;
+      if (github) await this.updateGitHub(github, account, true);
+      const githubPath = github && account.provider === "local" ? launcherProfile(root + "/github", ["gh"]) : "";
+      await provider.writeFile(account, ref, `${root}/env`, envFile(env) + profile + githubPath);
+      const [codeMoved, { endpoint, token, upstream, mcp }] = await Promise.all([
+        this.freshenCode(account, ref, root, build.settings),
+        (async () => {
+          const endpoint = await this.startT3(account, ref, root, root);
+          const token = await this.issueT3Token(account, ref, root);
+          const cipher = await this.svc.keys.cipher(owner.organizationId);
+          await this.svc.db
+            .update(schema.sandbox)
+            .set({ t3Token: cipher.seal(token, purpose.sandboxToken(row!.id)), codexAccountId: codex?.id, githubBinding: binding })
+            .where(eq(schema.sandbox.id, row!.id));
+          return { endpoint, token, ...(await this.openT3(account, ref, endpoint, token, root, await this.enabledProviders(owner))) };
+        })(),
+      ]);
+      return { row: row!, account, ref, root, endpoint, token, upstream, codex, claude, github, binding, mcp, codeMoved };
+    } catch (error) {
+      await this.removeOrRetryLater(row!);
+      throw startFailed(error);
+    }
+  }
+
+  private async freshenCode(account: SandboxAccount, ref: string, root: string, settings: BuildSettings) {
+    const checkouts = settings.repositories.filter(followsABranch).map((repository) => ({
+      path: `${root}/build/workspace/${repository.folder}`, ref: repository.ref,
+    }));
+    if (!checkouts.length) return false;
+    const run = (command: string, timeoutMs?: number) => this.svc.provider.exec(account, ref, `. ${root}/env; ${command}`, { timeoutMs });
+    try {
+      await run(fetchCommand(checkouts), FETCH_MS);
+      return movedForward((await run(fastForwardCommand(checkouts))).stdout);
+    } catch (error) {
+      console.error("[t3cloud] could not bring a thread's code up to date, so it starts from its build", error);
+      return false;
+    }
+  }
+
+  private async claim({ row, account, ref, root, upstream, endpoint, token, codex, claude, github, mcp }: Prepared, build: BuildRow, thread: ThreadOwner & { id: string }) {
+    const workspace = threadWorkspace(root, thread.id);
+    await Promise.all([
+      execOk(this.svc.provider, account, ref, "prepare the thread workspace",
+        `mkdir -p ${threadRoot(root, thread.id)} && mv ${root}/build/workspace ${workspace}`),
+      this.applySettings(upstream, thread, { ref, mcp }, account),
+    ]);
+    const folders = environmentFolders(thread.environmentId, build.settings.repositories);
+    for (const { id, folder } of folders) {
+      await Effect.runPromise(
+        upstream.client["projects.mutate"]!({
+          type: "project.create",
+          commandId: crypto.randomUUID(),
+          projectId: id,
+          title: folder,
+          workspaceRoot: `${workspace}/${folder}`,
+        }) as Effect.Effect<unknown>,
+      );
+    }
+    await this.svc.db.update(schema.sandbox).set({ threadId: thread.id }).where(eq(schema.sandbox.id, row.id));
+    this.attach({ threadId: thread.id, sandboxId: row.id, placement: row, ref, thread, upstream, endpoint, token, codex, claude, github, mcp });
+    await this.markAwake(row.id);
+    void this.svc.provider.keepAlive(account, ref).catch(() => undefined);
+    const folder = folders.find((candidate) => candidate.id === thread.projectId)?.folder ?? folders[0]!.folder;
+    return { client: upstream.client, worktreePath: `${workspace}/${folder}` };
+  }
+
+  private async warmInputs(owner: EnvironmentOwner, build: BuildRow) {
+    const [account, env, accounts, enabled] = await Promise.all([
+      this.accountFor({ ...build, accountFingerprint: null }),
+      this.sandboxEnv(owner.organizationId, build.settings, owner.environmentId),
+      this.providers.accountIds(owner),
+      this.enabledProviders(owner),
+    ]);
+    const binding = await this.github.bind(owner, env);
+    return createHash("sha256").update(JSON.stringify([build.id, accountFingerprint(account), env, accounts, enabled, binding])).digest("hex");
+  }
+
+  async prewarm(owner: EnvironmentOwner) {
+    if (!this.svc.config.prewarm) return;
+    const build = await this.latestBuild(owner);
+    if (!build) return;
+    const inputs = await this.warmInputs(owner, build);
+    const key = warmKey(owner);
+    const current = this.warm.get(key);
+    if (this.stopping || (current?.environmentId === owner.environmentId && current.inputs === inputs)) return;
+    this.discardWarm(key);
+    const ready = this.prepare(owner, build, null).catch((error) => {
+      console.error("[t3cloud] could not prepare a sandbox ahead of its thread", error);
+      if (this.warm.get(key) === warm) this.discardWarm(key);
+      return null;
+    });
+    const warm: Warm = {
+      environmentId: owner.environmentId, inputs, ready,
+      expiry: setTimeout(() => {
+        if (this.warm.get(key) === warm) this.discardWarm(key);
+      }, WARM_MS),
+    };
+    this.warm.set(key, warm);
+  }
+
+  private async takeWarm(owner: EnvironmentOwner, build: BuildRow) {
+    const key = warmKey(owner);
+    const warm = this.warm.get(key);
+    if (warm?.environmentId !== owner.environmentId) return null;
+    clearTimeout(warm.expiry);
+    this.warm.delete(key);
+    const current = await this.warmInputs(owner, build).catch(() => null);
+    if (current !== warm.inputs) {
+      this.discardLater(warm.ready);
+      return null;
+    }
+    const prepared = await warm.ready;
+    if (!prepared) return null;
+    const answers = await Effect.runPromise(
+      (prepared.upstream.client["server.probe"]!({}) as Effect.Effect<unknown, unknown>).pipe(Effect.timeout(WARM_PROBE)),
+    ).then(() => true, () => false);
+    if (answers) return prepared;
+    this.discardLater(warm.ready);
+    return null;
+  }
+
+  private discardWarm(key: string) {
+    const warm = this.warm.get(key);
+    if (!warm) return;
+    clearTimeout(warm.expiry);
+    this.warm.delete(key);
+    this.discardLater(warm.ready);
+  }
+
+  private discardLater(ready: Promise<Prepared | null>) {
+    const work: Promise<void> = ready.then((prepared) => (prepared ? this.discard(prepared) : undefined)).finally(() => this.discarding.delete(work));
+    this.discarding.add(work);
+  }
+
+  private async discard({ row, upstream }: Prepared) {
+    await upstream.close().catch(() => undefined);
+    await this.removeOrRetryLater(row);
   }
 
   private async abandonThread(threadId: string) {
@@ -1360,6 +1549,8 @@ export class Fleet {
   }
 
   async deleteEnvironmentResources(environmentId: string) {
+    for (const [key, warm] of [...this.warm]) if (warm.environmentId === environmentId) this.discardWarm(key);
+    await Promise.allSettled([...this.discarding]);
     const threads = await this.svc.db
       .select({ id: schema.thread.id })
       .from(schema.thread)
