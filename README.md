@@ -36,7 +36,11 @@ The project was first called berth. The `BERTH_*` variables, the `/berth` paths 
 
 ## Deploy on Railway
 
-[Deploy a private t3cloud](docs/railway.md) with Postgres, Codex and Claude Code. The Free plan can sleep and has a usage cap. E2B usage is billed separately.
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/Afx8pR)
+
+It creates t3cloud and Postgres, and asks for one thing: your email. When it is up, open its
+domain and create your account with that address. Then the setup asks for your E2B key and
+your agent. To do it by hand, or to sign in with GitHub, follow [the guide](docs/railway.md). The Free plan can sleep and has a usage cap. E2B usage is billed separately.
 
 ## Run it locally
 

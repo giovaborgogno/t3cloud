@@ -2,8 +2,8 @@
 
 Use the [Railway CLI](https://docs.railway.com/cli/installation) and Bun from the root of
 this checkout. The [Railway configuration](../.railway/railway.ts) creates one service,
-named `berth`, and Postgres. The [template](../.railway/template.ts) is the same service with
-password sign-in already on. t3cloud uses the Railway domain for HTTPS and T3 WebSockets. Keep one replica
+named `berth`, and Postgres. The [deploy button](../README.md#deploy-on-railway) does all of this for you, from
+[the same service](../.railway/template.ts) with password sign-in already on. t3cloud uses the Railway domain for HTTPS and T3 WebSockets. Keep one replica
 and one t3cloud deployment per database.
 
 ## 1. Create an empty project

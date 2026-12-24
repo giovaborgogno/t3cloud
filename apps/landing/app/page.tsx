@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Walkthrough } from "./walkthrough";
-import { AccessForm } from "./controls";
-import { description, indexable, site } from "./site";
+import { deployUrl, description, indexable, repoUrl, site } from "./site";
 
 export const metadata: Metadata = {
   alternates: { canonical: site },
@@ -38,14 +37,11 @@ function Brand() {
 }
 
 export default function Home() {
-  const id = process.env.NEXT_PUBLIC_FORM?.trim() || process.env.FORMSPREE_FORM_ID?.trim();
-  if (id && !/^[a-z0-9_-]+$/i.test(id)) throw new Error("Expected a Formspree ID, not the full URL.");
-
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <main>
-        <section className="hero" id="access">
+        <section className="hero">
           <div className="sky" aria-hidden="true">
             <img src="/clouds.png" width="640" height="260" fetchPriority="high" alt="" />
             <div />
@@ -53,7 +49,10 @@ export default function Home() {
           <Brand />
           <h1>Cloud environments <br />for T3 Code</h1>
           <p>You set up your repo once. Every new thread starts with its own copy and the dependencies already&nbsp;installed.</p>
-          <AccessForm endpoint={id ? `https://formspree.io/f/${id}` : undefined} />
+          <div className="actions">
+            <a href={deployUrl}>Deploy on Railway</a>
+            <a href={repoUrl}>View on GitHub</a>
+          </div>
           <a href="#demo" className="tour-link">
             See how it works
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -64,7 +63,7 @@ export default function Home() {
         <section className="tour" id="demo" aria-labelledby="how">
           <header>
             <h2 id="how">How it works</h2>
-            <a href="#access">Request access <span aria-hidden="true">↑</span></a>
+            <a href={deployUrl} className="deploy">Deploy on Railway</a>
           </header>
           <Walkthrough />
         </section>
@@ -103,7 +102,7 @@ export default function Home() {
           <nav aria-label="Footer">
             <a href="#demo">How it works</a>
             <a href="#faq">FAQ</a>
-            <a href="#access">Request access <span aria-hidden="true">↑</span></a>
+            <a href={deployUrl} className="deploy">Deploy on Railway</a>
           </nav>
         </div>
       </footer>

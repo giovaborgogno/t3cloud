@@ -5,8 +5,6 @@ body {
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
-button, input { font: inherit; color: inherit; border: none; background: none; padding: 0; letter-spacing: -.015em }
-button { cursor: pointer; font-weight: 530; white-space: nowrap; transition: background .16s, color .16s }
 :focus-visible { outline: 3px solid #4f7bb7; outline-offset: 3px }
 .hero {
   isolation: isolate;
@@ -46,7 +44,7 @@ button { cursor: pointer; font-weight: 530; white-space: nowrap; transition: bac
   transform: translateX(-50%);
   background: url(/computers.png) center / contain no-repeat;
 }
-.brand, .signup, button { display: flex; align-items: center; justify-content: center }
+.brand { display: flex; align-items: center; justify-content: center }
 .brand { font-weight: 670; font-size: 31px; line-height: 1; letter-spacing: -.035em; gap: 8px }
 h1 {
   font-size: clamp(54px, min(7.65vw, 9.6svh), 116px);
@@ -64,37 +62,25 @@ h1 {
   letter-spacing: -.01em;
   color: #405270;
 }
-form { width: min(100%, 446px); margin: clamp(24px, 3.6svh, 40px) auto 0 }
-.signup, form.joined [role=status] {
-  background: #ffffffed;
-  border: 1px solid #17294824;
-  border-radius: 50px;
-  padding: 5px;
-  min-height: 60px;
-  box-shadow: 0 5px 14px #375c9310, 0 1px 2px #2646750e;
-}
-.signup:focus-within { border-color: #537db9; box-shadow: 0 0 0 3px #598bd422 }
-input { width: 100%; min-width: 0; padding: 0 16px; font-size: 16px; height: 46px; border-radius: 50px }
-.signup input:focus { outline: none }
-@media (forced-colors: active) {
-  .signup:focus-within { outline: 2px solid Highlight }
-}
-input::placeholder { color: #65758b }
-.signup button {
-  height: 48px;
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: clamp(24px, 3.6svh, 40px) }
+.actions a {
+  display: flex;
+  align-items: center;
+  height: 52px;
+  padding: 0 26px;
   border-radius: 99px;
-  padding: 0 21px;
-  background: var(--ink);
-  color: white;
-  font-size: 15px;
-  gap: 10px;
-  box-shadow: inset 0 1px 2px #ffffff40, 0 2px 4px #1a387326;
+  font-size: 16px;
+  font-weight: 530;
+  letter-spacing: -.01em;
+  text-decoration: none;
+  color: var(--ink);
+  background: white;
+  box-shadow: 0 0 0 1px #17294818, 0 2px 4px #26467510;
+  transition: background .16s;
 }
-.signup button:hover { background: #293e62 }
-.signup button:disabled { opacity: .7; cursor: not-allowed }
-.signup button[aria-busy="true"] { cursor: progress }
-[role=status]:not(:empty) { font-size: 14px; color: #903416; margin-top: 10px }
-form.joined [role=status] { display: grid; place-items: center; color: var(--ink); font-size: 16px; font-weight: 520 }
+.actions a:hover { background: #f1f6fd }
+.actions a:first-child { background: var(--ink); color: white; box-shadow: 0 2px 4px #1a387326 }
+.actions a:first-child:hover { background: #293e62 }
 .tour-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-weight: 520; letter-spacing: -.015em; margin: 13px auto 0; font-size: 14px; gap: 7px; min-height: 44px; color: #283d5e }
 .tour-link:hover { color: #2763ba }
 @media (prefers-reduced-motion: no-preference) {
@@ -116,19 +102,13 @@ form.joined [role=status] { display: grid; place-items: center; color: var(--ink
   .hero p { font-size: 16px; max-width: 23em; margin-top: 18px }
   .sky { width: max(190%, 120svh) }
   .sky div { width: 98vw; bottom: 13% }
-  .signup button { font-size: 14px; padding: 0 15px; height: 44px; gap: 6px }
-  input { height: 44px; padding: 0 11px }
-  .signup { min-height: 56px }
   .tour-link { margin-top: 10px }
+  .actions { gap: 10px }
+  .actions a { height: 48px; padding: 0 20px; font-size: 15px }
 }
 @media (max-height: 620px) and (max-width: 720px) {
   .hero { padding-top: 28px }
   h1 { margin-top: 24px }
-}
-@media (max-width: 365px) {
-  .signup button svg { display: none }
-  .signup button { padding-inline: 11px }
-  input { padding: 0 7px }
 }
 .tour, .questions, .footer-content { width: min(1100px, 88%); margin-inline: auto }
 .tour { padding: clamp(48px, 9svh, 118px) 0 }
@@ -157,8 +137,8 @@ footer p { margin: 8px 0 0; font-size: 15px; color: #c0cde6; letter-spacing: -.0
 footer nav { gap: clamp(18px, 3vw, 38px) }
 footer a { font-size: 15px; color: inherit; text-decoration: none; font-weight: 500; letter-spacing: -.02em; padding-block: 12px }
 footer a:hover { text-decoration: underline; text-underline-offset: 4px }
-footer a[href="#access"] { border-radius: 24px; background: #f4f8ff; color: var(--ink); padding-inline: 18px; font-weight: 560 }
-footer a[href="#access"]:hover { background: #d6e8ff; text-decoration: none }
+footer .deploy { border-radius: 24px; background: #f4f8ff; color: var(--ink); padding-inline: 18px; font-weight: 560 }
+footer .deploy:hover { background: #d6e8ff; text-decoration: none }
 footer a span { margin-left: 5px }
 footer::after {
   content: "";
@@ -177,7 +157,7 @@ footer::after {
   footer .brand, footer nav { justify-content: center }
   footer nav { flex-wrap: wrap; gap: 8px 20px }
   footer a { font-size: 14px }
-  footer a[href="#access"] { padding-inline: 14px }
+  footer .deploy { padding-inline: 14px }
   footer::after { height: 56vw; min-height: 200px; background-size: 126% auto }
   .questions { display: block }
   .questions h2 { margin-bottom: 22px }
@@ -187,5 +167,5 @@ footer::after {
 @media (max-width: 470px) {
   .tour h2 { font-size: min(7.6vw, 28px) }
   footer nav { gap: 8px 15px }
-  footer a[href="#access"] { padding-inline: 12px }
+  footer .deploy { padding-inline: 12px }
 }
