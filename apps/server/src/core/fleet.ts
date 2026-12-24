@@ -427,7 +427,7 @@ export class Fleet {
         metadata: { t3cloud: "build", t3cloudBuild: build.id, t3cloudOrganization: build.organizationId },
         network: this.networkFor(settings),
       });
-      const root = provider.root(ref);
+      const root = provider.root(account, ref);
       const [row] = await this.svc.db
         .insert(schema.sandbox)
         .values({
@@ -605,7 +605,7 @@ export class Fleet {
   private syncMcp(upstream: Upstream, thread: ThreadOwner, settings: ServerSettings, { ref, mcp }: Pick<Connected, "ref" | "mcp">, account: SandboxAccount) {
     const provider = this.svc.provider;
     return syncMcp(this.mcp, { organizationId: thread.organizationId, userId: thread.ownerUserId }, settings, thread.projectId, mcp, {
-      provider, account, ref, root: provider.root(ref), push: (patch) => this.pushSettings(upstream, patch),
+      provider, account, ref, root: provider.root(account, ref), push: (patch) => this.pushSettings(upstream, patch),
     });
   }
 
@@ -620,7 +620,7 @@ export class Fleet {
       return null;
     });
     const provider = this.svc.provider;
-    const dir = provider.root(session.ref) + "/github";
+    const dir = provider.root(account, session.ref) + "/github";
     if (install) {
       await installScripts(provider, account, session.ref, dir, { gh: await githubScript });
       const commands = [
@@ -628,7 +628,7 @@ export class Fleet {
         "git config --global credential.helper " + shellQuote(dir + "/credential"),
         "git config --global credential.https://github.com.useHttpPath true",
       ];
-      if (account.provider === "e2b") commands.push("sudo -n ln -sf " + shellQuote(dir + "/gh") + " /usr/local/bin/gh");
+      if (account.provider !== "local") commands.push("sudo -n ln -sf " + shellQuote(dir + "/gh") + " /usr/local/bin/gh");
       if (lease?.user) commands.push(
         "git config --global user.name " + shellQuote(lease.user.login),
         "git config --global user.email " + shellQuote(lease.user.id + "+" + lease.user.login + "@users.noreply.github.com"),
@@ -887,7 +887,7 @@ export class Fleet {
         await this.abandonThread(input.threadId);
         throw error;
       });
-      const root = provider.root(ref);
+      const root = provider.root(account, ref);
       const [row] = await this.svc.db
         .insert(schema.sandbox)
         .values({

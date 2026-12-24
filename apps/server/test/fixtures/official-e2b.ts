@@ -9,7 +9,7 @@ import type {
   SandboxEndpoint,
   SandboxProvider,
   SandboxState,
-} from "./provider.ts";
+} from "../../src/sandbox/provider.ts";
 
 const SANDBOX_TIMEOUT_MS = 10 * 60 * 1000;
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;

@@ -78,7 +78,7 @@ test("private app registration, one personal login, read-only clone and personal
     const exec = provider.exec.bind(provider);
     provider.exec = async (account, ref, command, opts) => {
       if (command.includes("git clone -q")) {
-        const root = provider.root(ref);
+        const root = provider.root(account, ref);
         command = "cd " + root + "/build/workspace && git init -q demo && cd demo && git remote add origin https://github.com/octo/demo.git && git commit --allow-empty -qm initial";
       }
       return exec(account, ref, command, opts);
@@ -101,7 +101,7 @@ echo "$GITHUB_TOKEN"`,
     });
     const account = await h.t3cloud.fleet.account(org);
     const ref = (await provider.list(account)).find((item) => item.metadata.t3cloudThread === threadId)!.ref;
-    const root = provider.root(ref);
+    const root = provider.root(account, ref);
     expect(readFileSync(root + "/env", "utf8")).not.toMatch(/gh[upsr]_/);
     expect(JSON.parse(readFileSync(root + "/github/tokens", "utf8"))).toEqual({ "*": "ghu_renewed" });
     expect(mock.renewals).toBe(1);

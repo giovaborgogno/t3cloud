@@ -6,7 +6,8 @@ import { allChecked, cloneCommand, maskSecrets, repositoryHosts, threadIdFromPat
 import { parseArgs, printable } from "../../cli/src/args.ts";
 import { askSandbox } from "../src/sandbox/upstream.ts";
 import { folderFromUrl } from "@t3cloud/contract";
-import { limitFrom, templateName } from "../src/sandbox/e2b.ts";
+import { imageName } from "../src/sandbox/image.ts";
+import { limitFrom } from "../src/sandbox/sdk/e2b.ts";
 import { cpuChoices, diskChoices, initialResources, memoryChoices, sizeProblem } from "@t3cloud/contract";
 import { projectIdFromPath } from "../src/core/projects.ts";
 import { storableShell } from "../src/core/shell.ts";
@@ -125,8 +126,8 @@ describe("sandbox size", () => {
 
 
   test("each size and recipe gets its own E2B template", () => {
-    const small = templateName("t3cloud-t3-0-1-16", { cpus: 2, memoryGb: 4, diskGb: 10 });
-    const large = templateName("t3cloud-t3-0-1-16", { cpus: 8, memoryGb: 8, diskGb: 25 });
+    const small = imageName("t3cloud-t3-0-1-16", { cpus: 2, memoryGb: 4, diskGb: 10 });
+    const large = imageName("t3cloud-t3-0-1-16", { cpus: 8, memoryGb: 8, diskGb: 25 });
     expect(small).not.toBe(large);
     expect(small).not.toBe("t3cloud-t3-0-1-16");
     expect(large).toMatch(/^t3cloud-t3-0-1-16-.*8cpu-8gb-25gbdisk$/);

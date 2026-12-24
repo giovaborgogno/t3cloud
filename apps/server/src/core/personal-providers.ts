@@ -78,8 +78,8 @@ export class PersonalProviders {
     private readonly notify: (owner: Owner, accountsChanged: boolean) => Promise<void>,
   ) {}
 
-  private agentsDir(ref: string) {
-    return this.svc.provider.root(ref) + "/agents";
+  private agentsDir(account: SandboxAccount, ref: string) {
+    return this.svc.provider.root(account, ref) + "/agents";
   }
 
   async list(actor: Actor) {
@@ -218,7 +218,7 @@ export class PersonalProviders {
     if (!current) return none;
     const offered = rows.filter((row) => enabled.includes(row.provider) && current.providers.enabled.includes(row.provider));
     if (!offered.length) return none;
-    const dir = this.agentsDir(ref);
+    const dir = this.agentsDir(account, ref);
     const scripts: Record<string, string> = {};
     for (const row of offered) {
       if (row.provider === "claudeAgent") scripts.claude = CLAUDE_LAUNCHER;
@@ -242,7 +242,7 @@ export class PersonalProviders {
     if (!this.svc.config.personalProviders || binding.expiresAt > Date.now() + refreshMargin) return;
     const { owner, ref } = binding;
     const sandbox = this.svc.provider;
-    const dir = this.agentsDir(ref);
+    const dir = this.agentsDir(account, ref);
     const found = await sandbox.exec(account, ref, `test -x ${shellQuote(dir + "/claude")}`);
     if (found.exitCode) {
       binding.expiresAt = Infinity;
@@ -284,7 +284,7 @@ export class PersonalProviders {
     if (!this.svc.config.personalProviders || binding.expiresAt > Date.now() + refreshMargin) return;
     const key = queueKey(binding.owner, "codex");
     const sandbox = this.svc.provider;
-    const lease = this.agentsDir(binding.ref) + "/lease";
+    const lease = this.agentsDir(account, binding.ref) + "/lease";
     return this.queue.run(key, async () => {
       const [row] = await this.svc.db.select().from(providerAccount)
         .where(and(owned(binding.owner), eq(providerAccount.provider, "codex"), eq(providerAccount.id, binding.id)));

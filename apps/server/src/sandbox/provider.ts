@@ -1,11 +1,11 @@
+import type { ListedSandbox, SandboxResources, SandboxSource, SandboxState } from "./sdk/adapter.ts";
+
+export type { SandboxResources, SandboxState } from "./sdk/adapter.ts";
+
 export interface SandboxAccount {
   readonly provider: "e2b" | "local";
   readonly apiKey: string;
 }
-
-type SandboxSource =
-  | { readonly kind: "template"; readonly name: string }
-  | { readonly kind: "snapshot"; readonly id: string };
 
 interface SandboxNetwork {
   readonly allowOut: readonly string[] | null;
@@ -35,16 +35,8 @@ export interface SandboxEndpoint {
   readonly headers: Record<string, string>;
 }
 
-export type SandboxState = "running" | "paused" | "gone";
-
-interface ListedSandbox {
-  readonly ref: string;
-  readonly metadata: Record<string, string>;
-  readonly state: SandboxState;
-}
-
 export interface SandboxProvider {
-  readonly root: (ref: string) => string;
+  root(account: SandboxAccount, ref: string): string;
   limits(account: SandboxAccount): Promise<SandboxResources>;
   prepare(
     account: SandboxAccount,
@@ -75,10 +67,4 @@ export class SandboxCommandFailed extends Error {
   ) {
     super(`command failed with exit code ${result.exitCode}: ${(result.stderr || result.stdout).trim().slice(-2000)}`);
   }
-}
-
-export interface SandboxResources {
-  readonly cpus: number;
-  readonly memoryGb: number;
-  readonly diskGb: number;
 }

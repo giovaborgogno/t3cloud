@@ -4,14 +4,8 @@ import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { FALLBACK_LIMITS } from "@t3cloud/contract";
-import type {
-  CreateSandbox,
-  ExecOptions,
-  ExecResult,
-  SandboxEndpoint,
-  SandboxProvider,
-  SandboxState,
-} from "./provider.ts";
+import type { GateEntry } from "./gate.ts";
+import type { SandboxAdapter, SandboxState } from "./sdk/adapter.ts";
 
 const T3_DOWNLOADS = join(homedir(), ".cache", "t3cloud", "t3-runtime");
 
@@ -34,7 +28,7 @@ const freePort = () =>
     });
   });
 
-export function localProvider(options: { base: string; binPath: string }): SandboxProvider {
+export function localSandboxes(options: { base: string; binPath: string }): GateEntry {
   const sandboxes = new Map<string, LocalSandbox>();
   const snapshots = join(options.base, "snapshots");
   mkdirSync(snapshots, { recursive: true });
@@ -78,20 +72,20 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
     }
   };
 
-  return {
-    root: (ref) => rootOf(ref),
+  const adapter: SandboxAdapter = {
     async limits() {
       return FALLBACK_LIMITS;
     },
-    async prepare(_account, template) {
-      return template;
+    async hasImage() {
+      return true;
     },
-    async create(_account, spec: CreateSandbox) {
+    async buildImage() {},
+    async create({ source, labels }) {
       const ref = `local-${crypto.randomUUID().slice(0, 12)}`;
       const root = rootOf(ref);
-      if (spec.source.kind === "snapshot") {
-        const from = join(snapshots, spec.source.id);
-        if (!existsSync(from)) throw new Error(`snapshot ${spec.source.id} not found`);
+      if (source.kind === "snapshot") {
+        const from = join(snapshots, source.id);
+        if (!existsSync(from)) throw new Error(`snapshot ${source.id} not found`);
         const recorded = JSON.parse(readFileSync(join(from, ".origin"), "utf8")) as { root: string };
         cpSync(join(from, "fs"), root, { recursive: true, verbatimSymlinks: true });
         writeFileSync(join(root, ".origin"), recorded.root);
@@ -104,39 +98,31 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
       sandboxes.set(ref, {
         ref,
         port: await freePort(),
-        metadata: spec.metadata,
+        metadata: labels,
         state: "running",
         processes: new Set(),
       });
       return ref;
     },
-    async exec(_account, ref, command, execOptions: ExecOptions = {}): Promise<ExecResult> {
+    async run(ref, { command, timeoutMs, onOutput }) {
       const sandbox = await need(ref);
       if (sandbox.state !== "running") throw new Error(`sandbox ${ref} is paused`);
-      return new Promise((resolve, reject) => {
+      return new Promise<number>((resolve, reject) => {
         const child = spawn("bash", ["-c", command], {
           cwd: rootOf(ref),
           env: environment(sandbox),
         });
-        let stdout = "";
-        let stderr = "";
-        const timer = setTimeout(() => child.kill("SIGKILL"), execOptions.timeoutMs ?? 600_000);
-        child.stdout.on("data", (chunk) => {
-          stdout += chunk;
-          execOptions.onOutput?.(String(chunk));
-        });
-        child.stderr.on("data", (chunk) => {
-          stderr += chunk;
-          execOptions.onOutput?.(String(chunk));
-        });
+        const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+        child.stdout.on("data", (chunk) => onOutput("stdout", String(chunk)));
+        child.stderr.on("data", (chunk) => onOutput("stderr", String(chunk)));
         child.on("error", reject);
         child.on("close", (code) => {
           clearTimeout(timer);
-          resolve({ exitCode: code ?? 1, stdout, stderr });
+          resolve(code ?? 1);
         });
       });
     },
-    async spawn(_account, ref, command) {
+    async start(ref, command) {
       const sandbox = await need(ref);
       const child = spawn("bash", ["-c", command], {
         cwd: rootOf(ref),
@@ -148,12 +134,12 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
       sandbox.processes.add(child);
       child.on("exit", () => sandbox.processes.delete(child));
     },
-    async writeFile(_account, ref, path, content) {
+    async writeFile(ref, path, content) {
       await need(ref);
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, content);
     },
-    async snapshot(_account, ref) {
+    async snapshot(ref) {
       await need(ref);
       const id = `snap-${crypto.randomUUID().slice(0, 12)}`;
       const to = join(snapshots, id);
@@ -162,19 +148,19 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
       writeFileSync(join(to, ".origin"), JSON.stringify({ root: rootOf(ref) }));
       return id;
     },
-    async deleteSnapshot(_account, id) {
+    async deleteSnapshot(id) {
       rmSync(join(snapshots, id), { recursive: true, force: true });
     },
-    async pause(_account, ref) {
+    async pause(ref) {
       const sandbox = await need(ref);
       await stopAll(sandbox);
       sandbox.state = "paused";
     },
-    async resume(_account, ref) {
+    async resume(ref) {
       const sandbox = await need(ref);
       sandbox.state = "running";
     },
-    async kill(_account, ref) {
+    async destroy(ref) {
       const sandbox = await restore(ref);
       if (!sandbox) return;
       await stopAll(sandbox);
@@ -182,17 +168,13 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
       sandboxes.delete(ref);
       rmSync(rootOf(ref), { recursive: true, force: true });
     },
-    async state(_account, ref) {
+    async state(ref) {
       return (await restore(ref))?.state ?? "gone";
     },
-    async keepAlive() {},
-    async endpoint(_account, ref): Promise<SandboxEndpoint> {
+    async keepRunning() {},
+    async preview(ref) {
       const sandbox = await need(ref);
-      return {
-        http: `http://127.0.0.1:${sandbox.port}`,
-        ws: `ws://127.0.0.1:${sandbox.port}`,
-        headers: {},
-      };
+      return { url: `http://127.0.0.1:${sandbox.port}`, headers: {} };
     },
     async list() {
       return [...sandboxes.values()].map((sandbox) => ({
@@ -202,4 +184,6 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
       }));
     },
   };
+
+  return { label: "local", root: rootOf, open: () => adapter };
 }

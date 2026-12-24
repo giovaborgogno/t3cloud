@@ -46,7 +46,8 @@ test("one private login serves two T3 launches with one renewal per account and 
     const rows = await db.$client`select secret from provider_account`;
     expect(rows).toHaveLength(2);
     expect(JSON.stringify(rows)).not.toMatch(/sk-ant-|private-refresh|mock\./);
-    const list = () => sandbox.list({ provider: "local", apiKey: "" });
+    const local = { provider: "local", apiKey: "" } as const;
+    const list = () => sandbox.list(local);
     const setups = (await list()).filter((s) => s.metadata.t3cloud === "provider");
     expect(setups).toHaveLength(0);
     const env = await readyEnvironment(owner, "after-login", {
@@ -101,7 +102,7 @@ test("one private login serves two T3 launches with one renewal per account and 
     expect(readFileSync(join(bin, "renewals"), "utf8")).toBe("1");
     expect(readFileSync(join(bin, "claude-renewals"), "utf8")).toBe("private-refresh-first\n");
     for (const { ref } of threads) {
-      const root = sandbox.root(ref);
+      const root = sandbox.root(local, ref);
       const lease = readFileSync(join(root, "agents/lease"), "utf8");
       expect(lease).not.toContain("private-refresh");
       expect(JSON.parse(lease).accessToken).toStartWith("mock.");
@@ -110,13 +111,13 @@ test("one private login serves two T3 launches with one renewal per account and 
       expect(login).not.toContain("private-refresh");
       expect(JSON.parse(login).claudeAiOauth).toMatchObject({ accessToken: "sk-ant-oat01-renewed", scopes: ["user:inference", "user:mcp_servers"] });
     }
-    const own = join(sandbox.root(threads[1]!.ref), "user/.claude/.credentials.json");
+    const own = join(sandbox.root(local, threads[1]!.ref), "user/.claude/.credentials.json");
     const ownLogin = JSON.stringify({ claudeAiOauth: { accessToken: "own", refreshToken: "own" } });
     writeFileSync(own, ownLogin);
     for (const provider of providers) await auth({ provider, action: "disconnect" });
     expect((await client.call(Ops.providersList, {})).connected).toEqual([]);
     for (const { ref } of threads) {
-      const root = sandbox.root(ref);
+      const root = sandbox.root(local, ref);
       expect(existsSync(join(root, "agents/lease"))).toBe(false);
       expect(existsSync(join(root, "user/.claude/.credentials.json"))).toBe(ref === threads[1]!.ref);
     }

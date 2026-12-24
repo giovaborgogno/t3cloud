@@ -10,8 +10,9 @@ variables, network, providers). This file is a map. Why it is this way is in
 - `apps/server`: the one deployable. `src/api` is the REST API at `/t3cloud/v1`, `src/auth`
   is Better Auth at `/t3cloud/auth`, `src/core` holds the use cases, the fleet of sandboxes
   and builds, `src/gateway` speaks T3's protocol (`/ws`, `/api`, `/oauth`,
-  `/.well-known`) and decides every method by `inventory.json`, `src/sandbox` has the E2B
-  and local providers, `src/vault` the envelope encryption.
+  `/.well-known`) and decides every method by `inventory.json`, `src/sandbox` has the
+  gate every sandbox goes through (`gate.ts`) and one adapter per provider (`sdk/`,
+  `local.ts`), `src/vault` the envelope encryption.
 - `apps/cli`: the `t3cloud` command and `t3cloud mcp`, both generated from the operations.
 - `apps/web`: the UI (Vite, React, TanStack, shadcn on Base UI), served by the server.
 - `packages/contract`: operations, schemas, errors and the SDK (`T3CloudClient`). Every

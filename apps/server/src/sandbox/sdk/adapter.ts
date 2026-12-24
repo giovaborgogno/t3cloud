@@ -1,0 +1,66 @@
+export interface SandboxResources {
+  readonly cpus: number;
+  readonly memoryGb: number;
+  readonly diskGb: number;
+}
+
+export type SandboxState = "running" | "paused" | "gone";
+
+export interface SandboxImage {
+  readonly name: string;
+  readonly from: string;
+  readonly steps: readonly { readonly command: string; readonly root: boolean }[];
+  readonly resources: SandboxResources;
+}
+
+export type SandboxSource =
+  | { readonly kind: "template"; readonly name: string }
+  | { readonly kind: "snapshot"; readonly id: string };
+
+export interface CreateSandboxInput {
+  readonly source: SandboxSource;
+  readonly labels: Record<string, string>;
+  readonly allowOut: readonly string[] | null;
+}
+
+export interface CommandInput {
+  readonly command: string;
+  readonly root: boolean;
+  readonly timeoutMs: number;
+  readonly onOutput: (stream: "stdout" | "stderr", chunk: string) => void;
+}
+
+export interface SandboxPreview {
+  readonly url: string;
+  readonly headers: Record<string, string>;
+}
+
+export interface ListedSandbox {
+  readonly ref: string;
+  readonly metadata: Record<string, string>;
+  readonly state: SandboxState;
+}
+
+export interface SandboxAdapter {
+  limits(): Promise<SandboxResources>;
+  hasImage(name: string): Promise<boolean>;
+  buildImage(image: SandboxImage, onLog: (line: string) => void): Promise<void>;
+  create(input: CreateSandboxInput): Promise<string>;
+  run(id: string, input: CommandInput): Promise<number>;
+  start(id: string, command: string): Promise<void>;
+  writeFile(id: string, path: string, content: string): Promise<void>;
+  snapshot(id: string): Promise<string>;
+  deleteSnapshot(snapshotId: string): Promise<void>;
+  pause(id: string): Promise<void>;
+  resume(id: string): Promise<void>;
+  keepRunning(id: string): Promise<void>;
+  destroy(id: string): Promise<void>;
+  state(id: string): Promise<SandboxState>;
+  preview(id: string, port: number): Promise<SandboxPreview>;
+  list(): Promise<ListedSandbox[]>;
+}
+
+export interface AdapterOptions {
+  readonly apiKey: string;
+  readonly pauseAfterMs: number;
+}

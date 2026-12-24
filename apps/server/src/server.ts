@@ -16,8 +16,10 @@ import { UseCases } from "./core/usecases.ts";
 import { T3Http } from "./gateway/http.ts";
 import { Gateway } from "./gateway/rpc.ts";
 import { httpRoutes } from "./http.ts";
-import { e2bProvider } from "./sandbox/e2b.ts";
-import { localProvider } from "./sandbox/local.ts";
+import { sandboxGate, type GateEntries } from "./sandbox/gate.ts";
+import { SANDBOX_ROOT } from "./sandbox/image.ts";
+import { localSandboxes } from "./sandbox/local.ts";
+import { e2b } from "./sandbox/sdk/e2b.ts";
 import { Vault } from "./vault/vault.ts";
 
 export interface T3Cloud {
@@ -43,6 +45,12 @@ function localBinPath() {
   return bin;
 }
 
+function sandboxesFor(config: Config): GateEntries {
+  return config.sandboxProvider === "local"
+    ? { local: localSandboxes({ base: config.localSandboxBase, binPath: localBinPath() }) }
+    : { e2b: { label: "E2B", root: () => SANDBOX_ROOT, open: e2b } };
+}
+
 export async function createT3Cloud(config: Config): Promise<T3Cloud> {
   if (config.sandboxProvider === "local" && !isLoopback(config.publicUrl))
     throw new Error(
@@ -60,10 +68,7 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
   const db = openDatabase(config.databaseUrl);
   await migrateDatabase(db);
   const keys = new Keys(db, vault);
-  const provider =
-    config.sandboxProvider === "local"
-      ? localProvider({ base: config.localSandboxBase, binPath: localBinPath() })
-      : e2bProvider();
+  const provider = sandboxGate(sandboxesFor(config));
   const services: Services = { config, db, vault, keys, provider };
   const shells = new ShellHub();
   const fleet = new Fleet(services, shells);
