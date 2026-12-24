@@ -1,6 +1,7 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { FALLBACK_LIMITS } from "@berth/contract";
 import type {
@@ -11,6 +12,8 @@ import type {
   SandboxProvider,
   SandboxState,
 } from "./provider.ts";
+
+const T3_DOWNLOADS = join(homedir(), ".cache", "t3cloud", "t3-runtime");
 
 interface LocalSandbox {
   readonly ref: string;
@@ -35,6 +38,7 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
   const sandboxes = new Map<string, LocalSandbox>();
   const snapshots = join(options.base, "snapshots");
   mkdirSync(snapshots, { recursive: true });
+  mkdirSync(T3_DOWNLOADS, { recursive: true });
   const rootOf = (ref: string) => join(options.base, "sandboxes", ref);
   const restore = async (ref: string) => {
     const known = sandboxes.get(ref);
@@ -94,7 +98,9 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
       } else {
         mkdirSync(root, { recursive: true });
       }
-      mkdirSync(join(root, "user"), { recursive: true });
+      const t3Home = join(root, "user", ".t3");
+      mkdirSync(t3Home, { recursive: true });
+      if (!existsSync(join(t3Home, "runtime"))) symlinkSync(T3_DOWNLOADS, join(t3Home, "runtime"));
       sandboxes.set(ref, {
         ref,
         port: await freePort(),
