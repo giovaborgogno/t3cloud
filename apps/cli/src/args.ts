@@ -90,3 +90,5 @@ export function usageOf(op: Operation) {
     });
   return [`t3cloud ${group} ${action}`, ...args.map((arg) => (required.has(arg) ? `<${arg}>` : `[${arg}]`)), ...options].join(" ");
 }
+
+export const printable = (text: string) => Bun.stripANSI(text).replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "");

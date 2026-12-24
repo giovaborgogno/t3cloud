@@ -1,5 +1,5 @@
 import { accountGet } from "@berth/contract";
-import { Link, useLocation, useSearch } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button, buttonVariants } from "../components/ui/button.tsx";
@@ -11,10 +11,9 @@ import { approveDeviceCode, denyDeviceCode, verifyDeviceCode } from "../lib/auth
 import { AuthLayout } from "./auth-layout.tsx";
 
 export function DevicePage() {
-  const search = useSearch({ strict: false }) as { user_code?: string };
   const location = useLocation();
   const account = useOp(accountGet, {}, { retry: false });
-  const [code, setCode] = useState(search.user_code ?? "");
+  const [code, setCode] = useState("");
   const [pending, setPending] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [result, setResult] = useState<"approved" | "denied" | null>(null);
@@ -55,7 +54,7 @@ export function DevicePage() {
     );
 
   return (
-    <AuthLayout title="Sign in the t3cloud CLI" description="Approve this only if you just ran t3cloud login and the code matches your terminal.">
+    <AuthLayout title="Sign in the t3cloud CLI" description="Enter the code from your terminal. Never enter a code someone sent you.">
       {account.isPending ? (
         <Loading className="justify-center" />
       ) : account.isError ? (
@@ -75,7 +74,7 @@ export function DevicePage() {
             <Input
               id="user-code"
               value={code}
-              autoFocus={!code}
+              autoFocus
               autoComplete="off"
               spellCheck={false}
               placeholder="ABCD-EFGH"

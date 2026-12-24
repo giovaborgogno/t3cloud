@@ -64,13 +64,8 @@ updates. Sign-in expires after eight minutes.
   A login you make inside a sandbox with `/login` is left alone.
 - Threads can use your [claude.ai connectors](https://code.claude.com/docs/en/mcp#use-mcp-servers-from-claude-ai).
   To turn them off in an environment, add the variable `ENABLE_CLAUDEAI_MCP_SERVERS=false`.
-- Accounts connected before this used `claude setup-token`. They keep working without
-  connectors. Disconnect and sign in again to replace them.
-- For new connections, t3cloud encrypts the Codex CLI auth file, including the refresh
-  token, in the same vault. Only the server CLI receives a temporary copy for renewal.
-  t3cloud reseals rotated credentials before issuing access. Accounts created with the
-  earlier sandbox-based experiment still renew in their original sandbox until
-  disconnected. One server process serializes renewal for each account and caches
+- t3cloud encrypts the Codex CLI auth file, including the refresh token, in the same vault. Only the server CLI receives a temporary copy for renewal.
+  t3cloud reseals rotated credentials before issuing access. One server process serializes renewal for each account and caches
   the access token in memory. A thread receives the access
   token and account metadata in a local file. A launcher passes these to the
   [Codex app-server](https://developers.openai.com/codex/app-server) as external

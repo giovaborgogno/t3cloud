@@ -63,11 +63,18 @@ async function openUpstream(endpoint: SandboxEndpoint, token: string): Promise<U
   };
 }
 
+export async function askSandbox(url: string, init: RequestInit = {}) {
+  const response = await fetch(url, { ...init, redirect: "manual" });
+  if (response.status < 300 || response.status >= 400 || response.status === 304) return response;
+  await response.body?.cancel().catch(() => undefined);
+  throw new Error("The sandbox answered with a redirect, which t3cloud doesn't follow.");
+}
+
 export async function untilHttp(url: string, headers: Record<string, string>, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs;
   let last = "";
   while (Date.now() < deadline) {
-    const response = await fetch(url, { headers }).then(
+    const response = await askSandbox(url, { headers }).then(
       (answer) => answer,
       (error: unknown) => {
         last = String(error);

@@ -32,9 +32,6 @@ const signInRoute = createRoute({
 const deviceRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/device",
-  validateSearch: (search: Record<string, unknown>): { user_code?: string } => ({
-    user_code: typeof search.user_code === "string" ? search.user_code : undefined,
-  }),
   component: DevicePage,
 });
 

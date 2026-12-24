@@ -332,8 +332,9 @@ describe("closed sign-up", () => {
   test("without an allowlist only the first person can sign up", async () => {
     const closed = await startHarness({ BERTH_SIGNUP: "closed", BERTH_SANDBOX: "e2b" });
     try {
-      await closed.signUp("owner@example.com");
-      await expect(closed.signUp("stranger@example.com")).rejects.toThrow(/403|closed/i);
+      const first = await Promise.allSettled(["owner@example.com", "stranger@example.com", "other@example.com"].map((email) => closed.signUp(email)));
+      expect(first.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
+      await expect(closed.signUp("late@example.com")).rejects.toThrow(/403|closed/i);
     } finally {
       await closed.close();
     }
@@ -379,11 +380,59 @@ describe("password sign-in", () => {
         { method: "oauth", oauth: { providerId: "github" } },
       )).rejects.toThrow(/closed/i);
 
-      expect(await resetPassword(deployed.berth.auth, "nobody@example.com")).toBeNull();
-      const replacement = await resetPassword(deployed.berth.auth, "Owner@example.com");
+      const { key } = await owner.client.call(Ops.apiKeysCreate, { name: "script" });
+      const script = new BerthClient({ baseUrl: deployed.url, apiKey: key });
+      await script.call(Ops.environmentsList, {});
+      const { token } = await pair(deployed, owner);
+      const session = () => fetch(`${deployed.url}/api/auth/session`, { headers: { authorization: `Bearer ${token}` } }).then((response) => response.json());
+      expect(await session()).toMatchObject({ authenticated: true });
+
+      const { db } = deployed.berth.services;
+      expect(await resetPassword(deployed.berth.auth, db, "nobody@example.com")).toBeNull();
+      const replacement = await resetPassword(deployed.berth.auth, db, "Owner@example.com");
+      await expect(script.call(Ops.environmentsList, {})).rejects.toThrow();
+      expect(await session()).toMatchObject({ authenticated: false });
       await expect(owner.client.call(Ops.environmentsList, {})).rejects.toThrow();
       expect((await signIn("owner@example.com", "correct-horse-battery")).status).toBe(401);
       expect((await signIn("owner@example.com", replacement!)).status).toBe(200);
+    } finally {
+      await deployed.close();
+    }
+  }, 30_000);
+});
+
+describe("password sign-in limits", () => {
+  const start = (overrides: Record<string, string> = {}) => startHarness({
+    BERTH_DEV_LOGIN: "0", BERTH_PASSWORD_LOGIN: "1", BERTH_ALLOWED_EMAILS: "owner@example.com", BERTH_SANDBOX: "e2b", ...overrides,
+  });
+  const guesses = async (deployed: Harness, headers: (attempt: number) => Record<string, string>) => {
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const response = await fetch(`${deployed.url}/berth/auth/sign-in/email`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: deployed.url, ...headers(attempt) },
+        body: JSON.stringify({ email: "owner@example.com", password: "wrong-password" }),
+      });
+      statuses.push(response.status);
+    }
+    return statuses;
+  };
+
+  test("guessing is slowed down, whatever address the client claims", async () => {
+    const deployed = await start();
+    try {
+      const claimed = (attempt: number) => Object.fromEntries(["x-forwarded-for", "x-real-ip", "x-t3cloud-client-ip"].map((name) => [name, `203.0.113.${attempt}`]));
+      expect((await guesses(deployed, claimed)).slice(3)).toEqual([429, 429]);
+    } finally {
+      await deployed.close();
+    }
+  }, 30_000);
+
+  test("behind a proxy each address has its own limit", async () => {
+    const deployed = await start({ BERTH_CLIENT_IP_HEADER: "x-real-ip" });
+    try {
+      expect(await guesses(deployed, () => ({ "x-real-ip": "203.0.113.1" }))).toEqual([401, 401, 401, 429, 429]);
+      expect((await guesses(deployed, () => ({ "x-real-ip": "203.0.113.2" })))[0]).toBe(401);
     } finally {
       await deployed.close();
     }

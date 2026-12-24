@@ -9,7 +9,7 @@ import { BerthError } from "@berth/contract";
 export type Lease = { accessToken: string; chatgptAccountId: string; chatgptPlanType: string; expiresAt: number };
 type Result = { phase: "succeeded"; credential: string; lease?: Lease; models?: ProviderModel[] } | { phase: "failed"; message: string };
 type Status = { phase: "starting" | "verifying" } | { phase: "waiting"; url: string; deviceCode?: string } | Result;
-export const codexPrefix = "codex-file-v1:";
+const codexPrefix = "codex-file-v1:";
 export const claudePrefix = "claude-file-v1:";
 export type ClaudeLogin = { accessToken: string; refreshToken: string; expiresAt: number; scopes: string[] };
 const genericError = "Could not complete sign-in. Check your account settings and try again.";

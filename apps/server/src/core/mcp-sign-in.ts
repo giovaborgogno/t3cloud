@@ -32,6 +32,7 @@ type Discovery = {
   registrationEndpoint: string | null;
   scopes: string[];
   basicAuth: boolean;
+  namesIssuer: boolean;
 };
 
 type Pending = Pick<Grant, "clientId" | "issuedClientSecret" | "configuredClient" | "url"> & {
@@ -54,6 +55,7 @@ export class McpSignInFailed extends Error {
 class GrantRefused extends McpSignInFailed {}
 
 const REFRESH_MARGIN_MS = 5 * 60_000;
+const MIN_LIFETIME_S = 60;
 const PENDING_TTL_MS = 10 * 60_000;
 const DISCOVERY_TTL_MS = 10 * 60_000;
 const MAX_REMEMBERED = 500;
@@ -188,6 +190,7 @@ export class McpSignIns {
       tokenEndpoint,
       registrationEndpoint: endpoint(auth.registration_endpoint),
       scopes: Array.isArray(scopes) ? scopes.filter((scope) => typeof scope === "string") : [],
+      namesIssuer: auth.authorization_response_iss_parameter_supported === true,
       basicAuth: methods === undefined ||
         (Array.isArray(methods) && methods.includes("client_secret_basic") && !methods.includes("client_secret_post")),
     };
@@ -206,7 +209,7 @@ export class McpSignIns {
     const accessToken = textOf(body?.access_token);
     if (response.status === 200 && accessToken) {
       const refreshToken = textOf(body?.refresh_token);
-      const seconds = Number(body?.expires_in);
+      const seconds = Math.max(MIN_LIFETIME_S, Number(body?.expires_in));
       return {
         accessToken,
         ...(refreshToken ? { refreshToken } : {}),
@@ -287,6 +290,9 @@ export class McpSignIns {
     if (!callback) throw new McpSignInFailed("That isn't an address. Paste the whole address from your browser.");
     if (callback.origin + callback.pathname !== attempt.redirectUri || callback.searchParams.get("state") !== attempt.state)
       throw new McpSignInFailed("That address isn't from this sign-in. Paste the address your browser went to after you approved.");
+    const issuer = callback.searchParams.get("iss");
+    if (issuer === null ? attempt.discovery.namesIssuer : !same(issuer, attempt.discovery.issuer))
+      throw new McpSignInFailed(`A different server answered the sign-in to ${server.name}, so t3cloud stopped it.`);
     const code = callback.searchParams.get("code");
     if (!code)
       throw new McpSignInFailed(callback.searchParams.get("error") === "access_denied"

@@ -89,11 +89,18 @@ export async function createBerth(config: Config): Promise<Berth> {
   };
 }
 
-export function serve(berth: Berth, port: number, hostname = "0.0.0.0") {
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+const IDLE_TIMEOUT_S = 255;
+
+export const listenAddress = (config: Config) => (config.devLogin || config.sandboxProvider === "local" ? "127.0.0.1" : "0.0.0.0");
+
+export function serve(berth: Berth, port: number, hostname = listenAddress(berth.config)) {
   const app = HttpRouter.serve(httpRoutes(berth), {
     routerConfig: { ...strictConfig, maxParamLength: 1024 },
     disableLogger: true,
     disableListenLog: true,
-  }).pipe(Layer.provide(BunHttpServer.layer({ port, hostname, idleTimeout: 0 })));
+  }).pipe(Layer.provide(BunHttpServer.layer({
+    port, hostname, idleTimeout: IDLE_TIMEOUT_S, maxRequestBodySize: MAX_BODY_BYTES,
+  })));
   return Effect.runFork(Layer.launch(app));
 }

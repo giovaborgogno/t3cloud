@@ -29,7 +29,7 @@ export interface McpTarget {
 
 const namesFile = (root: string) => `${root}/mcp-servers`;
 
-export const readMcpNames = (root: string) => `cat ${shellQuote(namesFile(root))} 2>/dev/null || true`;
+export const readMcpNames = (root: string) => `head -c 65536 ${shellQuote(namesFile(root))} 2>/dev/null || true`;
 
 export const newMcpBinding = (names: readonly string[]): McpBinding =>
   ({ renewAt: Infinity, names: new Set(names.filter((name) => SERVER_NAME.test(name))), sent: new Map(), files: "[]", patch: "" });

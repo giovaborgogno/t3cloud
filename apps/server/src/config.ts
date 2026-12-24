@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 
 const BUILT_WEB = new URL("../../web/dist", import.meta.url).pathname;
 
-export const T3_VERSION = "0.1.18-nightly.20261223.6701";
+const T3_VERSION = "0.1.18-nightly.20261223.6701";
 
 export interface Config {
   readonly port: number;
@@ -24,6 +24,7 @@ export interface Config {
   readonly localSandboxBase: string;
   readonly t3Version: string;
   readonly webRoot: string | null;
+  readonly clientIpHeader: string | null;
 }
 
 const pair = (id: string | undefined, secret: string | undefined) =>
@@ -64,5 +65,6 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     localSandboxBase: env.BERTH_LOCAL_SANDBOX_DIR ?? "/tmp/berth-local-sandboxes",
     t3Version: T3_VERSION,
     webRoot: env.BERTH_WEB_ROOT ?? (existsSync(BUILT_WEB) ? BUILT_WEB : null),
+    clientIpHeader: env.BERTH_CLIENT_IP_HEADER?.trim() || (env.RAILWAY_ENVIRONMENT_ID ? "x-real-ip" : null),
   };
 }

@@ -134,6 +134,15 @@ describe("environments", () => {
     expect(later.lines).toEqual([]);
   }, 60_000);
 
+  test("a build that prints without end keeps only the start of its log", async () => {
+    const environment = await readyEnvironment(alice, "loud", { setupScript: "yes $(printf 'x%.0s' {1..1000}) | head -n 7000" });
+    const [saved] = await harness.berth.services.db.$client`
+      select sum(length(text))::int as size, max(text) filter (where text like '%printed too much%') as notice from build_log where build_id = ${environment.readyBuild!.id}`;
+    expect(saved.size).toBeGreaterThan(3_000_000);
+    expect(saved.size).toBeLessThan(5_100_000);
+    expect(saved.notice).toContain("printed too much");
+  }, 60_000);
+
   test("a failing setup script fails the build with its exit code and keeps the last good build", async () => {
     const environment = await readyEnvironment(alice, "flaky", { setupScript: "echo ok" });
     const updated = await alice.client.call(Ops.environmentsUpdate, { id: environment.id, setupScript: "echo boom >&2; exit 7" });
@@ -273,6 +282,28 @@ describe("REST surface", () => {
     expect(response.status).toBe(403);
     const still = await fetch(`${harness.url}/berth/v1/account`, { headers: { cookie: alice.cookie } });
     expect(still.status).toBe(200);
+  });
+
+  test("a body over the limit is refused before anyone signs in", async () => {
+    const response = await fetch(`${harness.url}/berth/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: harness.url },
+      body: JSON.stringify({ email: "a@example.com", password: "x".repeat(3_000_000) }),
+    });
+    expect(response.status).toBe(413);
+  });
+
+  test("only the CLI can ask for a device code, and expired ones are cleared", async () => {
+    const ask = (body: object) => fetch(`${harness.url}/berth/auth/device/code`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    }).then((response) => response.status);
+    const db = harness.berth.services.db.$client;
+    expect(await ask({ client_id: "berth-cli" })).toBe(200);
+    await db`update device_code set expires_at = now() - interval '1 minute'`;
+    expect(await ask({ client_id: "someone-else" })).toBe(400);
+    expect(await ask({ client_id: "berth-cli", scope: "x".repeat(1000) })).toBe(400);
+    expect(await ask({ client_id: "berth-cli" })).toBe(200);
+    expect((await db`select count(*)::int as total from device_code`)[0].total).toBe(1);
   });
 
   test("query parameters keep strings that look like JSON", async () => {

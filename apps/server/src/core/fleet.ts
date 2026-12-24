@@ -9,7 +9,7 @@ import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/set
 import { execOk, installScripts, launcherProfile, replaceSecretFile } from "../sandbox/commands.ts";
 import type { SandboxAccount, SandboxEndpoint } from "../sandbox/provider.ts";
 import { SandboxCommandFailed } from "../sandbox/provider.ts";
-import { connectUpstream, shellQuote, untilHttp, type T3Client, type Upstream } from "../sandbox/upstream.ts";
+import { askSandbox, connectUpstream, shellQuote, untilHttp, type T3Client, type Upstream } from "../sandbox/upstream.ts";
 import { purpose } from "../vault/vault.ts";
 import { GitHub, type GitHubBinding } from "./github.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
@@ -29,6 +29,8 @@ export const MISSING_SANDBOX_KEY = "This organization has no E2B API key. Set on
 const T3_PORT = 3773;
 const LAUNCHER_INSTANCES = { codex: "codex", claude: "claudeAgent" } as const;
 const KEEP_ALIVE_MS = 120_000;
+const MAX_BUILD_LOG_CHARS = 5_000_000;
+const LOG_LINE_COST = 100;
 const SWEEP_MS = 5_000;
 const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
@@ -82,6 +84,11 @@ const AS_SANDBOX_USER_HOME = `if [ "$(id -u)" = 0 ] && id ${SANDBOX_USER} >/dev/
 const giveBackToSandboxUser = (path: string) =>
   `if [ "$(id -u)" = 0 ] && id ${SANDBOX_USER} >/dev/null 2>&1; then chown -R ${SANDBOX_USER}:${SANDBOX_USER} /home/${SANDBOX_USER} ${shellQuote(path)}; fi`;
 
+function stopProcess(argument: string) {
+  const pattern = shellQuote(`[${argument[0]}]${argument.slice(1)}`);
+  return `pkill -f -- ${pattern}; for _ in $(seq 50); do pgrep -f -- ${pattern} >/dev/null || exit 0; sleep 0.1; done; pkill -9 -f -- ${pattern}; sleep 0.2`;
+}
+
 export function maskSecrets(text: string, secrets: readonly string[]) {
   let masked = text;
   for (const secret of [...secrets].sort((a, b) => b.length - a.length))
@@ -89,7 +96,7 @@ export function maskSecrets(text: string, secrets: readonly string[]) {
   return masked;
 }
 
-export function threadRoot(root: string, threadId: string) {
+function threadRoot(root: string, threadId: string) {
   return `${root}/t/${threadId}`;
 }
 
@@ -170,7 +177,7 @@ export class Fleet {
     this.settings = new T3Settings(svc);
     this.mcp = new McpSignIns(svc, (owner) => void this.refreshMcp(owner));
     this.github = new GitHub(svc, (owner) => this.refreshGitHub(owner));
-    this.providers = new PersonalProviders(svc, (org) => this.account(org), async (owner, accountsChanged) => {
+    this.providers = new PersonalProviders(svc, async (owner, accountsChanged) => {
       shells.configChanged(owner.organizationId, owner.userId);
       if (accountsChanged) await this.refreshPersonal(owner);
     });
@@ -377,8 +384,12 @@ export class Fleet {
     let sandboxId: string | null = null;
     let pending = Promise.resolve();
     const secrets: string[] = [];
+    let logged = 0;
     const log = (text: string) => {
-      const masked = maskSecrets(text, secrets);
+      const full = logged > MAX_BUILD_LOG_CHARS;
+      logged += text.length + LOG_LINE_COST * (text.split("\n").length - 1);
+      if (full) return;
+      const masked = logged > MAX_BUILD_LOG_CHARS ? "The build printed too much, so the rest of its log isn't saved." : maskSecrets(text, secrets);
       pending = pending.then(() => this.log(build.id, masked)).catch(() => undefined);
     };
     const finish = async (values: Partial<typeof schema.build.$inferInsert>) => {
@@ -729,7 +740,7 @@ export class Fleet {
       return { providers, repositories };
     } finally {
       await upstream.close().catch(() => undefined);
-      await this.svc.provider.exec(account, ref, `pkill -f -- ${shellQuote(`--base-dir ${root}/home`)} || true`).catch(() => undefined);
+      await this.svc.provider.exec(account, ref, stopProcess(`--base-dir ${root}/home`)).catch(() => undefined);
     }
   }
 
@@ -1111,7 +1122,7 @@ export class Fleet {
         for (const result of credentials)
           if (result.status === "rejected") console.error("[t3cloud] could not refresh a thread's sign-ins on wake", result.reason);
         const endpoint = await provider.endpoint(account, ref, T3_PORT);
-        const alive = await fetch(`${endpoint.http}/.well-known/t3/environment`, { headers: endpoint.headers }).then(
+        const alive = await askSandbox(`${endpoint.http}/.well-known/t3/environment`, { headers: endpoint.headers }).then(
           (response) => response.ok,
           () => false,
         );
@@ -1203,6 +1214,7 @@ export class Fleet {
       if (limit === undefined) continue;
       if (awake.activeRun) awake.lastActivity = now;
       if (now - awake.lastActivity > limit) {
+        if (this.transitions.busy(awake.threadId)) continue;
         await this.sleep(awake.threadId).catch((error) => console.error("[t3cloud] sleep failed", error));
         continue;
       }
@@ -1211,7 +1223,7 @@ export class Fleet {
         const account = await accountFor(awake.thread.organizationId);
         if (account) {
           await this.svc.provider.keepAlive(account, awake.ref).catch(() => undefined);
-          await this.serialize(awake.threadId, async () => {
+          void this.serialize(awake.threadId, async () => {
             if (this.awake.get(awake.threadId) !== awake) return;
             if (awake.github) await this.updateGitHub(awake.github, account);
             if (awake.codex) await this.providers.update(awake.codex, account);
@@ -1243,7 +1255,6 @@ export class Fleet {
     for (const listed of await this.svc.provider.list(account)) {
       if (listed.metadata.berthOrganization !== organizationId) continue;
       if (known.has(listed.ref)) continue;
-      if (listed.metadata.berthLogin && await this.providers.inUse(organizationId, listed.metadata.berthLogin)) continue;
       const busyBuild = listed.metadata.berthBuild && this.builds.has(listed.metadata.berthBuild);
       if (busyBuild) continue;
       await this.svc.provider.kill(account, listed.ref).catch(() => undefined);

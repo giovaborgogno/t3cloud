@@ -7,3 +7,6 @@
 vendor
 apps/web/dist
 **/*.log
+.github
+docs
+**/*.pem

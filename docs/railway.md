@@ -18,7 +18,8 @@ railway link
 railway ssh --service t3cloud -- bun apps/server/src/auth/reset-password.ts YOUR-EMAIL
 ```
 
-It prints a new password and ends that person’s sessions.
+It prints a new password. It also ends that person’s sessions and removes their API keys
+and T3 Code connections. Restart the service to close connections that are open.
 
 ## Sign in with GitHub instead
 

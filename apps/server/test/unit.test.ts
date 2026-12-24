@@ -3,14 +3,15 @@ import { operations, pathParams } from "@berth/contract";
 import { allowOut, gitHosts } from "../src/core/network.ts";
 import { Outbound, isPublicAddress, secureUrl } from "../src/core/outbound.ts";
 import { cloneCommand, maskSecrets, repositoryHosts, threadIdFromPath } from "../src/core/fleet.ts";
-import { parseArgs } from "../../cli/src/args.ts";
+import { parseArgs, printable } from "../../cli/src/args.ts";
+import { askSandbox } from "../src/sandbox/upstream.ts";
 import { folderFromUrl } from "@berth/contract";
 import { limitFrom, templateName } from "../src/sandbox/e2b.ts";
 import { cpuChoices, diskChoices, initialResources, memoryChoices, sizeProblem } from "@berth/contract";
 import { projectIdFromPath } from "../src/core/projects.ts";
 import { storableShell } from "../src/core/shell.ts";
 import { modelProviders, normalizedPath, safePath } from "../src/gateway/rpc.ts";
-import { createBerth, isLoopback } from "../src/server.ts";
+import { createBerth, isLoopback, listenAddress } from "../src/server.ts";
 import { readConfig } from "../src/config.ts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { patchSettings, readSparseSettings, sandboxSettings } from "../src/core/t3settings.ts";
@@ -181,6 +182,38 @@ describe("from the review", () => {
     expect(parseArgs(["builds", "logs", "--follow", "b1"])).toEqual({ positionals: ["builds", "logs", "b1"], flags: { follow: true } });
     expect(parseArgs(["environments", "get", "--json", "default", "--org", "o1"]))
       .toEqual({ positionals: ["environments", "get", "default"], flags: { json: true, org: "o1" } });
+  });
+
+  test("a sandbox cannot send the server to another address", async () => {
+    let inside = 0;
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
+      const { pathname } = new URL(request.url);
+      if (pathname === "/inside") inside++;
+      return pathname.startsWith("/to-") ? new Response(null, { status: Number(pathname.slice(4)), headers: { location: "/inside" } }) : new Response("ok", { status: pathname === "/same" ? 304 : 200 });
+    } });
+    const at = (path: string) => askSandbox(`http://127.0.0.1:${server.port}${path}`);
+    for (const status of [301, 302, 303, 307, 308]) await expect(at(`/to-${status}`)).rejects.toThrow(/redirect/);
+    expect(inside).toBe(0);
+    expect((await at("/same")).status).toBe(304);
+    expect((await at("/file")).status).toBe(200);
+    await server.stop(true);
+  });
+
+  test("a development server only answers this machine", () => {
+    const at = (env: Record<string, string>) => listenAddress(readConfig(env));
+    expect(at({ BERTH_DEV_LOGIN: "1" })).toBe("127.0.0.1");
+    expect(at({ BERTH_SANDBOX: "local" })).toBe("127.0.0.1");
+    expect(at({})).toBe("0.0.0.0");
+  });
+
+  test("the client's address comes from the proxy only where one is known", () => {
+    expect(readConfig({}).clientIpHeader).toBeNull();
+    expect(readConfig({ RAILWAY_ENVIRONMENT_ID: "one" }).clientIpHeader).toBe("x-real-ip");
+    expect(readConfig({ RAILWAY_ENVIRONMENT_ID: "one", BERTH_CLIENT_IP_HEADER: "cf-connecting-ip" }).clientIpHeader).toBe("cf-connecting-ip");
+  });
+
+  test("a build log cannot control the terminal that prints it", () => {
+    expect(printable("\x1b[31mred\x1b[0m\tkept\nline\x1b]0;title\x07\r\x9b2J")).toBe("red\tkept\nline");
   });
 
   test("a repository's default folder is its name", () => {

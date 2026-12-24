@@ -6,7 +6,7 @@ import type { SandboxAccount } from "../sandbox/provider.ts";
 import { shellQuote } from "../sandbox/upstream.ts";
 import { purpose } from "../vault/vault.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
-import { claudePrefix, codexPrefix, ProviderLogin, type ClaudeLogin, type Lease } from "./provider-login.ts";
+import { claudePrefix, ProviderLogin, type ClaudeLogin, type Lease } from "./provider-login.ts";
 import type { Actor, Services } from "./services.ts";
 
 type Request = InputOf<typeof providersAuth>;
@@ -41,11 +41,7 @@ const CODEX_LAUNCHER = [
 const CLAUDE_LAUNCHER = [
   "#!/bin/sh",
   'dir=$(dirname "$0")',
-  'if [ -r "$dir/claude-token" ]; then',
-  '  CLAUDE_CODE_OAUTH_TOKEN=$(cat "$dir/claude-token")',
-  "  export CLAUDE_CODE_OAUTH_TOKEN",
-  "  unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN",
-  'elif [ -r "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" ]; then',
+  'if [ -r "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" ]; then',
   "  unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN",
   "fi",
   'exec "$BERTH_CLAUDE" "$@"',
@@ -79,7 +75,6 @@ export class PersonalProviders {
 
   constructor(
     private readonly svc: Services,
-    private readonly account: (org: string) => Promise<SandboxAccount>,
     private readonly notify: (owner: Owner, accountsChanged: boolean) => Promise<void>,
   ) {}
 
@@ -115,7 +110,6 @@ export class PersonalProviders {
       if (!row || row.models) return false;
       const cipher = await this.svc.keys.cipher(owner.organizationId);
       const saved = cipher.open(row.secret, purpose.providerAccount(owner, "codex"));
-      if (!saved.startsWith(codexPrefix)) return false;
       const result = await new ProviderLogin("codex", saved, false).result;
       if (result.phase !== "succeeded") return false;
       await this.svc.db.update(providerAccount).set({
@@ -143,7 +137,7 @@ export class PersonalProviders {
         if (flow) this.discard(key, flow);
         const [account] = await this.svc.db.delete(providerAccount)
           .where(and(owned(actor), eq(providerAccount.provider, input.provider))).returning();
-        if (account) await this.retire(account);
+        if (account) this.leases.delete(account.id);
         return { phase: "unauthenticated" } as State;
       }
       if (input.action === "start") {
@@ -194,19 +188,9 @@ export class PersonalProviders {
       })
       .returning({ id: providerAccount.id });
     this.flows.delete(key);
-    if (previous) await this.retire(previous);
+    if (previous) this.leases.delete(previous.id);
     if (lease) this.leases.set(saved!.id, lease);
     return { phase: "succeeded" };
-  }
-
-  private async retire(row: Account) {
-    if (row.provider !== "codex") return;
-    this.leases.delete(row.id);
-    const cipher = await this.svc.keys.cipher(row.organizationId);
-    const ref = cipher.open(row.secret, purpose.providerAccount(row, row.provider));
-    if (ref.startsWith(codexPrefix)) return;
-    const account = await this.account(row.organizationId);
-    await this.svc.provider.kill(account, ref).catch(() => undefined);
   }
 
   private discard(key: string, flow: Flow) {
@@ -220,12 +204,6 @@ export class PersonalProviders {
         if (this.flows.get(key) === flow) this.discard(key, flow);
       });
     }
-  }
-
-  async inUse(organizationId: string, id: string) {
-    const [row] = await this.svc.db.select({ id: providerAccount.id }).from(providerAccount)
-      .where(and(eq(providerAccount.organizationId, organizationId), eq(providerAccount.id, id)));
-    return Boolean(row);
   }
 
   async install(owner: Owner & { environmentId: string }, account: SandboxAccount, ref: string, enabled: readonly string[]): Promise<Installed> {
@@ -265,8 +243,7 @@ export class PersonalProviders {
     const { owner, ref } = binding;
     const sandbox = this.svc.provider;
     const dir = this.agentsDir(ref);
-    const token = dir + "/claude-token";
-    const found = await sandbox.exec(account, ref, `test -x ${shellQuote(dir + "/claude")} && { test ! -e ${shellQuote(token)} || echo token; }`);
+    const found = await sandbox.exec(account, ref, `test -x ${shellQuote(dir + "/claude")}`);
     if (found.exitCode) {
       binding.expiresAt = Infinity;
       return;
@@ -276,18 +253,13 @@ export class PersonalProviders {
       const [row] = await this.svc.db.select().from(providerAccount).where(match);
       if (!row) {
         await execOk(sandbox, account, ref, "remove the Claude sign-in",
-          `rm -f ${shellQuote(token)}; ${CLAUDE_CREDENTIALS}; ${CLAUDE_OWN_LOGIN} || rm -f "$file"`);
+          `${CLAUDE_CREDENTIALS}; ${CLAUDE_OWN_LOGIN} || rm -f "$file"`);
         binding.expiresAt = Infinity;
         return false;
       }
       const key = purpose.providerAccount(owner, "claudeAgent");
       const cipher = await this.svc.keys.cipher(owner.organizationId);
       const saved = cipher.open(row.secret, key);
-      if (!saved.startsWith(claudePrefix)) {
-        await replaceSecretFile(sandbox, account, ref, token, saved);
-        binding.expiresAt = Infinity;
-        return false;
-      }
       let lease = claudeLease(saved);
       const expiring = lease.expiresAt <= Date.now() + refreshMargin;
       if (expiring) {
@@ -297,11 +269,10 @@ export class PersonalProviders {
           .where(and(match, eq(providerAccount.id, row.id)));
         lease = claudeLease(result.credential);
       }
-      if (found.stdout.trim()) await installScripts(sandbox, account, ref, dir, { claude: CLAUDE_LAUNCHER });
       const next = dir + "/claude-login";
       await sandbox.writeFile(account, ref, next, JSON.stringify({ claudeAiOauth: lease }));
       await execOk(sandbox, account, ref, "write the Claude sign-in",
-        `rm -f ${shellQuote(token)}; ${CLAUDE_CREDENTIALS}; if ${CLAUDE_OWN_LOGIN}; then rm -f ${shellQuote(next)}; ` +
+        `${CLAUDE_CREDENTIALS}; if ${CLAUDE_OWN_LOGIN}; then rm -f ${shellQuote(next)}; ` +
         `else mkdir -p "$(dirname "$file")" && chmod 600 ${shellQuote(next)} && mv ${shellQuote(next)} "$file"; fi`);
       binding.expiresAt = lease.expiresAt;
       return expiring;
@@ -324,7 +295,7 @@ export class PersonalProviders {
       }
       let current = this.leases.get(binding.id);
       if (!current || current.expiresAt <= Date.now() + refreshMargin) {
-        current = await this.renew(row, binding, account);
+        current = await this.renew(row, binding);
         this.leases.set(binding.id, current);
       }
       await replaceSecretFile(sandbox, account, binding.ref, lease, JSON.stringify(current));
@@ -332,27 +303,16 @@ export class PersonalProviders {
     }).catch(() => { throw unavailable(); });
   }
 
-  private async renew(row: Account, binding: CodexBinding, account: SandboxAccount) {
+  private async renew(row: Account, binding: CodexBinding) {
     const key = purpose.providerAccount(binding.owner, "codex");
     const cipher = await this.svc.keys.cipher(row.organizationId);
     const saved = cipher.open(row.secret, key);
-    if (saved.startsWith(codexPrefix)) {
-      const result = await new ProviderLogin("codex", saved).result;
-      if (result.phase !== "succeeded") throw unavailable();
-      if (result.credential !== saved || result.models?.length) {
-        await this.svc.db.update(providerAccount).set({ secret: cipher.seal(result.credential, key), ...(result.models?.length ? { models: result.models } : {}) })
-          .where(and(owned(binding.owner), eq(providerAccount.provider, "codex"), eq(providerAccount.id, binding.id)));
-      }
-      return validLease(result.lease!);
+    const result = await new ProviderLogin("codex", saved).result;
+    if (result.phase !== "succeeded") throw unavailable();
+    if (result.credential !== saved || result.models?.length) {
+      await this.svc.db.update(providerAccount).set({ secret: cipher.seal(result.credential, key), ...(result.models?.length ? { models: result.models } : {}) })
+        .where(and(owned(binding.owner), eq(providerAccount.provider, "codex"), eq(providerAccount.id, binding.id)));
     }
-    const sandbox = this.svc.provider;
-    await sandbox.resume(account, saved);
-    try {
-      const stdout = await execOk(sandbox, account, saved, "renew Codex",
-        "cd " + shellQuote(sandbox.root(saved)) + " && node setup.mjs codex renew", { timeoutMs: 40_000 });
-      return validLease(JSON.parse(stdout));
-    } finally {
-      await sandbox.pause(account, saved);
-    }
+    return validLease(result.lease!);
   }
 }

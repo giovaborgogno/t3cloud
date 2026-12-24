@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { accountGet, BerthClient, BerthError, ErrorCodes, errorText, operations, type Operation } from "@berth/contract";
-import { commandOf, inputFrom, parseArgs, usageOf } from "./args.ts";
+import { commandOf, inputFrom, parseArgs, printable, usageOf } from "./args.ts";
 import { readSaved, writeSaved } from "./config.ts";
 import { serveMcp } from "./mcp.ts";
 
@@ -40,12 +40,11 @@ async function login(url: string) {
     device_code: string;
     user_code: string;
     verification_uri: string;
-    verification_uri_complete?: string;
     interval: number;
     expires_in: number;
   };
-  const link = new URL(code.verification_uri_complete ?? code.verification_uri, url).toString();
-  process.stderr.write(`Open ${link}\nand confirm the code ${code.user_code}\n`);
+  const link = new URL(code.verification_uri, url).toString();
+  process.stderr.write(`Open ${link}\nand enter the code ${code.user_code}\n`);
   const deadline = Date.now() + code.expires_in * 1000;
   let interval = Math.max(1, code.interval) * 1000;
   while (Date.now() < deadline) {
@@ -80,6 +79,7 @@ async function main(argv: string[]) {
   if (!first || first === "help" || parsed.flags.help === true) return help();
   if (first === "login") return login(url);
   if (first === "logout") {
+    if (saved) await fetch(`${saved.url}/berth/auth/sign-out`, { method: "POST", headers: { authorization: `Bearer ${saved.token}` } }).catch(() => undefined);
     writeSaved(null);
     process.stdout.write(`${JSON.stringify({ signedIn: false })}\n`);
     return;
@@ -122,7 +122,7 @@ async function main(argv: string[]) {
     let after = Number(input.after ?? 0);
     for (;;) {
       const page = (await client.call(op, { ...input, after } as never)) as { lines: { text: string }[]; cursor: number; done: boolean };
-      for (const line of page.lines) process.stdout.write(`${line.text}\n`);
+      for (const line of page.lines) process.stdout.write(`${printable(line.text)}\n`);
       after = page.cursor;
       if (page.done && page.lines.length === 0) return;
       if (!page.lines.length) await Bun.sleep(1000);

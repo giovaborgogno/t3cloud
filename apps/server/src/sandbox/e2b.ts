@@ -11,8 +11,9 @@ import type {
   SandboxState,
 } from "./provider.ts";
 
-export const SANDBOX_TIMEOUT_MS = 10 * 60 * 1000;
+const SANDBOX_TIMEOUT_MS = 10 * 60 * 1000;
 const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_OUTPUT_CHARS = 16 * 1024 * 1024;
 const TRAFFIC_HEADER = "e2b-traffic-access-token";
 
 const installGitHubCli = [
@@ -25,7 +26,7 @@ const installGitHubCli = [
   'gh --version',
 ].join(" && ");
 
-export function templateRecipe(t3Version: string) {
+function templateRecipe(t3Version: string) {
   return Template()
     .fromNodeImage("24")
     .aptInstall(["git", "curl", "ca-certificates", "procps", "ripgrep", "sudo"])
@@ -54,7 +55,7 @@ export function limitFrom(message: string, pattern: RegExp) {
   return match ? Number(match[1]) : null;
 }
 
-export async function readTeamLimits(apiKey: string): Promise<SandboxResources> {
+async function readTeamLimits(apiKey: string): Promise<SandboxResources> {
   const [cpu, memory, disk] = await Promise.all([
     refusalOf(apiKey, { cpuCount: 32, memoryMB: IMPOSSIBLE_MEMORY_MB }),
     refusalOf(apiKey, { cpuCount: 1, memoryMB: IMPOSSIBLE_MEMORY_MB }),
@@ -142,17 +143,25 @@ export function e2bProvider(options: { domain?: string } = {}): SandboxProvider 
     },
     async exec(account, ref, command, options: ExecOptions = {}): Promise<ExecResult> {
       const sandbox = await connect(account, ref);
+      let stdout = "";
+      let stderr = "";
       try {
         const result = await sandbox.commands.run(command, {
           timeoutMs: options.timeoutMs ?? COMMAND_TIMEOUT_MS,
           user: options.root ? "root" : "user",
-          onStdout: options.onOutput,
-          onStderr: options.onOutput,
+          retainOutput: false,
+          onStdout: (chunk) => {
+            if (stdout.length < MAX_OUTPUT_CHARS) stdout += chunk;
+            options.onOutput?.(chunk);
+          },
+          onStderr: (chunk) => {
+            if (stderr.length < MAX_OUTPUT_CHARS) stderr += chunk;
+            options.onOutput?.(chunk);
+          },
         });
-        return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr };
+        return { exitCode: result.exitCode, stdout, stderr };
       } catch (error) {
-        if (error instanceof CommandExitError)
-          return { exitCode: error.exitCode, stdout: error.stdout, stderr: error.stderr };
+        if (error instanceof CommandExitError) return { exitCode: error.exitCode, stdout, stderr };
         throw error;
       }
     },

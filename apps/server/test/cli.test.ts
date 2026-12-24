@@ -137,12 +137,13 @@ describe("t3cloud CLI", () => {
     });
     const reader = proc.stderr.getReader();
     let text = "";
-    while (!/confirm the code (\S+)/.test(text)) {
+    while (!/enter the code (\S+)/.test(text)) {
       const { value, done } = await reader.read();
       if (done) break;
       text += new TextDecoder().decode(value);
     }
-    const userCode = /confirm the code (\S+)/.exec(text)![1]!;
+    const userCode = /enter the code (\S+)/.exec(text)![1]!;
+    expect(text).not.toContain("user_code");
     const claim = await fetch(`${harness.url}/berth/auth/device?user_code=${encodeURIComponent(userCode)}`, {
       headers: { cookie: alice.cookie },
     });
@@ -158,7 +159,11 @@ describe("t3cloud CLI", () => {
     expect(out.account.user.email).toBe("alice@example.com");
     const listed = await berth(["environments", "list"], { XDG_CONFIG_HOME: join(home, "login-config") });
     expect(listed.code).toBe(0);
+    const saved = await Bun.file(join(home, "login-config/berth/credentials.json")).json();
+    const session = () => fetch(`${harness.url}/berth/v1/account`, { headers: { authorization: `Bearer ${saved.token}` } }).then((response) => response.status);
+    expect(await session()).toBe(200);
     expect((await berth(["logout"], { XDG_CONFIG_HOME: join(home, "login-config") })).code).toBe(0);
+    expect(await session()).toBe(401);
     expect((await berth(["environments", "list"], { XDG_CONFIG_HOME: join(home, "login-config") })).code).toBe(3);
   }, 30_000);
 });

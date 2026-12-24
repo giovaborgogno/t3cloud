@@ -22,8 +22,8 @@ See the [design decisions](decisions) for background.
 ## CLI and MCP
 
 Run the CLI from the repository root after installing dependencies with `bun install`.
-Replace the example URL and repository with your own. Confirm the login code in
-your browser.
+Replace the example URL and repository with your own. Enter the login code from your
+terminal in the browser.
 
 ```sh
 export BERTH_URL=https://t3cloud.example.com

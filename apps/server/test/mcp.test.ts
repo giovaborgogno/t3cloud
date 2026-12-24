@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as Effect from "effect/Effect";
@@ -106,7 +106,7 @@ describe("MCP servers from T3 Code", () => {
     const { authorizationUrl } = await answer<{ authorizationUrl: string }>("mcpGateway.signIn.start", { server: "tracker" });
     expect(Object.fromEntries(new URL(authorizationUrl).searchParams)).toMatchObject({ response_type: "code", code_challenge_method: "S256", resource: provider.url, scope: "read" });
     const callbackUrl = provider.approve(authorizationUrl);
-    for (const wrong of ["nonsense", callbackUrl.replace(/state=.*/, "state=other"), callbackUrl.replace("127.0.0.1", "evil.example")])
+    for (const wrong of ["nonsense", callbackUrl.replace(/state=[^&]*/, "state=other"), callbackUrl.replace("127.0.0.1", "evil.example"), callbackUrl.replace(/&iss=.*/, ""), callbackUrl.replace(/&iss=.*/, "&iss=https%3A%2F%2Fevil.example")])
       expect(failureTag(await rpc.call("mcpGateway.signIn.complete", { server: "tracker", callbackUrl: wrong }))).toBe("ProviderMcpSignInError");
     await answer("mcpGateway.signIn.complete", { server: "tracker", callbackUrl });
     expect((await listed()).tracker!.signIn).toBe("signed-in");
@@ -136,13 +136,14 @@ describe("MCP servers from T3 Code", () => {
   }, 120_000);
 
   test("a token about to expire is renewed on wake, and the thread takes the new one", async () => {
-    provider.state.lifetime = 0.2;
+    provider.state.lifetime = 0;
     await signIn({ server: "tracker" });
     provider.state.lifetime = 3600;
     await alice.client.call(Ops.threadsSleep, { id: threadId });
-    await Bun.sleep(300);
     const before = provider.state.refreshes;
+    setSystemTime(Date.now() + 31_000);
     expect((await sandboxT3<Listed>("mcpGateway.servers")).servers.find(({ name }) => name === "tracker")!.signIn).toBe("signed-in");
+    setSystemTime();
     expect(provider.state.refreshes).toBe(before + 1);
     expect(JSON.parse((await grants())[0]!.text).accessToken).toBe(`access-token-${provider.state.issued}`);
   }, 120_000);
@@ -185,18 +186,19 @@ describe("MCP servers from T3 Code", () => {
   }, 60_000);
 
   test("an unreachable sign-in server keeps the sign-in, and a refused one ends it", async () => {
-    provider.state.lifetime = 0.05;
+    provider.state.lifetime = 60;
     await signIn({ server: "shared" });
     provider.state.lifetime = 3600;
     const owner = { organizationId: (await alice.client.call(Ops.accountGet, {})).organization.id, userId: alice.userId };
     const server = { name: "shared", transport: http(provider.url).transport } as never;
-    await Bun.sleep(100);
+    setSystemTime(Date.now() + 61_000);
     provider.state.down = true;
     await until(() => harness.berth.fleet.mcp.lease(owner, server).then(() => "kept", () => "failed"), (result) => result === "failed");
     expect((await listed()).shared!.signIn).toBe("signed-in");
     provider.state.down = false;
     provider.state.refuse = true;
     expect(await harness.berth.fleet.mcp.lease(owner, server)).toBeNull();
+    setSystemTime();
     provider.state.refuse = false;
     expect((await listed()).shared!.signIn).toBe("signed-out");
   }, 60_000);

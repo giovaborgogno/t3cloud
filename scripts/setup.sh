@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 bun install --frozen-lockfile
 if [ ! -f .env ]; then
+  umask 077
   {
     echo "BERTH_MASTER_KEY=$(openssl rand -base64 32)"
     echo "DATABASE_URL=postgres://berth:berth@127.0.0.1:5433/berth"

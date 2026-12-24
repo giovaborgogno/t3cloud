@@ -21,7 +21,7 @@ export function startMcpOAuth() {
       if (url.pathname === "/.well-known/oauth-authorization-server")
         return Response.json({
           issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, registration_endpoint: `${issuer}/register`,
-          token_endpoint_auth_methods_supported: ["none"],
+          token_endpoint_auth_methods_supported: ["none"], authorization_response_iss_parameter_supported: true,
         });
       if (url.pathname === "/register") {
         const id = `client-${clients.size + 1}`;
@@ -57,7 +57,7 @@ export function startMcpOAuth() {
       const asked = new URL(authorizationUrl).searchParams;
       const code = crypto.randomUUID();
       codes.set(code, { challenge: asked.get("code_challenge")!, client: asked.get("client_id")!, redirect: asked.get("redirect_uri")! });
-      return `${asked.get("redirect_uri")}?code=${code}&state=${asked.get("state")}`;
+      return `${asked.get("redirect_uri")}?code=${code}&state=${asked.get("state")}&iss=${encodeURIComponent(origin)}`;
     },
     stop: () => Promise.all([server.stop(true), keyed.stop(true)]),
   };
