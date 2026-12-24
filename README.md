@@ -38,9 +38,9 @@ The project was first called berth. The `BERTH_*` variables, the `/berth` paths 
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/new/template/Afx8pR)
 
-It creates t3cloud and Postgres, and asks for one thing: your email. When it is up, open its
-domain and create your account with that address. Then the setup asks for your E2B key and
-your agent. To do it by hand, or to sign in with GitHub, follow [the guide](docs/railway.md). The Free plan can sleep and has a usage cap. E2B usage is billed separately.
+It creates t3cloud and Postgres, and asks for one thing: your email. When it is online, click
+the **t3cloud** service in the Railway project and open the link at the top of the panel.
+Create your account with that same email. Then the setup asks for your E2B key and your agent. To do it by hand, or to sign in with GitHub, follow [the guide](docs/railway.md). The Free plan can sleep and has a usage cap. E2B usage is billed separately.
 
 ## Run it locally
 
