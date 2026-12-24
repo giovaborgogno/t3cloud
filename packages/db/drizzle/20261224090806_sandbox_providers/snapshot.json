@@ -1,0 +1,295 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "5d1c0380-4355-457a-a2a0-b4bd75ab43d5",
+  "prevIds": [
+    "1ea0dbf3-e78c-4310-bc51-fc50fe79dce3"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "sandbox_image"
+      ],
+      "writes": [
+        "s|tbl|public.sandbox_image",
+        "n|tbl|public.sandbox_image",
+        "e|tbl|public.sandbox_image",
+        "n|rel|public.sandbox_image",
+        "n|type|public.sandbox_image",
+        "n|rel|public.sandbox_image_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "build",
+        "sandbox_provider"
+      ],
+      "writes": [
+        "s|col|public.build.sandbox_provider",
+        "n|col|public.build.sandbox_provider",
+        "e|col|public.build.sandbox_provider"
+      ],
+      "reads": [
+        "n|tbl|public.build",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "sandbox",
+        "sandbox_provider"
+      ],
+      "writes": [
+        "s|col|public.sandbox.sandbox_provider",
+        "n|col|public.sandbox.sandbox_provider",
+        "e|col|public.sandbox.sandbox_provider"
+      ],
+      "reads": [
+        "n|tbl|public.sandbox",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "sandbox_account",
+        "active"
+      ],
+      "writes": [
+        "s|col|public.sandbox_account.active",
+        "n|col|public.sandbox_account.active",
+        "e|col|public.sandbox_account.active"
+      ],
+      "reads": [
+        "n|tbl|public.sandbox_account",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "alter_pk",
+      "statementTarget": [
+        "table",
+        "public",
+        "sandbox_account"
+      ],
+      "writes": [
+        "s|pk|public.sandbox_account"
+      ],
+      "reads": [
+        "n|tbl|public.sandbox_account",
+        "n|sch|public",
+        "n|col|public.sandbox_account.organization_id",
+        "n|col|public.sandbox_account.provider"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.sandbox_account.organization_id"
+      ],
+      "sqlHash": "76a13446623bd84f"
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "sandbox_account",
+        "sandbox_account_active_uidx"
+      ],
+      "writes": [
+        "s|idx|public.sandbox_account_active_uidx",
+        "n|idx|public.sandbox_account_active_uidx",
+        "e|idx|public.sandbox_account_active_uidx",
+        "n|rel|public.sandbox_account_active_uidx"
+      ],
+      "reads": [
+        "n|tbl|public.sandbox_account",
+        "n|sch|public",
+        "n|col|public.sandbox_account.organization_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "sandbox_image",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "build",
+        "name": "sandbox_provider",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'e2b'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sandbox",
+        "name": "sandbox_provider",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'e2b'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sandbox_account",
+        "name": "active",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "true",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sandbox_image",
+        "name": "account",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sandbox_image",
+        "name": "name",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sandbox_image",
+        "name": "snapshot_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sandbox_image",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sandbox_account",
+        "name": "sandbox_account_active_uidx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"active\"",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sandbox_image",
+        "name": "sandbox_image_pkey",
+        "columns": [
+          "account",
+          "name"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "alter",
+      "key": "pks\u0000[\"public\",\"sandbox_account\",\"sandbox_account_pkey\"]",
+      "set": {
+        "columns": [
+          "organization_id",
+          "provider"
+        ]
+      }
+    }
+  ]
+}

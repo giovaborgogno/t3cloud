@@ -19,6 +19,7 @@ export type SandboxSource =
 
 export interface CreateSandboxInput {
   readonly source: SandboxSource;
+  readonly resources: SandboxResources;
   readonly labels: Record<string, string>;
   readonly allowOut: readonly string[] | null;
 }
@@ -33,6 +34,7 @@ export interface CommandInput {
 export interface SandboxPreview {
   readonly url: string;
   readonly headers: Record<string, string>;
+  readonly expiresAt?: number;
 }
 
 export interface ListedSandbox {
@@ -60,7 +62,21 @@ export interface SandboxAdapter {
   list(): Promise<ListedSandbox[]>;
 }
 
+export interface StoredImage {
+  readonly name: string;
+  readonly snapshotId: string;
+}
+
+export interface ImageStore {
+  list(): Promise<readonly StoredImage[]>;
+  save(image: StoredImage): Promise<void>;
+  forget(name: string): Promise<void>;
+}
+
+export type Credentials = Readonly<Record<string, string>>;
+
 export interface AdapterOptions {
-  readonly apiKey: string;
+  readonly credentials: Credentials;
   readonly pauseAfterMs: number;
+  readonly images: ImageStore;
 }

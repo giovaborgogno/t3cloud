@@ -1,15 +1,19 @@
-import { DEFAULT_RESOURCES, errorText } from "@t3cloud/contract";
+import {
+  DEFAULT_RESOURCES, describeSize, errorText, networkProblem, offeredSize, SANDBOX_PROVIDERS, type SandboxProviderId,
+} from "@t3cloud/contract";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { T3CloudError } from "@t3cloud/contract";
 import * as schema from "@t3cloud/db/schema";
-import type { BuildSettings } from "@t3cloud/db/schema";
+import type { BuildSettings, SandboxHost } from "@t3cloud/db/schema";
 import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { execOk, installScripts, launcherProfile, replaceSecretFile } from "../sandbox/commands.ts";
-import type { SandboxAccount, SandboxEndpoint } from "../sandbox/provider.ts";
-import { SandboxCommandFailed } from "../sandbox/provider.ts";
-import { askSandbox, connectUpstream, shellQuote, untilHttp, type T3Client, type Upstream } from "../sandbox/upstream.ts";
+import { LOCAL_ACCOUNT, SandboxCommandFailed, type SandboxAccount, type SandboxEndpoint } from "../sandbox/provider.ts";
+import { T3_PORT } from "../sandbox/sdk/bridge.ts";
+import { isNotFound } from "../sandbox/sdk/errors.ts";
+import { shellQuote } from "../sandbox/shell-quote.ts";
+import { askT3, connectUpstream, untilT3Answers, type T3Client, type Upstream } from "../sandbox/upstream.ts";
 import { purpose } from "../vault/vault.ts";
 import { GitHub, type GitHubBinding } from "./github.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
@@ -24,15 +28,20 @@ import type { Services } from "./services.ts";
 import { storableShell, type ShellHub } from "./shell.ts";
 import { T3Settings, changesMcpServers, sandboxSettings } from "./t3settings.ts";
 
-export const MISSING_SANDBOX_KEY = "This organization has no E2B API key. Set one in Settings (or with `t3cloud account set-sandbox-key`).";
+const SET_A_KEY = "Set one in Settings (or with `t3cloud account set-sandbox-key`).";
+const MISSING_SANDBOX_KEY = `This organization has no sandbox provider key. ${SET_A_KEY}`;
+const missingKeyFor = (provider: SandboxProviderId) => `This organization has no ${SANDBOX_PROVIDERS[provider].name} API key. ${SET_A_KEY}`;
 
-const T3_PORT = 3773;
+export const failedForMissingKey = (error: string | null) => error?.endsWith(SET_A_KEY) ?? false;
+
 const LAUNCHER_INSTANCES = { codex: "codex", claude: "claudeAgent" } as const;
 const KEEP_ALIVE_MS = 120_000;
 const MAX_BUILD_LOG_CHARS = 5_000_000;
 const LOG_LINE_COST = 100;
 const PROVIDER_CHECKS = 10;
 const SWEEP_MS = 5_000;
+const ABANDONED_AFTER_MS = 10 * 60_000;
+const ENDPOINT_RENEW_MS = 10 * 60_000;
 const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 export interface BuildManifest {
@@ -60,6 +69,7 @@ type GitHubSession = { binding: GitHubBinding; userId: string; organizationId: s
 interface Connected {
   readonly threadId: string;
   readonly sandboxId: string;
+  readonly host: SandboxHost;
   readonly ref: string;
   readonly thread: ThreadOwner;
   readonly upstream: Upstream;
@@ -165,6 +175,7 @@ export class Fleet {
   private readonly buildStarts = new KeyedQueue();
   private readonly builds = new Map<string, Promise<void>>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private abandonedTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly waiters = new Map<string, Set<(awake: boolean) => void>>();
   private readonly goneListeners = new Set<(threadId: string) => void>();
 
@@ -201,11 +212,16 @@ export class Fleet {
       .update(schema.sandbox)
       .set({ state: "gone" })
       .where(and(interrupted, or(isNotNull(schema.sandbox.buildId), isNull(schema.sandbox.t3Token))))
-      .returning({ organizationId: schema.sandbox.organizationId, ref: schema.sandbox.providerRef });
-    await this.svc.db.update(schema.sandbox).set({ state: "asleep" }).where(interrupted);
-    void Promise.allSettled(unfinished.map(async ({ organizationId, ref }) => {
+      .returning({ organizationId: schema.sandbox.organizationId, host: schema.sandbox.sandboxProvider, ref: schema.sandbox.providerRef });
+    const left = await this.svc.db
+      .update(schema.sandbox)
+      .set({ state: "asleep" })
+      .where(interrupted)
+      .returning({ threadId: schema.sandbox.threadId });
+    this.abandonedTimer = setTimeout(() => void this.pauseAbandoned(left.map(({ threadId }) => threadId)), ABANDONED_AFTER_MS);
+    void Promise.allSettled(unfinished.map(async ({ organizationId, host, ref }) => {
       if (!ref) return;
-      const account = await this.account(organizationId);
+      const account = await this.accountFor(organizationId, host);
       await this.svc.provider.kill(account, ref);
     })).then((results) => {
       for (const result of results) if (result.status === "rejected") console.error("[t3cloud] could not remove an unfinished sandbox", result.reason);
@@ -218,43 +234,64 @@ export class Fleet {
     }, SWEEP_MS);
   }
 
+  private async pauseAbandoned(threadIds: readonly (string | null)[]) {
+    for (const threadId of threadIds)
+      if (threadId && !this.awake.has(threadId) && !this.transitions.busy(threadId))
+        await this.sleep(threadId).catch((error) => console.error("[t3cloud] could not pause a sandbox left running by a restart", error));
+  }
+
   async stop() {
     if (this.timer) clearInterval(this.timer);
+    if (this.abandonedTimer) clearTimeout(this.abandonedTimer);
     await this.providers.expire(true);
     await Promise.race([Promise.allSettled([...this.builds.values()]), Bun.sleep(15_000)]);
     for (const threadId of [...this.awake.keys()]) await this.detach(threadId);
   }
 
   private deploymentAccount(): SandboxAccount | null {
-    if (this.svc.config.sandboxProvider === "local") return { provider: "local", apiKey: "" };
-    if (this.svc.config.signup === "closed" && this.svc.config.deploymentE2bKey)
-      return { provider: "e2b", apiKey: this.svc.config.deploymentE2bKey };
-    return null;
+    const { sandboxProvider: provider, deploymentCredentials: credentials, signup } = this.svc.config;
+    if (provider === "local") return LOCAL_ACCOUNT;
+    return signup === "closed" && credentials ? { provider, credentials } : null;
   }
 
-  private async ownAccount(organizationId: string) {
-    const [row] = await this.svc.db
-      .select()
-      .from(schema.sandboxAccount)
-      .where(eq(schema.sandboxAccount.organizationId, organizationId));
-    return row ?? null;
+  private async ownAccounts(organizationId: string) {
+    return this.svc.db.select().from(schema.sandboxAccount).where(eq(schema.sandboxAccount.organizationId, organizationId));
+  }
+
+  private async opened(row: typeof schema.sandboxAccount.$inferSelect): Promise<SandboxAccount> {
+    const cipher = await this.svc.keys.cipher(row.organizationId);
+    const opened = cipher.open(row.credentials, purpose.sandboxAccount);
+    return { provider: row.provider, credentials: opened.startsWith("{") ? (JSON.parse(opened) as Record<string, string>) : { apiKey: opened } };
   }
 
   async account(organizationId: string): Promise<SandboxAccount> {
-    if (this.svc.config.sandboxProvider === "local") return { provider: "local", apiKey: "" };
-    const row = await this.ownAccount(organizationId);
-    if (row) {
-      const cipher = await this.svc.keys.cipher(organizationId);
-      return { provider: "e2b", apiKey: cipher.open(row.apiKey, purpose.sandboxAccount) };
-    }
+    if (this.svc.config.sandboxProvider === "local") return LOCAL_ACCOUNT;
+    const row = (await this.ownAccounts(organizationId)).find(({ active }) => active);
+    if (row) return this.opened(row);
     const deployment = this.deploymentAccount();
     if (deployment) return deployment;
     throw new T3CloudError("sandbox_account_missing", MISSING_SANDBOX_KEY);
   }
 
-  async accountSource(organizationId: string): Promise<"organization" | "deployment" | null> {
-    if (await this.ownAccount(organizationId)) return "organization";
-    return this.deploymentAccount() ? "deployment" : null;
+  private async accountFor(organizationId: string, host: SandboxHost): Promise<SandboxAccount> {
+    if (host === "local" || this.svc.config.sandboxProvider === "local") return LOCAL_ACCOUNT;
+    const row = (await this.ownAccounts(organizationId)).find(({ provider }) => provider === host);
+    if (row) return this.opened(row);
+    const deployment = this.deploymentAccount();
+    if (deployment?.provider === host) return deployment;
+    throw new T3CloudError("sandbox_account_missing", missingKeyFor(host));
+  }
+
+  async sandboxAccounts(organizationId: string) {
+    const own = await this.ownAccounts(organizationId);
+    const deployment = this.deploymentAccount();
+    const fromDeployment = deployment && deployment.provider !== "local" ? deployment.provider : null;
+    const chosen = own.find(({ active }) => active)?.provider ?? null;
+    return {
+      active: chosen ?? fromDeployment,
+      source: chosen ? ("organization" as const) : deployment ? ("deployment" as const) : null,
+      configured: new Set<SandboxProviderId>([...own.map(({ provider }) => provider), ...(fromDeployment ? [fromDeployment] : [])]),
+    };
   }
 
   async sandboxLimits(organizationId: string) {
@@ -262,7 +299,7 @@ export class Fleet {
       return await this.svc.provider.limits(await this.account(organizationId));
     } catch (error) {
       if (!(error instanceof T3CloudError && error.code === "sandbox_account_missing"))
-        console.error("[t3cloud] could not read the E2B team's limits", error);
+        console.error("[t3cloud] could not read the sandbox account's limits", error);
       return null;
     }
   }
@@ -292,6 +329,18 @@ export class Fleet {
     return values;
   }
 
+  private async resourcesFor(account: SandboxAccount, settings: BuildSettings, log: (line: string) => void) {
+    const wanted = settings.resources ?? DEFAULT_RESOURCES;
+    if (account.provider === "local") return wanted;
+    const refusal = networkProblem(account.provider, settings.network);
+    if (refusal) throw new T3CloudError("invalid_input", refusal);
+    const limits = await this.svc.provider.limits(account).catch(() => null);
+    const offered = offeredSize(account.provider, limits, wanted);
+    if (describeSize(offered) !== describeSize(wanted))
+      log(`${SANDBOX_PROVIDERS[account.provider].name} does not offer ${describeSize(wanted)} to this account, so this build uses ${describeSize(offered)}`);
+    return offered;
+  }
+
   private networkFor(settings: BuildSettings) {
     return {
       allowOut: allowOut(
@@ -317,7 +366,12 @@ export class Fleet {
           inArray(schema.build.status, ["queued", "running"]),
         ),
       );
-    if (running) return running;
+    if (running) {
+      if (running.sandboxProvider !== account.provider)
+        void this.waitForBuild(running.id).then(() => this.startBuildIfPossible(organizationId, environmentId, userId)).catch((error) =>
+          console.error("[t3cloud] could not build an environment on its new sandbox provider", error));
+      return running;
+    }
     const environment = await this.svc.db.query.environment.findFirst({
       where: { id: environmentId, organizationId },
       with: { repositories: { orderBy: { position: "asc" } }, variables: true },
@@ -355,7 +409,8 @@ export class Fleet {
         number: (last?.number ?? 0) + 1,
         settings,
         startedBy: userId,
-        templateRef: this.svc.config.sandboxProvider === "local" ? "local" : this.svc.config.e2bTemplate,
+        sandboxProvider: account.provider,
+        templateRef: account.provider === "local" ? "local" : this.svc.config.imageBase,
         t3Version: this.svc.config.t3Version,
       })
       .returning();
@@ -387,7 +442,7 @@ export class Fleet {
 
   private async runBuild(build: typeof schema.build.$inferSelect, account: SandboxAccount) {
     const provider = this.svc.provider;
-    const settings = build.settings;
+    let settings = build.settings;
     let ref: string | null = null;
     let sandboxId: string | null = null;
     let pending = Promise.resolve();
@@ -412,20 +467,22 @@ export class Fleet {
         .update(schema.build)
         .set({ status: "running", startedAt: new Date() })
         .where(eq(schema.build.id, build.id));
-      const template = await this.svc.provider.prepare(
-        account,
-        this.svc.config.e2bTemplate,
-        this.svc.config.t3Version,
-        settings.resources ?? DEFAULT_RESOURCES,
-        log,
-      );
-      if (template !== build.templateRef)
-        await this.svc.db.update(schema.build).set({ templateRef: template }).where(eq(schema.build.id, build.id));
-      log(`Starting a sandbox for build #${build.number}`);
-      ref = await provider.create(account, {
+      const resources = await this.resourcesFor(account, settings, log);
+      settings = { ...settings, resources };
+      const prepare = () => provider.prepare(account, this.svc.config.imageBase, this.svc.config.t3Version, resources, log);
+      const start = (template: string) => provider.create(account, {
         source: { kind: "template", name: template },
+        resources,
         metadata: { t3cloud: "build", t3cloudBuild: build.id, t3cloudOrganization: build.organizationId },
         network: this.networkFor(settings),
+      });
+      const template = await prepare();
+      await this.svc.db.update(schema.build).set({ templateRef: template, settings }).where(eq(schema.build.id, build.id));
+      log(`Starting a sandbox for build #${build.number}`);
+      ref = await start(template).catch(async (error) => {
+        if (!isNotFound(error)) throw error;
+        log("The sandbox image is gone from the provider, so t3cloud makes it again");
+        return start(await prepare());
       });
       const root = provider.root(account, ref);
       const [row] = await this.svc.db
@@ -433,6 +490,7 @@ export class Fleet {
         .values({
           organizationId: build.organizationId,
           buildId: build.id,
+          sandboxProvider: account.provider,
           providerRef: ref,
           root,
           state: "awake",
@@ -533,7 +591,7 @@ export class Fleet {
 
   private async retireOldBuilds(organizationId: string, environmentId: string, keepId: string) {
     const old = await this.svc.db
-      .select({ id: schema.build.id, snapshotRef: schema.build.snapshotRef })
+      .select({ id: schema.build.id, host: schema.build.sandboxProvider, snapshotRef: schema.build.snapshotRef })
       .from(schema.build)
       .where(
         and(
@@ -543,20 +601,21 @@ export class Fleet {
         ),
       );
     if (!old.length) return;
-    const [used, account] = await Promise.all([
-      this.svc.db
-        .selectDistinct({ buildId: schema.thread.buildId })
-        .from(schema.thread)
-        .where(inArray(schema.thread.buildId, old.map((build) => build.id))),
-      this.account(organizationId).catch(() => null),
-    ]);
+    const used = await this.svc.db
+      .selectDistinct({ buildId: schema.thread.buildId })
+      .from(schema.thread)
+      .where(inArray(schema.thread.buildId, old.map((build) => build.id)));
     const inUse = new Set(used.map((row) => row.buildId));
     for (const build of old) {
       if (inUse.has(build.id)) continue;
-      if (account && build.snapshotRef)
-        await this.svc.provider.deleteSnapshot(account, build.snapshotRef).catch(() => undefined);
+      if (build.snapshotRef) await this.deleteSnapshot(organizationId, build.host, build.snapshotRef);
       await this.svc.db.update(schema.build).set({ snapshotRef: null }).where(eq(schema.build.id, build.id));
     }
+  }
+
+  private async deleteSnapshot(organizationId: string, host: SandboxHost, snapshotRef: string) {
+    const account = await this.accountFor(organizationId, host).catch(() => null);
+    if (account) await this.svc.provider.deleteSnapshot(account, snapshotRef).catch(() => undefined);
   }
 
   private ownedBy(owner: Owner) {
@@ -567,13 +626,9 @@ export class Fleet {
   private async refreshOwned(owner: Owner, refresh: (awake: Awake, account: SandboxAccount) => Promise<void>) {
     const threads = this.ownedBy(owner);
     if (!threads.length) return;
-    const account = await this.account(owner.organizationId).catch((error) => {
-      console.error("[t3cloud] could not reach the sandboxes to refresh their sign-ins", error);
-      return null;
-    });
-    if (!account) return;
     const results = await Promise.allSettled(threads.map((awake) => this.serialize(awake.threadId, async () => {
-      if (this.awake.get(awake.threadId) === awake) await refresh(awake, account);
+      if (this.awake.get(awake.threadId) !== awake) return;
+      await refresh(awake, await this.accountFor(owner.organizationId, awake.host));
     })));
     for (const result of results) if (result.status === "rejected") console.error("[t3cloud] could not refresh a thread's sign-ins", result.reason);
   }
@@ -649,7 +704,7 @@ export class Fleet {
       )}`,
     );
     const endpoint = await provider.endpoint(account, ref, T3_PORT);
-    await untilHttp(`${endpoint.http}/.well-known/t3/environment`, endpoint.headers);
+    await untilT3Answers(endpoint);
     return endpoint;
   }
 
@@ -876,9 +931,10 @@ export class Fleet {
     return this.serialize(input.threadId, async () => {
       const provider = this.svc.provider;
       const [account, ref] = await (async () => {
-        const account = await this.account(input.organizationId);
+        const account = await this.accountFor(input.organizationId, build.sandboxProvider);
         const ref = await provider.create(account, {
           source: { kind: "snapshot", id: build.snapshotRef! },
+          resources: build.settings.resources ?? DEFAULT_RESOURCES,
           metadata: { t3cloud: "thread", t3cloudThread: input.threadId, t3cloudOrganization: input.organizationId },
           network: this.networkFor(build.settings),
         });
@@ -893,6 +949,7 @@ export class Fleet {
         .values({
           organizationId: input.organizationId,
           threadId: input.threadId,
+          sandboxProvider: account.provider,
           providerRef: ref,
           root,
           state: "starting",
@@ -930,7 +987,7 @@ export class Fleet {
             }) as Effect.Effect<unknown>,
           );
         }
-        this.attach({ threadId: input.threadId, sandboxId: row!.id, ref, thread: inserted[0]!, upstream, endpoint, token, codex, claude, github, mcp });
+        this.attach({ threadId: input.threadId, sandboxId: row!.id, host: account.provider, ref, thread: inserted[0]!, upstream, endpoint, token, codex, claude, github, mcp });
         await this.markAwake(row!.id);
         const folder = folders.find((candidate) => candidate.id === input.projectId)?.folder ?? folders[0]!.folder;
         return { client: upstream.client, worktreePath: `${workspace}/${folder}` };
@@ -1093,6 +1150,10 @@ export class Fleet {
     return { endpoint, token };
   }
 
+  private reconnect(threadId: string) {
+    return this.serialize(threadId, () => this.detach(threadId)).then(() => this.wake(threadId));
+  }
+
   wake(threadId: string) {
     return this.serialize(threadId, async () => {
       if (this.awake.has(threadId)) return;
@@ -1100,7 +1161,7 @@ export class Fleet {
       if (!row?.providerRef || !row.t3Token) throw new T3CloudError("not_found", "The thread has no sandbox.");
       if (row.state === "gone" || row.state === "deleting")
         throw new T3CloudError("precondition_failed", "The thread's sandbox is gone, and its history with it.");
-      const account = await this.account(row.organizationId);
+      const account = await this.accountFor(row.organizationId, row.sandboxProvider);
       const provider = this.svc.provider;
       await this.svc.db
         .update(schema.sandbox)
@@ -1135,7 +1196,7 @@ export class Fleet {
         for (const result of credentials)
           if (result.status === "rejected") console.error("[t3cloud] could not refresh a thread's sign-ins on wake", result.reason);
         const endpoint = await provider.endpoint(account, ref, T3_PORT);
-        const alive = await askSandbox(`${endpoint.http}/.well-known/t3/environment`, { headers: endpoint.headers }).then(
+        const alive = await askT3(endpoint).then(
           (response) => response.ok,
           () => false,
         );
@@ -1143,7 +1204,7 @@ export class Fleet {
         const cipher = await this.svc.keys.cipher(row.organizationId);
         const token = cipher.open(row.t3Token, purpose.sandboxToken(row.id));
         const { upstream, mcp } = await this.connect(account, ref, endpoint, token, row.root, thread);
-        this.attach({ threadId, sandboxId: row.id, ref, thread, upstream, endpoint, token, codex, claude, github, mcp });
+        this.attach({ threadId, sandboxId: row.id, host: account.provider, ref, thread, upstream, endpoint, token, codex, claude, github, mcp });
         await this.markAwake(row.id);
       } catch (error) {
         if (running) await provider.pause(account, row.providerRef).catch(() => undefined);
@@ -1162,7 +1223,7 @@ export class Fleet {
       await this.detach(threadId);
       const [row] = await this.svc.db.select().from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
       if (!row?.providerRef || row.state === "gone") return;
-      const account = await this.account(row.organizationId);
+      const account = await this.accountFor(row.organizationId, row.sandboxProvider);
       await this.svc.provider.pause(account, row.providerRef);
       await this.svc.db.update(schema.sandbox).set({ state: "asleep" }).where(eq(schema.sandbox.id, row.id));
     });
@@ -1176,7 +1237,7 @@ export class Fleet {
       for (const row of sandboxes) {
         await this.svc.db.update(schema.sandbox).set({ state: "deleting" }).where(eq(schema.sandbox.id, row.id));
         if (row.providerRef) {
-          const account = await this.account(row.organizationId);
+          const account = await this.accountFor(row.organizationId, row.sandboxProvider);
           await this.svc.provider.kill(account, row.providerRef);
         }
         await this.svc.db.update(schema.sandbox).set({ state: "gone", threadId: null }).where(eq(schema.sandbox.id, row.id));
@@ -1199,10 +1260,8 @@ export class Fleet {
     const listed = await this.svc.db.select({ id: schema.build.id }).from(schema.build).where(byEnvironment);
     await Promise.all(listed.map(({ id }) => this.builds.get(id)?.catch(() => undefined)));
     const builds = await this.svc.db.select().from(schema.build).where(byEnvironment);
-    const snapshots = builds.flatMap((build) => (build.snapshotRef ? [build.snapshotRef] : []));
-    if (!snapshots.length) return;
-    const account = await this.account(builds[0]!.organizationId).catch(() => null);
-    if (account) await Promise.all(snapshots.map((ref) => this.svc.provider.deleteSnapshot(account, ref).catch(() => undefined)));
+    await Promise.all(builds.map(({ organizationId, sandboxProvider, snapshotRef }) =>
+      snapshotRef ? this.deleteSnapshot(organizationId, sandboxProvider, snapshotRef) : undefined));
   }
 
   private async sweep() {
@@ -1218,9 +1277,10 @@ export class Fleet {
       .where(inArray(schema.sandbox.id, idle.map((awake) => awake.sandboxId)));
     const idleMs = new Map(rows.map((row) => [row.id, row.idleMs]));
     const accounts = new Map<string, Promise<SandboxAccount | null>>();
-    const accountFor = (organizationId: string) => {
-      if (!accounts.has(organizationId)) accounts.set(organizationId, this.account(organizationId).catch(() => null));
-      return accounts.get(organizationId)!;
+    const accountOf = ({ thread: { organizationId }, host }: Awake) => {
+      const key = `${organizationId}:${host}`;
+      if (!accounts.has(key)) accounts.set(key, this.accountFor(organizationId, host).catch(() => null));
+      return accounts.get(key)!;
     };
     for (const awake of idle) {
       const limit = idleMs.get(awake.sandboxId);
@@ -1233,9 +1293,18 @@ export class Fleet {
       }
       if (now - awake.lastKeepAlive > KEEP_ALIVE_MS) {
         awake.lastKeepAlive = now;
-        const account = await accountFor(awake.thread.organizationId);
+        const account = await accountOf(awake);
         if (account) {
+          const state = await this.svc.provider.state(account, awake.ref).catch(() => "running" as const);
+          if (state !== "running") {
+            await this.sleep(awake.threadId).catch((error) => console.error("[t3cloud] could not record that a sandbox stopped", error));
+            continue;
+          }
           await this.svc.provider.keepAlive(account, awake.ref).catch(() => undefined);
+          if (!awake.activeRun && awake.endpoint.expiresAt !== undefined && awake.endpoint.expiresAt < now + ENDPOINT_RENEW_MS) {
+            void this.reconnect(awake.threadId).catch((error) => console.error("[t3cloud] could not renew a sandbox's address", error));
+            continue;
+          }
           void this.serialize(awake.threadId, async () => {
             if (this.awake.get(awake.threadId) !== awake) return;
             if (awake.github) await this.updateGitHub(awake.github, account);
@@ -1254,8 +1323,8 @@ export class Fleet {
   }
 
   async cleanup(organizationId: string) {
-    const account = await this.account(organizationId).catch(() => null);
-    if (!account) return { killed: 0 };
+    const { configured } = await this.sandboxAccounts(organizationId);
+    const hosts: readonly SandboxHost[] = this.svc.config.sandboxProvider === "local" ? ["local"] : [...configured];
     const known = new Set(
       (
         await this.svc.db
@@ -1265,13 +1334,21 @@ export class Fleet {
       ).map((row) => row.ref),
     );
     let killed = 0;
-    for (const listed of await this.svc.provider.list(account)) {
-      if (listed.metadata.t3cloudOrganization !== organizationId) continue;
-      if (known.has(listed.ref)) continue;
-      const busyBuild = listed.metadata.t3cloudBuild && this.builds.has(listed.metadata.t3cloudBuild);
-      if (busyBuild) continue;
-      await this.svc.provider.kill(account, listed.ref).catch(() => undefined);
-      killed++;
+    for (const host of hosts) {
+      const account = await this.accountFor(organizationId, host).catch(() => null);
+      if (!account) continue;
+      const sandboxes = await this.svc.provider.list(account).catch((error) => {
+        console.error(`[t3cloud] could not list the ${host} sandboxes`, error);
+        return [];
+      });
+      for (const listed of sandboxes) {
+        if (listed.metadata.t3cloudOrganization !== organizationId) continue;
+        if (known.has(listed.ref)) continue;
+        const busyBuild = listed.metadata.t3cloudBuild && this.builds.has(listed.metadata.t3cloudBuild);
+        if (busyBuild) continue;
+        await this.svc.provider.kill(account, listed.ref).catch(() => undefined);
+        killed++;
+      }
     }
     return { killed };
   }

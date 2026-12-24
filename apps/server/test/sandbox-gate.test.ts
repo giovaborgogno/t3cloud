@@ -6,10 +6,11 @@ import { SandboxError } from "../src/sandbox/sdk/errors.ts";
 import { startFakeE2B, type Seen } from "./fake-e2b.ts";
 import { e2bProvider as officialE2b } from "./fixtures/official-e2b.ts";
 
-const account: SandboxAccount = { provider: "e2b", apiKey: `e2b_${"0123456789abcdef".repeat(2)}01234567` };
+const key = `e2b_${"0123456789abcdef".repeat(2)}01234567`;
+const account: SandboxAccount = { provider: "e2b", credentials: { apiKey: key } };
 const size = { cpus: 2, memoryGb: 4, diskGb: 10 };
 const gate = () => sandboxGate({ e2b: { label: "E2B", root: () => "/t3cloud", open: e2b } });
-const template = { source: { kind: "template", name: "tpl" }, metadata: { t3cloud: "build" }, network: { allowOut: null } } as const;
+const template = { source: { kind: "template", name: "tpl" }, metadata: { t3cloud: "build" }, network: { allowOut: null }, resources: size } as const;
 
 const environment = ["E2B_API_URL", "E2B_SANDBOX_URL", "E2B_DOMAIN"] as const;
 const before = environment.map((name) => [name, process.env[name]] as const);
@@ -36,7 +37,7 @@ const steps: readonly Step[] = [
   ["prepare again", (p, log) => p.prepare(account, "base", "0.1.0", size, log)],
   ["create from a template", (p) => p.create(account, template)],
   ["create from a snapshot with a closed network", (p) =>
-    p.create(account, { source: { kind: "snapshot", id: "snap" }, metadata: {}, network: { allowOut: ["github.com", "*.npmjs.org"] } })],
+    p.create(account, { source: { kind: "snapshot", id: "snap" }, metadata: {}, network: { allowOut: ["github.com", "*.npmjs.org"] }, resources: size })],
   ["exec", (p) => p.exec(account, "sbx1", "stdout:hi stderr:no exit 3")],
   ["exec as root with a timeout", (p) => p.exec(account, "sbx1", "stdout:hi", { root: true, timeoutMs: 1234 })],
   ["exec killed by a signal", (p) => p.exec(account, "sbx1", "exit -1")],
@@ -154,11 +155,11 @@ describe("what the gate does with E2B", () => {
   });
 
   test("an error says what E2B said without the key", async () => {
-    fake.failNext("POST /v2/sandboxes", 401, { message: `the key ${account.apiKey} is not valid` });
+    fake.failNext("POST /v2/sandboxes", 401, { message: `the key ${key} is not valid` });
     const error = await refusal(gate().create(account, template));
     expect(error).toMatchObject({ code: "auth", status: 401, provider: "e2b" });
     expect(error.message).toContain("is not valid");
-    expect(error.message).not.toContain(account.apiKey);
+    expect(error.message).not.toContain(key);
   });
 
   test("a redirect is refused, so the key never follows one", async () => {
@@ -181,12 +182,13 @@ describe("what the gate does with E2B", () => {
 
   test("two accounts don't share limits, templates or connections", async () => {
     const provider = gate();
-    const other: SandboxAccount = { provider: "e2b", apiKey: `e2b_${"f".repeat(40)}` };
+    const otherKey = `e2b_${"f".repeat(40)}`;
+    const other: SandboxAccount = { provider: "e2b", credentials: { apiKey: otherKey } };
     await Promise.all([provider.limits(account), provider.limits(account)]);
     expect(sent("/v3/templates")).toHaveLength(3);
     await provider.limits(other);
     expect(sent("/v3/templates").map(({ headers }) => headers["x-api-key"])).toEqual([
-      ...Array<string>(3).fill(account.apiKey), ...Array<string>(3).fill(other.apiKey),
+      ...Array<string>(3).fill(key), ...Array<string>(3).fill(otherKey),
     ]);
   });
 
@@ -198,6 +200,6 @@ describe("what the gate does with E2B", () => {
   });
 
   test("a provider this server doesn't have is refused", async () => {
-    await expect(gate().create({ provider: "local", apiKey: "" }, template)).rejects.toThrow("no local sandboxes");
+    await expect(gate().create({ provider: "local", credentials: {} }, template)).rejects.toThrow("no local sandboxes");
   });
 });

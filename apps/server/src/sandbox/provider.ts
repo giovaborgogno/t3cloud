@@ -1,10 +1,13 @@
-import type { ListedSandbox, SandboxResources, SandboxSource, SandboxState } from "./sdk/adapter.ts";
+import type { SandboxProviderId } from "@t3cloud/contract";
+import type { Credentials, ListedSandbox, SandboxResources, SandboxSource, SandboxState } from "./sdk/adapter.ts";
 
 export type { SandboxResources, SandboxState } from "./sdk/adapter.ts";
 
+export const LOCAL_ACCOUNT = { provider: "local", credentials: {} } as const;
+
 export interface SandboxAccount {
-  readonly provider: "e2b" | "local";
-  readonly apiKey: string;
+  readonly provider: SandboxProviderId | "local";
+  readonly credentials: Credentials;
 }
 
 interface SandboxNetwork {
@@ -13,6 +16,7 @@ interface SandboxNetwork {
 
 export interface CreateSandbox {
   readonly source: SandboxSource;
+  readonly resources: SandboxResources;
   readonly metadata: Record<string, string>;
   readonly network: SandboxNetwork;
 }
@@ -30,9 +34,9 @@ export interface ExecOptions {
 }
 
 export interface SandboxEndpoint {
-  readonly http: string;
-  readonly ws: string;
+  readonly url: string;
   readonly headers: Record<string, string>;
+  readonly expiresAt?: number;
 }
 
 export interface SandboxProvider {

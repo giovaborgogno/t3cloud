@@ -6,6 +6,7 @@ import * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
 import { WsRpcGroup } from "@t3tools/contracts/rpc";
+import { endpointUrl, socketUrl } from "./endpoint.ts";
 import type { SandboxEndpoint } from "./provider.ts";
 
 export type T3Client = Record<string, (payload: unknown) => unknown>;
@@ -41,7 +42,7 @@ async function openUpstream(endpoint: SandboxEndpoint, token: string): Promise<U
   const protocol = RpcClient.layerProtocolSocket().pipe(
     Layer.provide(
       Layer.mergeAll(
-        Socket.layerWebSocket(`${endpoint.ws}/ws?orchestrationProtocol=2`).pipe(
+        Socket.layerWebSocket(socketUrl(endpoint, "/ws?orchestrationProtocol=2")).pipe(
           Layer.provide(
             Layer.succeed(
               Socket.WebSocketConstructor,
@@ -70,11 +71,14 @@ export async function askSandbox(url: string, init: RequestInit = {}) {
   throw new Error("The sandbox answered with a redirect, which t3cloud doesn't follow.");
 }
 
-export async function untilHttp(url: string, headers: Record<string, string>, timeoutMs = 120_000) {
+export const askT3 = (endpoint: SandboxEndpoint) =>
+  askSandbox(endpointUrl(endpoint, "/.well-known/t3/environment"), { headers: endpoint.headers });
+
+export async function untilT3Answers(endpoint: SandboxEndpoint, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs;
   let last = "";
   while (Date.now() < deadline) {
-    const response = await askSandbox(url, { headers }).then(
+    const response = await askT3(endpoint).then(
       (answer) => answer,
       (error: unknown) => {
         last = String(error);
@@ -85,9 +89,5 @@ export async function untilHttp(url: string, headers: Record<string, string>, ti
     if (response) last = `HTTP ${response.status}`;
     await Bun.sleep(250);
   }
-  throw new Error(`the sandbox's T3 server did not answer at ${new URL(url).pathname}: ${last}`);
-}
-
-export function shellQuote(value: string) {
-  return `'${value.replaceAll("'", "'\\''")}'`;
+  throw new Error(`the sandbox's T3 server did not answer: ${last}`);
 }

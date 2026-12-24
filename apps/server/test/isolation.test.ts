@@ -136,6 +136,19 @@ describe("the REST API keeps organizations apart", () => {
     await refused(bob.client.call(Ops.connectionsRevoke, { id: aliceConnection.id }));
   });
 
+  test("Bob cannot see or use Alice's sandbox provider key", async () => {
+    await alice.client.call(Ops.accountSetSandboxKey, { provider: "superserve", apiKey: "alice-superserve-key" });
+    const bobs = await bob.client.call(Ops.accountSandboxProviders, {});
+    expect(bobs.filter((provider) => provider.configured || provider.active)).toEqual([]);
+    await refused(bob.client.call(Ops.accountUseSandboxProvider, { provider: "superserve" }), ["precondition_failed"]);
+    const spoof = new T3CloudClient({ baseUrl: harness.url, bearer: bob.bearer, organizationId: aliceOrganization });
+    await refused(spoof.call(Ops.accountSandboxProviders, {}), ["forbidden"]);
+    await refused(spoof.call(Ops.accountUseSandboxProvider, { provider: "superserve" }), ["forbidden"]);
+    await refused(spoof.call(Ops.accountSetSandboxKey, { provider: "superserve", apiKey: "bobs-key-for-alice" }), ["forbidden"]);
+    const alices = await alice.client.call(Ops.accountSandboxProviders, {});
+    expect(alices.filter((provider) => provider.active).map(({ id }) => id)).toEqual(["superserve"]);
+  });
+
   test("Bob cannot act in Alice's organization by naming it", async () => {
     const spoof = new T3CloudClient({ baseUrl: harness.url, bearer: bob.bearer, organizationId: aliceOrganization });
     await refused(spoof.call(Ops.environmentsList, {}), ["forbidden"]);
@@ -275,6 +288,7 @@ describe("secrets stay sealed", () => {
       ...(await db`select * from sandbox_account`),
     ]);
     expect(dump).not.toContain("ghp_alice_secret_value");
+    expect(dump).not.toContain("alice-superserve-key");
     expect(dump).not.toContain("alice-hidden-value");
     expect(dump).not.toContain("test thread");
     expect(dump).toContain("alice-plain");

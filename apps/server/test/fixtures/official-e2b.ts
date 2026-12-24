@@ -80,24 +80,24 @@ export function e2bProvider(options: { domain?: string } = {}): SandboxProvider 
   const tokens = new Map<string, string>();
   const templates = new Map<string, Promise<string>>();
   const limits = new Map<string, { value: Promise<SandboxResources>; expires: number }>();
-  const opts = (account: SandboxAccount) => ({ apiKey: account.apiKey });
+  const opts = (account: SandboxAccount) => ({ apiKey: account.credentials.apiKey! });
   const connect = (account: SandboxAccount, ref: string) =>
     Sandbox.connect(ref, { ...opts(account), timeoutMs: SANDBOX_TIMEOUT_MS });
 
   return {
     root: () => "/t3cloud",
     limits(account) {
-      const key = createHash("sha256").update(account.apiKey).digest("hex");
+      const key = createHash("sha256").update(account.credentials.apiKey!).digest("hex");
       const known = limits.get(key);
       if (known && known.expires > Date.now()) return known.value;
-      const value = readTeamLimits(account.apiKey);
+      const value = readTeamLimits(account.credentials.apiKey!);
       limits.set(key, { value, expires: Date.now() + LIMITS_TTL_MS });
       value.catch(() => limits.delete(key));
       return value;
     },
     prepare(account, base, t3Version, resources, log) {
       const template = templateName(base, resources);
-      const key = `${createHash("sha256").update(account.apiKey).digest("hex")}:${template}`;
+      const key = `${createHash("sha256").update(account.credentials.apiKey!).digest("hex")}:${template}`;
       const known = templates.get(key);
       if (known) return known;
       const ensure = (async () => {
@@ -210,8 +210,7 @@ export function e2bProvider(options: { domain?: string } = {}): SandboxProvider 
       }
       const host = `${port}-${ref}.${domain}`;
       return {
-        http: `https://${host}`,
-        ws: `wss://${host}`,
+        url: `https://${host}`,
         headers: token ? { [TRAFFIC_HEADER]: token } : {},
       };
     },

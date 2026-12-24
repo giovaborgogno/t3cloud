@@ -3,6 +3,7 @@ import * as schema from "@t3cloud/db/schema";
 import { hashToken, newToken } from "../core/usecases.ts";
 import type { Fleet } from "../core/fleet.ts";
 import type { Services } from "../core/services.ts";
+import { endpointUrl } from "../sandbox/endpoint.ts";
 import { askSandbox } from "../sandbox/upstream.ts";
 import { unwrapAssetPath } from "./assets.ts";
 import { descriptor } from "./descriptor.ts";
@@ -234,7 +235,7 @@ export class T3Http {
     if (!own) return notFound();
     const { endpoint, token } = await this.fleet.endpointFor(threadId);
     const search = new URL(request.url).search;
-    const upstream = await askSandbox(`${endpoint.http}/api/orchestration/threads/${encodeURIComponent(threadId)}${rest}${search}`, {
+    const upstream = await askSandbox(endpointUrl(endpoint, `/api/orchestration/threads/${encodeURIComponent(threadId)}${rest}${search}`), {
       headers: {
         ...endpoint.headers,
         authorization: `Bearer ${token}`,
@@ -262,7 +263,7 @@ export class T3Http {
       const value = request.headers.get(name);
       if (value) forwarded[name] = value;
     }
-    const upstream = await askSandbox(`${endpoint.http}${target.upstreamPath}`, {
+    const upstream = await askSandbox(endpointUrl(endpoint, target.upstreamPath), {
       method: request.method,
       headers: forwarded,
       signal: AbortSignal.timeout(THREAD_ROUTE_TIMEOUT_MS),

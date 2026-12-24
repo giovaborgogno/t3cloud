@@ -43,3 +43,21 @@ export function codeForStatus(status: number): SandboxErrorCode {
   if (status === 502 || status === 503) return "unavailable";
   return "provider";
 }
+
+const GRPC_CODES: Record<number, SandboxErrorCode> = {
+  3: "invalid_argument", 4: "timeout", 5: "not_found", 7: "auth", 8: "quota", 14: "unavailable", 16: "auth",
+};
+
+export function codeOfVendorError(error: unknown): SandboxErrorCode | null {
+  if (typeof error !== "object" || error === null) return null;
+  const { name, code, status, statusCode, response } = error as {
+    name?: unknown; code?: unknown; status?: unknown; statusCode?: unknown; response?: { status?: unknown };
+  };
+  for (const answered of [response?.status, statusCode, status])
+    if (typeof answered === "number" && answered >= 400) return codeForStatus(answered);
+  if (typeof code === "number" && GRPC_CODES[code]) return GRPC_CODES[code];
+  if (typeof name !== "string") return null;
+  if (/^(Session|Snapshot)?(NotFound|Expired|Terminated)Error$/.test(name)) return "not_found";
+  if (/^(Missing|Invalid)AuthTokenError$|^(Unauthorized|PermissionDenied|Authentication)Error$/.test(name)) return "auth";
+  return null;
+}

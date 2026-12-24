@@ -14,6 +14,8 @@ export function makeHandlers(svc: Services, auth: Auth, usecases: UseCases): Han
   return {
     "account.get": (actor) => usecases.account(actor),
     "account.setSandboxKey": (actor, input) => usecases.setSandboxKey(actor, input),
+    "account.sandboxProviders": (actor) => usecases.sandboxProviders(actor),
+    "account.useSandboxProvider": (actor, input) => usecases.useSandboxProvider(actor, input),
     "apiKeys.list": (actor) => listKeys(svc, actor),
     "apiKeys.create": async (actor, input) => {
       const created = await auth.api.createApiKey({ body: { name: input.name, userId: actor.userId } });

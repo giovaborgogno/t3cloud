@@ -1,0 +1,216 @@
+import { describe, expect, test } from "bun:test";
+import {
+  fixedSizes, initialResources, networkProblem, offeredSize, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, sizeProblem, type SandboxProviderId,
+} from "@t3cloud/contract";
+import { readConfig } from "../src/config.ts";
+import { endpointUrl, socketUrl } from "../src/sandbox/endpoint.ts";
+import { sandboxGate } from "../src/sandbox/gate.ts";
+import { memoryImages } from "../src/sandbox/image-store.ts";
+import type { SandboxAccount } from "../src/sandbox/provider.ts";
+import { SANDBOX_ENTRIES, SDK_DEFINITIONS } from "../src/sandbox/providers.ts";
+import { bridge, type SdkBinding } from "../src/sandbox/sdk/bridge.ts";
+import { SandboxError } from "../src/sandbox/sdk/errors.ts";
+import { createT3Cloud } from "../src/server.ts";
+import { fakeSdkProvider } from "./fixtures/sdk-provider.ts";
+
+const sdkIds = SANDBOX_PROVIDER_IDS.filter((id): id is Exclude<SandboxProviderId, "e2b"> => id !== "e2b");
+const dummy = { apiKey: `test_${"0123456789abcdef".repeat(3)}`, teamId: "team_test", projectId: "prj_test", workspace: "test" };
+
+describe("the provider registry", () => {
+  test("every provider has an entry with the same name", () => {
+    expect(Object.keys(SANDBOX_ENTRIES).toSorted()).toEqual([...SANDBOX_PROVIDER_IDS].toSorted());
+    for (const id of SANDBOX_PROVIDER_IDS) expect(SANDBOX_ENTRIES[id].label).toBe(SANDBOX_PROVIDERS[id].name);
+  });
+
+  test.each(sdkIds)("%s declares what its adapter really supports", (id) => {
+    const binding = SDK_DEFINITIONS[id].open(dummy, 600_000);
+    expect(binding.hosts ?? "open").toBe(SANDBOX_PROVIDERS[id].network);
+    expect(Boolean(binding.pause ?? binding.sandboxes.pause)).toBe(true);
+    expect(Boolean(binding.resume ?? binding.sandboxes.resume)).toBe(true);
+    expect(Boolean(binding.sandboxes.snapshot)).toBe(true);
+    expect(Boolean(binding.deleteSnapshot ?? binding.sandboxes.deleteSnapshot)).toBe(true);
+  });
+
+  test.each([...SANDBOX_PROVIDER_IDS])("%s starts a new environment at a size it offers", (id) => {
+    const { limits } = SANDBOX_PROVIDERS[id];
+    for (const known of [null, limits]) {
+      const size = initialResources(known, id);
+      expect(sizeProblem(limits, size, id)).toBeNull();
+      expect(size.memoryGb).toBeGreaterThanOrEqual(id === "superserve" ? 4 : 8);
+    }
+  });
+});
+
+describe("sizes", () => {
+  test("a provider with fixed sizes gets the smallest one that is big enough", () => {
+    expect(offeredSize("upstash", null, { cpus: 4, memoryGb: 8, diskGb: 10 })).toEqual({ cpus: 4, memoryGb: 8, diskGb: 20 });
+    expect(offeredSize("upstash", null, { cpus: 2, memoryGb: 16, diskGb: 5 })).toEqual({ cpus: 8, memoryGb: 16, diskGb: 30 });
+    expect(offeredSize("upstash", null, { cpus: 32, memoryGb: 64, diskGb: 100 })).toEqual({ cpus: 8, memoryGb: 16, diskGb: 30 });
+  });
+
+  test("the account's plan hides the sizes above it", () => {
+    const plan = { cpus: 4, memoryGb: 8, diskGb: 32 };
+    expect(fixedSizes("freestyle", plan)!.map((size) => size.memoryGb)).toEqual([4, 8]);
+    expect(offeredSize("freestyle", plan, { cpus: 16, memoryGb: 32, diskGb: 20 }).memoryGb).toBe(8);
+  });
+
+  test("other providers clamp each part to the account", () => {
+    const limits = { cpus: 4, memoryGb: 8, diskGb: 10 };
+    expect(offeredSize("daytona", limits, { cpus: 4, memoryGb: 8, diskGb: 10 })).toEqual({ cpus: 4, memoryGb: 8, diskGb: 10 });
+    expect(offeredSize("daytona", limits, { cpus: 8, memoryGb: 16, diskGb: 25 })).toEqual(limits);
+  });
+
+  test("a refusal names the provider and the sizes to pick from", () => {
+    const refusal = sizeProblem(SANDBOX_PROVIDERS.upstash.limits, { cpus: 1, memoryGb: 1, diskGb: 5 }, "upstash");
+    expect(refusal).toContain("Upstash Box has no sandbox with 1 vCPU");
+    expect(refusal).toContain("8 vCPUs, 16 GB of memory");
+  });
+});
+
+test("a closed network is refused where the provider cannot keep it closed", () => {
+  const limited = (...hosts: string[]) => ({ mode: "limited" as const, hosts });
+  expect(networkProblem("freestyle", { mode: "full", hosts: [] })).toBeNull();
+  expect(networkProblem("freestyle", limited())).toContain("Freestyle cannot limit");
+  expect(networkProblem("daytona", limited("api.example.com"))).toBeNull();
+  expect(networkProblem("daytona", limited("*.example.com"))).toContain("exact host names, not *.example.com");
+  expect(networkProblem("e2b", limited("*.example.com"))).toBeNull();
+});
+
+test("a sandbox URL keeps its own query next to T3's", () => {
+  const signed = { url: "https://box.example.com/?token=abc" };
+  expect(endpointUrl(signed, "/api/health")).toBe("https://box.example.com/api/health?token=abc");
+  expect(endpointUrl(signed, "/ws?wsToken=x")).toBe("https://box.example.com/ws?wsToken=x&token=abc");
+  expect(socketUrl({ url: "https://box.example.com/p/3773/" }, "/ws")).toBe("wss://box.example.com/p/3773/ws");
+  expect(socketUrl({ url: "http://127.0.0.1:9000" }, "/ws")).toBe("ws://127.0.0.1:9000/ws");
+});
+
+describe("the deployment's provider", () => {
+  test("E2B is the default and each provider reads its own variables", () => {
+    expect(readConfig({ E2B_API_KEY: "e2b_key" })).toMatchObject({ sandboxProvider: "e2b", deploymentCredentials: { apiKey: "e2b_key" } });
+    expect(readConfig({ T3CLOUD_SANDBOX: "daytona", E2B_API_KEY: "e2b_key" }).deploymentCredentials).toBeNull();
+    expect(readConfig({ T3CLOUD_SANDBOX: "daytona", DAYTONA_API_KEY: "dtn" }).deploymentCredentials).toEqual({ apiKey: "dtn" });
+    expect(readConfig({ T3CLOUD_SANDBOX: "vercel", VERCEL_TOKEN: "t", VERCEL_TEAM_ID: "team" }).deploymentCredentials).toBeNull();
+    expect(readConfig({ T3CLOUD_SANDBOX: "vercel", VERCEL_TOKEN: "t", VERCEL_TEAM_ID: "team", VERCEL_PROJECT_ID: "prj" }).deploymentCredentials)
+      .toEqual({ apiKey: "t", teamId: "team", projectId: "prj" });
+    expect(readConfig({ T3CLOUD_SANDBOX: "docker" }).deploymentCredentials).toEqual({});
+  });
+
+  test("an unknown provider stops the server with the list of valid ones", () => {
+    expect(() => readConfig({ T3CLOUD_SANDBOX: "sandboxer" })).toThrow(/e2b, daytona/);
+  });
+
+  test("Docker is refused when anyone may sign up", async () => {
+    const env = { T3CLOUD_MASTER_KEY: "a-master-key-for-tests-0123456789abcdef", T3CLOUD_SANDBOX: "docker", T3CLOUD_SIGNUP: "open" };
+    await expect(createT3Cloud(readConfig(env))).rejects.toThrow(/docker/i);
+  });
+});
+
+describe("the bridge to the SDK", () => {
+  const account: SandboxAccount = { provider: "daytona", credentials: { apiKey: "secret-key-123456" } };
+  const size = { cpus: 2, memoryGb: 4, diskGb: 10 };
+  const template = (name: string, allowOut: string[] | null = null) =>
+    ({ source: { kind: "template" as const, name }, metadata: { t3cloud: "build" }, network: { allowOut }, resources: size });
+  const start = (extra: Partial<SdkBinding> = {}) => {
+    const fake = fakeSdkProvider();
+    const images = memoryImages();
+    const open = () => sandboxGate({
+      daytona: {
+        label: "Fake",
+        root: () => "/t3cloud",
+        open: bridge({ label: "Fake", open: () => ({ sandboxes: fake.provider, hosts: "names", limits: async () => size, ...extra }) }),
+      },
+    }, images);
+    return { fake, gate: open(), open };
+  };
+  const prepare = (gate: ReturnType<typeof sandboxGate>) => gate.prepare(account, "base", "0.1.0", size, () => undefined);
+  const refusal = (work: Promise<unknown>) => work.then(() => { throw new Error("it worked"); }, (error: unknown) => error as SandboxError);
+
+  test("an image is built once, kept across restarts, and its builder is removed", async () => {
+    const { fake, gate, open } = start();
+    const name = await prepare(gate);
+    expect(fake.sandboxes.size).toBe(0);
+    expect(fake.snapshots.size).toBe(1);
+    expect(await prepare(open())).toBe(name);
+    expect(fake.calls.filter((call) => call === "snapshot")).toHaveLength(1);
+    const ref = await gate.create(account, template(name));
+    expect(fake.created.at(-1)).toMatchObject({ from: [...fake.snapshots][0], labels: { t3cloud: "build" }, network: "all", ports: [3773] });
+    expect(await gate.state(account, ref)).toBe("running");
+  });
+
+  test("a failed image step leaves no builder and no image", async () => {
+    const { fake, gate } = start();
+    fake.exec = () => ({ exitCode: 1, output: "npm exploded" });
+    expect((await refusal(prepare(gate))).message).toContain("npm exploded");
+    expect(fake.sandboxes.size).toBe(0);
+    expect(fake.snapshots.size).toBe(0);
+  });
+
+  test("an image deleted at the provider is forgotten and built again", async () => {
+    const { fake, gate } = start();
+    const name = await prepare(gate);
+    fake.snapshots.clear();
+    expect(await refusal(gate.create(account, template(name)))).toMatchObject({ code: "not_found" });
+    await prepare(gate);
+    expect(fake.snapshots.size).toBe(1);
+    await gate.create(account, template(name));
+  });
+
+  test("a sandbox that fails to finish starting is removed", async () => {
+    const working = start();
+    const name = await prepare(working.gate);
+    let ready = true;
+    const { fake, gate } = start({ afterCreate: async () => { if (!ready) throw new Error("no disk"); } });
+    await prepare(gate);
+    ready = false;
+    expect((await refusal(gate.create(account, template(name)))).message).toContain("no disk");
+    expect(fake.sandboxes.size).toBe(0);
+  });
+
+  test("a command that times out never removes the sandbox", async () => {
+    const { fake, gate } = start();
+    const ref = await gate.create(account, template(await prepare(gate)));
+    fake.exec = () => ({ exitCode: null, timedOut: true });
+    expect(await refusal(gate.exec(account, ref, "sleep 100", { timeoutMs: 1000 }))).toMatchObject({ code: "timeout", sandboxId: ref });
+    fake.exec = () => ({ exitCode: null });
+    expect(await refusal(gate.exec(account, ref, "true"))).toMatchObject({ code: "outcome_unknown" });
+    expect(fake.sandboxes.has(ref)).toBe(true);
+  });
+
+  test("a network the provider cannot enforce never starts a sandbox", async () => {
+    const names = start();
+    const name = await prepare(names.gate);
+    const before = names.fake.created.length;
+    expect((await refusal(names.gate.create(account, template(name, ["*.npmjs.org"])))).message).toContain("not *.npmjs.org");
+    await names.gate.create(account, template(name, ["github.com"]));
+    expect(names.fake.created.at(-1)).toMatchObject({ network: { allow: ["github.com"] } });
+    expect(names.fake.created).toHaveLength(before + 1);
+    const open = start({ hosts: undefined });
+    await prepare(open.gate);
+    const created = open.fake.created.length;
+    expect((await refusal(open.gate.create(account, template(name, [])))).message).toContain("cannot limit");
+    expect(open.fake.created).toHaveLength(created);
+  });
+
+  test("pausing, resuming and removing twice are harmless", async () => {
+    const { fake, gate } = start();
+    const ref = await gate.create(account, template(await prepare(gate)));
+    await gate.pause(account, ref);
+    await gate.pause(account, ref);
+    expect(await gate.state(account, ref)).toBe("paused");
+    await gate.resume(account, ref);
+    await gate.resume(account, ref);
+    expect(await gate.state(account, ref)).toBe("running");
+    expect(fake.calls.filter((call) => call === "pause" || call === "resume")).toEqual(["pause", "resume"]);
+    await gate.kill(account, ref);
+    await gate.kill(account, ref);
+    expect(await gate.state(account, ref)).toBe("gone");
+  });
+
+  test("an error never shows the key", async () => {
+    const { fake, gate } = start();
+    fake.fail = Object.assign(new Error("bad key secret-key-123456"), { status: 401 });
+    const error = await refusal(gate.list(account));
+    expect(error).toMatchObject({ code: "auth", provider: "Fake" });
+    expect(error.message).toBe("Fake: bad key [redacted]");
+  });
+});

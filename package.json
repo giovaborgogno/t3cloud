@@ -21,6 +21,9 @@
     "t3:check": "bun run scripts/t3-vendor.ts --check",
     "t3:inventory": "bun run scripts/t3-inventory.ts"
   },
+  "overrides": {
+    "zod": "4.6.7"
+  },
   "devDependencies": {
     "@types/bun": "^1.4.5",
     "typescript": "5.9.3"

@@ -16,6 +16,8 @@ import {
   ProviderKind,
   RepositoryInput,
   Resources,
+  SandboxProvider,
+  SandboxProviderOut,
   SetupScript,
   Thread,
   VariableInput,
@@ -28,7 +30,7 @@ export const accountGet = operation({
   id: "account.get",
   summary: "Show who you are signed in as and your organization",
   description:
-    "Returns the signed-in person, the organization the call acts on, whether a sandbox account (an E2B API key) is set, and the largest sandbox that account may run.",
+    "Returns the signed-in person, the organization the call acts on, which sandbox provider is in use and whether it has a key, and the largest sandbox that account may run.",
   method: "GET",
   path: "/account",
   input: Schema.Struct({}),
@@ -38,17 +40,52 @@ export const accountGet = operation({
   mcp: { readOnly: true },
 });
 
+const AccountPart = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_.-]{1,128}$/));
+
 export const accountSetSandboxKey = operation({
   id: "account.setSandboxKey",
-  summary: "Set the E2B API key sandboxes run on",
+  summary: "Set the sandbox provider key that sandboxes run on",
   description:
-    "Stores the organization's E2B API key, encrypted. Builds and threads run on this account. The key is checked with E2B before it is saved and can never be read back.",
+    "Stores the organization's key for a sandbox provider, encrypted, and starts using that provider. New builds and threads run on it; existing threads stay where they are. The key is checked with the provider before it is saved and can never be read back. The provider defaults to e2b. Vercel also needs teamId and projectId, and Buddy needs workspace.",
   method: "POST",
   path: "/account/sandbox-key",
-  input: Schema.Struct({ apiKey: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(512)) }),
+  input: Schema.Struct({
+    apiKey: Schema.String.check(Schema.isMinLength(8), Schema.isMaxLength(512)),
+    provider: Schema.optionalKey(SandboxProvider),
+    teamId: Schema.optionalKey(AccountPart),
+    projectId: Schema.optionalKey(AccountPart),
+    workspace: Schema.optionalKey(AccountPart),
+  }),
   output: Ok,
   permission: "organization:admin",
   cli: { args: ["apiKey"] },
+  mcp: { idempotent: true },
+});
+
+export const accountSandboxProviders = operation({
+  id: "account.sandboxProviders",
+  summary: "List the sandbox providers t3cloud can use",
+  description: "Lists every sandbox provider with what it needs, the sizes it offers, what it cannot do, and which one your organization uses.",
+  method: "GET",
+  path: "/account/sandbox-providers",
+  input: Schema.Struct({}),
+  output: Schema.Array(SandboxProviderOut),
+  permission: "organization:read",
+  cli: {},
+  mcp: { readOnly: true },
+});
+
+export const accountUseSandboxProvider = operation({
+  id: "account.useSandboxProvider",
+  summary: "Switch to another sandbox provider that already has a key",
+  description:
+    "New builds and threads run on this provider from now on, and every environment is built again there. Existing threads stay on the provider they started on.",
+  method: "POST",
+  path: "/account/sandbox-provider",
+  input: Schema.Struct({ provider: SandboxProvider }),
+  output: Ok,
+  permission: "organization:admin",
+  cli: { args: ["provider"] },
   mcp: { idempotent: true },
 });
 
@@ -486,6 +523,8 @@ export const repositoriesAvailable = operation({
 export const operations = [
   accountGet,
   accountSetSandboxKey,
+  accountSandboxProviders,
+  accountUseSandboxProvider,
   apiKeysList,
   apiKeysCreate,
   apiKeysDelete,

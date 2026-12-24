@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { SandboxProviderId } from "@t3cloud/contract";
 import { DEFAULT_RESOURCES } from "@t3cloud/contract/sizes";
 import {
   bigserial,
@@ -7,6 +8,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -63,13 +65,34 @@ export const organizationKey = pgTable("organization_key", {
   rotatedAt: timestamp("rotated_at", { withTimezone: true }),
 });
 
-export const sandboxAccount = pgTable("sandbox_account", {
-  organizationId: organizationId().primaryKey(),
-  provider: text("provider").$type<"e2b">().notNull().default("e2b"),
-  apiKey: text("api_key").notNull(),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-});
+export type SandboxHost = SandboxProviderId | "local";
+
+export const sandboxAccount = pgTable(
+  "sandbox_account",
+  {
+    organizationId: organizationId(),
+    provider: text("provider").$type<SandboxProviderId>().notNull().default("e2b"),
+    credentials: text("api_key").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.provider] }),
+    uniqueIndex("sandbox_account_active_uidx").on(table.organizationId).where(sql`${table.active}`),
+  ],
+);
+
+export const sandboxImage = pgTable(
+  "sandbox_image",
+  {
+    account: text("account").notNull(),
+    name: text("name").notNull(),
+    snapshotId: text("snapshot_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [primaryKey({ columns: [table.account, table.name] })],
+);
 
 export const githubAccount = pgTable(
   "github_account",
@@ -163,6 +186,7 @@ export const build = pgTable(
     number: integer("number").notNull(),
     status: text("status").$type<BuildStatus>().notNull().default("queued"),
     settings: jsonb("settings").$type<BuildSettings>().notNull(),
+    sandboxProvider: text("sandbox_provider").$type<SandboxHost>().notNull().default("e2b"),
     snapshotRef: text("snapshot_ref"),
     templateRef: text("template_ref"),
     t3Version: text("t3_version"),
@@ -277,6 +301,7 @@ export const sandbox = pgTable(
     organizationId: organizationId(),
     threadId: text("thread_id").references(() => thread.id, { onDelete: "set null" }),
     buildId: text("build_id").references(() => build.id, { onDelete: "set null" }),
+    sandboxProvider: text("sandbox_provider").$type<SandboxHost>().notNull().default("e2b"),
     providerRef: text("provider_ref"),
     root: text("root").notNull(),
     state: text("state").$type<SandboxState>().notNull().default("starting"),

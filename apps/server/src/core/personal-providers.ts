@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { environment, providerAccount } from "@t3cloud/db/schema";
 import { execOk, installScripts, launcherProfile, replaceSecretFile } from "../sandbox/commands.ts";
 import type { SandboxAccount } from "../sandbox/provider.ts";
-import { shellQuote } from "../sandbox/upstream.ts";
+import { shellQuote } from "../sandbox/shell-quote.ts";
 import { purpose } from "../vault/vault.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
 import { claudePrefix, ProviderLogin, type ClaudeLogin, type Lease } from "./provider-login.ts";

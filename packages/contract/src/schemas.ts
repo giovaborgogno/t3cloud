@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { SANDBOX_PROVIDER_IDS } from "./sandbox-providers.ts";
 import { SandboxLimits } from "./sizes.ts";
 
 const pattern = (regex: RegExp, message: string) =>
@@ -133,7 +134,7 @@ export const Resources = Schema.Struct({
   diskGb: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })),
 }).annotate({
   description:
-    "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused.",
+    "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused.",
 });
 
 export const Environment = Schema.Struct({
@@ -190,11 +191,36 @@ export const ApiKey = Schema.Struct({
   createdAt: Timestamp,
 });
 
+export const SandboxProvider = Schema.Literals(SANDBOX_PROVIDER_IDS);
+
+const SandboxSizeOut = Schema.Struct({ cpus: Schema.Int, memoryGb: Schema.Int, diskGb: Schema.Int });
+
+export const SandboxProviderOut = Schema.Struct({
+  id: SandboxProvider,
+  name: Schema.String,
+  website: Schema.String,
+  keyUrl: Schema.NullOr(Schema.String),
+  credentials: Schema.Array(Schema.Struct({ name: Schema.String, label: Schema.String })),
+  configured: Schema.Boolean.annotate({ description: "Whether this organization can run sandboxes here without giving a key." }),
+  active: Schema.Boolean.annotate({ description: "Whether new builds and threads run here." }),
+  tested: Schema.Boolean.annotate({ description: "False when nobody has run t3cloud on this provider's real service yet." }),
+  largest: SandboxSizeOut.annotate({ description: "The largest sandbox the provider offers on any plan." }),
+  sizes: Schema.NullOr(Schema.Array(SandboxSizeOut)).annotate({ description: "The only sizes it offers, or null when vCPUs, memory and disk are chosen separately." }),
+  network: Schema.Literals(["wildcards", "names", "open"]).annotate({
+    description: "Whether an environment can limit the internet: with host names and wildcards, with exact host names, or not at all.",
+  }),
+  preview: Schema.Literals(["private", "public"]).annotate({
+    description: "Whether the provider protects the sandbox's URL. A public one is protected only by T3 Code's own sign-in.",
+  }),
+  sleep: Schema.Literals(["memory", "disk"]).annotate({ description: "What a sleeping sandbox keeps: its running processes, or only its files." }),
+  notes: Schema.Array(Schema.String),
+});
+
 export const Account = Schema.Struct({
   user: Schema.Struct({ id: Id, email: Schema.String, name: Schema.String }),
   organization: Schema.Struct({ id: Id, name: Schema.String }),
   sandboxAccount: Schema.Struct({
-    provider: Schema.Literal("e2b"),
+    provider: SandboxProvider,
     configured: Schema.Boolean,
     fromDeployment: Schema.Boolean,
     limits: Schema.NullOr(SandboxLimits),

@@ -1,6 +1,6 @@
 import type { ExecOptions, SandboxAccount, SandboxProvider } from "./provider.ts";
 import { SandboxCommandFailed } from "./provider.ts";
-import { shellQuote } from "./upstream.ts";
+import { shellQuote } from "./shell-quote.ts";
 
 export async function execOk(
   provider: SandboxProvider,

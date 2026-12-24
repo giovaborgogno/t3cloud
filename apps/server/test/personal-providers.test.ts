@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import { LOCAL_ACCOUNT } from "../src/sandbox/provider.ts";
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ test("one private login serves two T3 launches with one renewal per account and 
     const rows = await db.$client`select secret from provider_account`;
     expect(rows).toHaveLength(2);
     expect(JSON.stringify(rows)).not.toMatch(/sk-ant-|private-refresh|mock\./);
-    const local = { provider: "local", apiKey: "" } as const;
+    const local = LOCAL_ACCOUNT;
     const list = () => sandbox.list(local);
     const setups = (await list()).filter((s) => s.metadata.t3cloud === "provider");
     expect(setups).toHaveLength(0);

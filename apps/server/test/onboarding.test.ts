@@ -6,13 +6,13 @@ test("the first valid key starts a pending environment once, including upgrades 
   const harness = await startHarness({ T3CLOUD_SANDBOX: "e2b", T3CLOUD_ALLOWED_EMAILS: "first@example.com,legacy@example.com" });
   const { provider, db } = harness.t3cloud.services;
   const attempts: string[] = [];
-  provider.list = async ({ apiKey }) => {
+  provider.list = async ({ credentials: { apiKey } }) => {
     if (apiKey === "invalid-key") throw new Error("refused");
     return [];
   };
   provider.limits = async () => ({ cpus: 2, memoryGb: 4, diskGb: 10 });
-  provider.prepare = async ({ apiKey }) => {
-    attempts.push(apiKey);
+  provider.prepare = async ({ credentials: { apiKey } }) => {
+    attempts.push(apiKey!);
     throw new Error("Stop the test before creating a sandbox");
   };
   try {

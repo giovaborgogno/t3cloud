@@ -2,7 +2,7 @@ import type { McpServerTransport } from "@t3tools/contracts/agentTools";
 import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { execOk } from "../sandbox/commands.ts";
 import type { SandboxAccount, SandboxProvider } from "../sandbox/provider.ts";
-import { shellQuote } from "../sandbox/upstream.ts";
+import { shellQuote } from "../sandbox/shell-quote.ts";
 import { serversIn } from "./mcp-servers.ts";
 import { grantKey, type McpLease, type McpSignIns } from "./mcp-sign-in.ts";
 

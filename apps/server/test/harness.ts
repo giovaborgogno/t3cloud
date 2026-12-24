@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { T3CloudClient } from "@t3cloud/contract";
 import { readConfig, type Config } from "../src/config.ts";
+import { LOCAL_ACCOUNT } from "../src/sandbox/provider.ts";
 import { createT3Cloud, serve, type T3Cloud } from "../src/server.ts";
 
 const ADMIN_URL = process.env.T3CLOUD_TEST_ADMIN_URL ?? "postgres://t3cloud:t3cloud@127.0.0.1:5433/t3cloud";
@@ -87,8 +88,8 @@ export async function startHarness(overrides: Record<string, string> = {}): Prom
     close: async () => {
       await Effect.runPromise(Fiber.interrupt(fiber));
       if (config.sandboxProvider === "local")
-        for (const sandbox of await t3cloud.services.provider.list({ provider: "local", apiKey: "" }))
-          await t3cloud.services.provider.kill({ provider: "local", apiKey: "" }, sandbox.ref).catch(() => undefined);
+        for (const sandbox of await t3cloud.services.provider.list(LOCAL_ACCOUNT))
+          await t3cloud.services.provider.kill(LOCAL_ACCOUNT, sandbox.ref).catch(() => undefined);
       await t3cloud.stop();
       rmSync(sandboxes, { recursive: true, force: true });
       const admin = new SQL(ADMIN_URL);

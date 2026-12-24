@@ -62,7 +62,7 @@
       "get": {
         "operationId": "account.get",
         "summary": "Show who you are signed in as and your organization",
-        "description": "Returns the signed-in person, the organization the call acts on, whether a sandbox account (an E2B API key) is set, and the largest sandbox that account may run.",
+        "description": "Returns the signed-in person, the organization the call acts on, which sandbox provider is in use and whether it has a key, and the largest sandbox that account may run.",
         "x-t3cloud-permission": "organization:read",
         "parameters": [],
         "responses": {
@@ -120,7 +120,20 @@
                         "provider": {
                           "type": "string",
                           "enum": [
-                            "e2b"
+                            "e2b",
+                            "daytona",
+                            "freestyle",
+                            "upstash",
+                            "vercel",
+                            "superserve",
+                            "tenki",
+                            "boxd",
+                            "agent37",
+                            "styne",
+                            "maritime",
+                            "instabox",
+                            "buddy",
+                            "docker"
                           ]
                         },
                         "configured": {
@@ -156,7 +169,7 @@
                                 "diskGb"
                               ],
                               "additionalProperties": true,
-                              "description": "The largest sandbox the organization's E2B team may run, as E2B reports it for the team's key."
+                              "description": "The largest sandbox the organization's account at the sandbox provider may run, as far as the provider reports it."
                             },
                             {
                               "type": "null"
@@ -269,8 +282,8 @@
     "/t3cloud/v1/account/sandbox-key": {
       "post": {
         "operationId": "account.setSandboxKey",
-        "summary": "Set the E2B API key sandboxes run on",
-        "description": "Stores the organization's E2B API key, encrypted. Builds and threads run on this account. The key is checked with E2B before it is saved and can never be read back.",
+        "summary": "Set the sandbox provider key that sandboxes run on",
+        "description": "Stores the organization's key for a sandbox provider, encrypted, and starts using that provider. New builds and threads run on it; existing threads stay where they are. The key is checked with the provider before it is saved and can never be read back. The provider defaults to e2b. Vercel also needs teamId and projectId, and Buddy needs workspace.",
         "x-t3cloud-permission": "organization:admin",
         "parameters": [],
         "requestBody": {
@@ -285,10 +298,473 @@
                     "type": "string",
                     "minLength": 4,
                     "maxLength": 512
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "e2b",
+                      "daytona",
+                      "freestyle",
+                      "upstash",
+                      "vercel",
+                      "superserve",
+                      "tenki",
+                      "boxd",
+                      "agent37",
+                      "styne",
+                      "maritime",
+                      "instabox",
+                      "buddy",
+                      "docker"
+                    ]
+                  },
+                  "teamId": {
+                    "type": "string"
+                  },
+                  "projectId": {
+                    "type": "string"
+                  },
+                  "workspace": {
+                    "type": "string"
                   }
                 },
                 "required": [
                   "apiKey"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/t3cloud/v1/account/sandbox-providers": {
+      "get": {
+        "operationId": "account.sandboxProviders",
+        "summary": "List the sandbox providers t3cloud can use",
+        "description": "Lists every sandbox provider with what it needs, the sizes it offers, what it cannot do, and which one your organization uses.",
+        "x-t3cloud-permission": "organization:read",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "enum": [
+                          "e2b",
+                          "daytona",
+                          "freestyle",
+                          "upstash",
+                          "vercel",
+                          "superserve",
+                          "tenki",
+                          "boxd",
+                          "agent37",
+                          "styne",
+                          "maritime",
+                          "instabox",
+                          "buddy",
+                          "docker"
+                        ]
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "website": {
+                        "type": "string"
+                      },
+                      "keyUrl": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "credentials": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "label"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
+                      "configured": {
+                        "type": "boolean",
+                        "description": "Whether this organization can run sandboxes here without giving a key."
+                      },
+                      "active": {
+                        "type": "boolean",
+                        "description": "Whether new builds and threads run here."
+                      },
+                      "tested": {
+                        "type": "boolean",
+                        "description": "False when nobody has run t3cloud on this provider's real service yet."
+                      },
+                      "largest": {
+                        "type": "object",
+                        "properties": {
+                          "cpus": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "memoryGb": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "diskGb": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "cpus",
+                          "memoryGb",
+                          "diskGb"
+                        ],
+                        "additionalProperties": true,
+                        "description": "The largest sandbox the provider offers on any plan."
+                      },
+                      "sizes": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "cpus": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "memoryGb": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "diskGb": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "cpus",
+                                "memoryGb",
+                                "diskGb"
+                              ],
+                              "additionalProperties": true
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The only sizes it offers, or null when vCPUs, memory and disk are chosen separately."
+                      },
+                      "network": {
+                        "type": "string",
+                        "enum": [
+                          "wildcards",
+                          "names",
+                          "open"
+                        ],
+                        "description": "Whether an environment can limit the internet: with host names and wildcards, with exact host names, or not at all."
+                      },
+                      "preview": {
+                        "type": "string",
+                        "enum": [
+                          "private",
+                          "public"
+                        ],
+                        "description": "Whether the provider protects the sandbox's URL. A public one is protected only by T3 Code's own sign-in."
+                      },
+                      "sleep": {
+                        "type": "string",
+                        "enum": [
+                          "memory",
+                          "disk"
+                        ],
+                        "description": "What a sleeping sandbox keeps: its running processes, or only its files."
+                      },
+                      "notes": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "website",
+                      "keyUrl",
+                      "credentials",
+                      "configured",
+                      "active",
+                      "tested",
+                      "largest",
+                      "sizes",
+                      "network",
+                      "preview",
+                      "sleep",
+                      "notes"
+                    ],
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/t3cloud/v1/account/sandbox-provider": {
+      "post": {
+        "operationId": "account.useSandboxProvider",
+        "summary": "Switch to another sandbox provider that already has a key",
+        "description": "New builds and threads run on this provider from now on, and every environment is built again there. Existing threads stay on the provider they started on.",
+        "x-t3cloud-permission": "organization:admin",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "e2b",
+                      "daytona",
+                      "freestyle",
+                      "upstash",
+                      "vercel",
+                      "superserve",
+                      "tenki",
+                      "boxd",
+                      "agent37",
+                      "styne",
+                      "maritime",
+                      "instabox",
+                      "buddy",
+                      "docker"
+                    ]
+                  }
+                },
+                "required": [
+                  "provider"
                 ],
                 "additionalProperties": false
               }
@@ -1573,7 +2049,7 @@
                       "diskGb"
                     ],
                     "additionalProperties": true,
-                    "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused."
+                    "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused."
                   }
                 },
                 "required": [
@@ -1819,7 +2295,7 @@
                         "diskGb"
                       ],
                       "additionalProperties": true,
-                      "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused."
+                      "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused."
                     },
                     "readyBuild": {
                       "anyOf": [
@@ -2243,7 +2719,7 @@
                         "diskGb"
                       ],
                       "additionalProperties": true,
-                      "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused."
+                      "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused."
                     },
                     "readyBuild": {
                       "anyOf": [
@@ -2570,7 +3046,7 @@
                       "diskGb"
                     ],
                     "additionalProperties": true,
-                    "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused."
+                    "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused."
                   }
                 },
                 "required": [],
@@ -2814,7 +3290,7 @@
                         "diskGb"
                       ],
                       "additionalProperties": true,
-                      "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's E2B team may run (account.get lists its limits); a larger size is refused."
+                      "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused."
                     },
                     "readyBuild": {
                       "anyOf": [

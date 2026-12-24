@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { isSandboxProviderId, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, type SandboxProviderId } from "@t3cloud/contract";
 
 const BUILT_WEB = new URL("../../web/dist", import.meta.url).pathname;
 
@@ -17,10 +18,10 @@ export interface Config {
   readonly github: { clientId: string; clientSecret: string } | null;
   readonly githubAppVisibility: "private" | "public";
   readonly githubApp: { clientId: string; clientSecret: string; privateKey: string } | null;
-  readonly sandboxProvider: "e2b" | "local";
+  readonly sandboxProvider: SandboxProviderId | "local";
   readonly personalProviders: boolean;
-  readonly deploymentE2bKey: string | null;
-  readonly e2bTemplate: string;
+  readonly deploymentCredentials: Readonly<Record<string, string>> | null;
+  readonly imageBase: string;
   readonly localSandboxBase: string;
   readonly t3Version: string;
   readonly webRoot: string | null;
@@ -29,6 +30,18 @@ export interface Config {
 
 const pair = (id: string | undefined, secret: string | undefined) =>
   id && secret ? { clientId: id, clientSecret: secret } : null;
+
+function readSandboxProvider(value: string | undefined): Config["sandboxProvider"] {
+  const provider = value?.trim() || "e2b";
+  if (provider === "local" || isSandboxProviderId(provider)) return provider;
+  throw new Error(`T3CLOUD_SANDBOX must be local or one of ${SANDBOX_PROVIDER_IDS.join(", ")}.`);
+}
+
+function readSandboxCredentials(provider: Config["sandboxProvider"], env: Record<string, string | undefined>) {
+  if (provider === "local") return null;
+  const values = SANDBOX_PROVIDERS[provider].credentials.map((field) => [field.name, env[field.env]?.trim() ?? ""] as const);
+  return values.every(([, value]) => value) ? Object.fromEntries(values) : null;
+}
 
 export function readConfig(env: Record<string, string | undefined> = process.env): Config {
   const port = Number(env.PORT ?? 8787);
@@ -40,6 +53,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
   ].map((value) => value?.trim() || undefined);
   if ((appClientId || appClientSecret || appPrivateKey) && !(appClientId && appClientSecret && appPrivateKey))
     throw new Error("Set T3CLOUD_GITHUB_APP_CLIENT_ID, T3CLOUD_GITHUB_APP_CLIENT_SECRET and T3CLOUD_GITHUB_APP_PRIVATE_KEY together.");
+  const sandboxProvider = readSandboxProvider(env.T3CLOUD_SANDBOX);
   return {
     githubAppVisibility,
     githubApp: appClientId && appClientSecret && appPrivateKey
@@ -58,10 +72,10 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     passwordLogin: env.T3CLOUD_PASSWORD_LOGIN === "1",
     google: pair(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
     github: pair(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET),
-    sandboxProvider: env.T3CLOUD_SANDBOX === "local" ? "local" : "e2b",
+    sandboxProvider,
     personalProviders: env.T3CLOUD_PERSONAL_PROVIDERS === "1",
-    deploymentE2bKey: env.E2B_API_KEY || null,
-    e2bTemplate: env.T3CLOUD_E2B_TEMPLATE ?? `t3cloud-t3-${T3_VERSION.replace(/[^a-z0-9]+/g, "-")}`,
+    deploymentCredentials: readSandboxCredentials(sandboxProvider, env),
+    imageBase: env.T3CLOUD_E2B_TEMPLATE ?? `t3cloud-t3-${T3_VERSION.replace(/[^a-z0-9]+/g, "-")}`,
     localSandboxBase: env.T3CLOUD_LOCAL_SANDBOX_DIR ?? "/tmp/t3cloud-local-sandboxes",
     t3Version: T3_VERSION,
     webRoot: env.T3CLOUD_WEB_ROOT ?? (existsSync(BUILT_WEB) ? BUILT_WEB : null),

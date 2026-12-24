@@ -79,7 +79,7 @@ export function e2b(options: AdapterOptions): SandboxAdapter {
     planes: {
       api: {
         baseUrl: () => process.env.E2B_API_URL || `https://api.${domain}`,
-        credentials: () => ({ "x-api-key": options.apiKey }),
+        credentials: () => ({ "x-api-key": options.credentials.apiKey ?? "" }),
         retriesWrites: true,
       },
       envd: {

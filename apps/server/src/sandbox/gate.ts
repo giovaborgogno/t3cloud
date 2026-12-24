@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { imageName, sandboxImage } from "./image.ts";
+import { memoryImages, type ImageStores } from "./image-store.ts";
 import type { ExecResult, SandboxAccount, SandboxProvider, SandboxResources } from "./provider.ts";
 import type { AdapterOptions, SandboxAdapter } from "./sdk/adapter.ts";
+import { isNotFound } from "./sdk/errors.ts";
 
 export interface GateEntry {
   readonly label: string;
@@ -23,7 +25,10 @@ const COMMAND_TIMEOUT_MS = 10 * 60_000;
 const LIMITS_TTL_MS = 10 * 60_000;
 const MAX_OUTPUT_CHARS = 16 * 1024 * 1024;
 
-export function sandboxGate(entries: GateEntries): SandboxProvider {
+const fingerprint = ({ provider, credentials }: SandboxAccount) =>
+  `${provider}:${createHash("sha256").update(JSON.stringify(Object.entries(credentials).sort(([a], [b]) => (a < b ? -1 : 1)))).digest("hex")}`;
+
+export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryImages()): SandboxProvider {
   const accounts = new Map<string, Opened>();
 
   const entryFor = (account: SandboxAccount) => {
@@ -33,12 +38,15 @@ export function sandboxGate(entries: GateEntries): SandboxProvider {
   };
 
   const opened = (account: SandboxAccount) => {
-    const key = `${account.provider}:${createHash("sha256").update(account.apiKey).digest("hex")}`;
+    const key = fingerprint(account);
     const known = accounts.get(key);
     if (known) return known;
     const { label, open } = entryFor(account);
     const fresh: Opened = {
-      label, adapter: open({ apiKey: account.apiKey, pauseAfterMs: PAUSE_AFTER_MS }), images: new Map(), limits: null,
+      label,
+      adapter: open({ credentials: account.credentials, pauseAfterMs: PAUSE_AFTER_MS, images: stores(key) }),
+      images: new Map(),
+      limits: null,
     };
     accounts.set(key, fresh);
     return fresh;
@@ -76,7 +84,15 @@ export function sandboxGate(entries: GateEntries): SandboxProvider {
       return ensure;
     },
     async create(account, spec) {
-      return adapterOf(account).create({ source: spec.source, labels: spec.metadata, allowOut: spec.network.allowOut });
+      const { adapter, images } = opened(account);
+      try {
+        return await adapter.create({
+          source: spec.source, resources: spec.resources, labels: spec.metadata, allowOut: spec.network.allowOut,
+        });
+      } catch (error) {
+        if (spec.source.kind === "template" && isNotFound(error)) images.delete(spec.source.name);
+        throw error;
+      }
     },
     async exec(account, ref, command, options = {}): Promise<ExecResult> {
       const output = { stdout: "", stderr: "" };
@@ -101,8 +117,7 @@ export function sandboxGate(entries: GateEntries): SandboxProvider {
     state: async (account, ref) => adapterOf(account).state(ref),
     keepAlive: async (account, ref) => adapterOf(account).keepRunning(ref),
     async endpoint(account, ref, port) {
-      const { url, headers } = await adapterOf(account).preview(ref, port);
-      return { http: url, ws: url.replace(/^http/, "ws"), headers };
+      return adapterOf(account).preview(ref, port);
     },
     list: async (account) => adapterOf(account).list(),
   };
