@@ -2,7 +2,8 @@
 
 Use the [Railway CLI](https://docs.railway.com/cli/installation) and Bun from the root of
 this checkout. The [Railway configuration](../.railway/railway.ts) creates one service,
-named `berth`, and Postgres. t3cloud uses the Railway domain for HTTPS and T3 WebSockets. Keep one replica
+named `berth`, and Postgres. The [template](../.railway/template.ts) is the same service with
+password sign-in already on. t3cloud uses the Railway domain for HTTPS and T3 WebSockets. Keep one replica
 and one t3cloud deployment per database.
 
 ## 1. Create an empty project
@@ -23,7 +24,22 @@ Save the generated domain. The service has no source yet. The first upload happe
 configure sign-in. The project generates a master key once. Back up `BERTH_MASTER_KEY` privately
 and separately from Postgres. Restoring an existing database requires its original key.
 
-## 2. Restrict sign-in to your GitHub account
+## 2. Choose how to sign in
+
+The short way is a password. Set these on the `berth` service, then go to step 3.
+
+| Variable | Value |
+| --- | --- |
+| `BERTH_ALLOWED_EMAILS` | Your email, plus anyone else you want to let in, separated by commas |
+| `BERTH_PASSWORD_LOGIN` | `1` |
+| `BERTH_SIGNUP` | `closed` |
+
+Open the site and choose **Create one** to register. t3cloud sends no email, so it can't check
+who owns an address: register yours as soon as the deployment is up. If you forget the
+password, `railway ssh --service berth -- bun apps/server/src/auth/reset-password.ts YOUR-EMAIL`
+prints a new one and signs that account out everywhere.
+
+### Sign in with GitHub instead
 
 [Register a GitHub OAuth App](https://github.com/settings/applications/new) for signing in to
 t3cloud. Replace `YOUR-DOMAIN` with the host from the previous step.

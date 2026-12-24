@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as Ops from "@berth/contract";
 import { BerthClient, BerthError } from "@berth/contract";
+import { resetPassword } from "../src/auth/reset-password.ts";
 import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
 import { startHarness, type Harness, type Member } from "./harness.ts";
 import { failureTag, type RawRpc } from "./rpc.ts";
@@ -352,6 +353,41 @@ describe("closed sign-up", () => {
       await closed.close();
     }
   }, 60_000);
+});
+
+describe("password sign-in", () => {
+  test("only the allowlist can create an account, and a reset replaces the password and ends its sessions", async () => {
+    const deployed = await startHarness({
+      BERTH_DEV_LOGIN: "0",
+      BERTH_PASSWORD_LOGIN: "1",
+      BERTH_ALLOWED_EMAILS: "Owner@example.com, friend@example.com",
+      BERTH_SANDBOX: "e2b",
+    });
+    const signIn = (email: string, password: string) => fetch(`${deployed.url}/berth/auth/sign-in/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: deployed.url },
+      body: JSON.stringify({ email, password }),
+    });
+    try {
+      await expect(deployed.signUp("stranger@example.com")).rejects.toThrow(/403.*closed/i);
+      const owner = await deployed.signUp("owner@example.com");
+      await expect(deployed.signUp("owner@example.com")).rejects.toThrow(/sign-up failed/);
+      expect((await owner.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["default"]);
+      const { internalAdapter } = await deployed.berth.auth.$context;
+      await expect(internalAdapter.createUser(
+        { email: "friend@example.com", name: "Friend", emailVerified: false },
+        { method: "oauth", oauth: { providerId: "github" } },
+      )).rejects.toThrow(/closed/i);
+
+      expect(await resetPassword(deployed.berth.auth, "nobody@example.com")).toBeNull();
+      const replacement = await resetPassword(deployed.berth.auth, "Owner@example.com");
+      await expect(owner.client.call(Ops.environmentsList, {})).rejects.toThrow();
+      expect((await signIn("owner@example.com", "correct-horse-battery")).status).toBe(401);
+      expect((await signIn("owner@example.com", replacement!)).status).toBe(200);
+    } finally {
+      await deployed.close();
+    }
+  }, 30_000);
 });
 
 describe("from the review", () => {

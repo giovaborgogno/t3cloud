@@ -36,8 +36,7 @@ The project was first called berth. The `BERTH_*` variables, the `/berth` paths 
 
 ## Deploy on Railway
 
-[Deploy a private t3cloud](docs/railway.md) with Postgres, GitHub sign-in, Codex and Claude
-Code. The Free plan can sleep and has a usage cap. E2B usage is billed separately.
+[Deploy a private t3cloud](docs/railway.md) with Postgres, Codex and Claude Code. The Free plan can sleep and has a usage cap. E2B usage is billed separately.
 
 ## Run it locally
 
@@ -131,6 +130,7 @@ configure signing in to t3cloud.
 | `E2B_API_KEY` | The deployment's E2B key, used when sign-up is closed. With open sign-up each person sets their own |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Sign-in |
 | `BERTH_GITHUB_APP_VISIBILITY` | `private` (default) or `public` for new GitHub App registrations |
+| `BERTH_PASSWORD_LOGIN=1` | The addresses in `BERTH_ALLOWED_EMAILS` create an account with a password. Emails are not verified, so register yours as soon as the deployment is up. Needs closed sign-up |
 | `BERTH_DEV_LOGIN=1` | Email and password sign-in, for development. t3cloud refuses to start with it unless `BERTH_URL` is localhost |
 
 ### Docker

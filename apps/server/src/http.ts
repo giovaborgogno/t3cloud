@@ -16,7 +16,7 @@ export function httpRoutes({ config, services, auth, usecases, gateway, t3 }: Be
   const routes: HttpRouter.Route[] = [
     HttpRouter.route("*", "/healthz", HttpServerResponse.jsonUnsafe({ ok: true })),
     HttpRouter.route("*", "/berth/sign-in-methods", HttpServerResponse.jsonUnsafe({
-      google: Boolean(config.google), github: Boolean(config.github), email: config.devLogin,
+      google: Boolean(config.google), github: Boolean(config.github), email: config.devLogin || config.passwordLogin,
     })),
     HttpRouter.route("*", "/berth/auth/organization/*", HttpServerResponse.jsonUnsafe(forbidden.toBody(), { status: forbidden.status })),
     HttpRouter.route("*", "/berth/auth", webHandler((request) => auth.handler(request))),

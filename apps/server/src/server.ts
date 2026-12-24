@@ -52,6 +52,10 @@ export async function createBerth(config: Config): Promise<Berth> {
     throw new Error(
       "BERTH_DEV_LOGIN=1 lets anyone register an unverified email and password, so it only starts when BERTH_URL is localhost. Turn it off and use GitHub or Google sign-in.",
     );
+  if (config.passwordLogin && (config.signup === "open" || config.allowedEmails.length === 0))
+    throw new Error(
+      "BERTH_PASSWORD_LOGIN=1 lets the addresses in BERTH_ALLOWED_EMAILS create an account with a password, so it needs that list and BERTH_SIGNUP=closed.",
+    );
   const vault = new Vault(config.masterKey);
   const db = openDatabase(config.databaseUrl);
   await migrateDatabase(db);

@@ -26,7 +26,7 @@ export function makeAuth(config: Config, db: Database, hooks: AuthHooks) {
     trustedOrigins: [config.publicUrl],
     advanced: { disableOriginCheck: false, disableCSRFCheck: false },
     database: drizzleAdapter(db, { provider: "pg", schema }),
-    emailAndPassword: { enabled: config.devLogin, autoSignIn: true },
+    emailAndPassword: { enabled: config.devLogin || config.passwordLogin, autoSignIn: true },
     socialProviders: {
       ...(config.google ? { google: config.google } : {}),
       ...(config.github ? { github: config.github } : {}),
@@ -47,12 +47,14 @@ export function makeAuth(config: Config, db: Database, hooks: AuthHooks) {
     databaseHooks: {
       user: {
         create: {
-          before: async (user) => {
+          before: async (user, context) => {
             if (config.signup === "open") return;
             if (config.allowedEmails.length === 0) {
               const [existing] = await db.select({ total: count() }).from(schema.user);
               if ((existing?.total ?? 0) === 0) return;
-            } else if (config.allowedEmails.includes(user.email.toLowerCase()) && (user.emailVerified || config.devLogin)) {
+            } else if (config.allowedEmails.includes(user.email.toLowerCase()) && (
+              user.emailVerified || config.devLogin || (config.passwordLogin && context?.path === "/sign-up/email")
+            )) {
               return;
             }
             throw new APIError("FORBIDDEN", {

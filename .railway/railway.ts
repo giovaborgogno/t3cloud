@@ -4,7 +4,7 @@ export default defineRailway(() => {
   const region = "us-west2";
   const database = postgres("Postgres", { region, volume: { region } });
   const berth = service("berth", {
-    source: github("giovaborgogno/berth", { branch: "main" }),
+    source: github("giovaborgogno/t3cloud", { branch: "main" }),
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     regions: { [region]: 1 },
     deploy: {

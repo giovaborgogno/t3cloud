@@ -188,6 +188,17 @@ describe("from the review", () => {
     });
     await expect(createBerth(config)).rejects.toThrow(/BERTH_DEV_LOGIN=1.*localhost/);
   });
+
+  test("password sign-in refuses to start without a closed allowlist", async () => {
+    const env = {
+      BERTH_URL: "https://berth.example.com",
+      BERTH_PASSWORD_LOGIN: "1",
+      BERTH_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
+    };
+    await expect(createBerth(readConfig(env))).rejects.toThrow(/BERTH_ALLOWED_EMAILS/);
+    await expect(createBerth(readConfig({ ...env, BERTH_ALLOWED_EMAILS: "owner@example.com", BERTH_SIGNUP: "open" })))
+      .rejects.toThrow(/BERTH_SIGNUP=closed/);
+  });
 });
 
 describe("providers", () => {

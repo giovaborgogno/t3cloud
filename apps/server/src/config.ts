@@ -12,6 +12,7 @@ export interface Config {
   readonly signup: "closed" | "open";
   readonly allowedEmails: readonly string[];
   readonly devLogin: boolean;
+  readonly passwordLogin: boolean;
   readonly google: { clientId: string; clientSecret: string } | null;
   readonly github: { clientId: string; clientSecret: string } | null;
   readonly githubAppVisibility: "private" | "public";
@@ -53,6 +54,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
       .map((email) => email.trim().toLowerCase())
       .filter(Boolean),
     devLogin: env.BERTH_DEV_LOGIN === "1",
+    passwordLogin: env.BERTH_PASSWORD_LOGIN === "1",
     google: pair(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
     github: pair(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET),
     sandboxProvider: env.BERTH_SANDBOX === "local" ? "local" : "e2b",
