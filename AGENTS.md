@@ -1,7 +1,7 @@
 # AGENTS.md
 
 t3cloud (unofficial) gives T3 Code cloud environments: every T3 thread
-runs in its own E2B sandbox, built from an environment (repositories, setup script,
+runs in its own sandbox, at E2B or another provider, built from an environment (repositories, setup script,
 variables, network, providers). This file is a map. Why it is this way is in
 `docs/decisions/`.
 
@@ -11,8 +11,9 @@ variables, network, providers). This file is a map. Why it is this way is in
   is Better Auth at `/t3cloud/auth`, `src/core` holds the use cases, the fleet of sandboxes
   and builds, `src/gateway` speaks T3's protocol (`/ws`, `/api`, `/oauth`,
   `/.well-known`) and decides every method by `inventory.json`, `src/sandbox` has the
-  gate every sandbox goes through (`gate.ts`) and one adapter per provider (`sdk/`,
-  `local.ts`), `src/vault` the envelope encryption.
+  gate every sandbox goes through (`gate.ts`), the providers (`providers.ts`) and their
+  adapters (`sdk/`, `local.ts`): E2B has its own, the others go through `sdk/bridge.ts`.
+  `src/vault` is the envelope encryption.
 - `apps/cli`: the `t3cloud` command and `t3cloud mcp`, both generated from the operations.
 - `apps/web`: the UI (Vite, React, TanStack, shadcn on Base UI), served by the server.
 - `packages/contract`: operations, schemas, errors and the SDK (`T3CloudClient`). Every
@@ -28,13 +29,15 @@ variables, network, providers). This file is a map. Why it is this way is in
 - `bun run setup` once: installs, writes `.env` with a new master key, starts Postgres.
 - `bun run db:generate` generates a migration under `packages/db/drizzle` after schema changes.
 - `bun run dev`: the server on :8787. `T3CLOUD_SANDBOX=local` runs sandboxes as local
-  processes, so everything except E2B itself works without a key.
+  processes, so everything except the providers themselves works without a key.
 - `bun run check`: types, the no-comments rule, generated files, the T3 pin and inventory,
   and the tests. Run it before every push.
 - `bun run test` or `cd apps/server && bun test test/<file>`: tests need the compose
   Postgres on 5433; each run makes and drops its own database.
 - `T3CLOUD_LIVE_E2B=1 bun test test/e2b.live.test.ts` from `apps/server`, with `E2B_API_KEY`
   set: the live test against E2B. It costs E2B credits.
+- `T3CLOUD_LIVE_SANDBOX=<provider> bun test test/sandbox.live.test.ts` from `apps/server`, with
+  that provider's variables set: a whole thread on the real service. It costs its credits.
 - `bun run t3cloud <command>`: the CLI from source.
 
 ## Rules
@@ -48,5 +51,7 @@ variables, network, providers). This file is a map. Why it is this way is in
   reach each other's data; extend it with every new operation or method.
 - A new operation goes in `packages/contract/src/operations.ts`, its handler in
   `apps/server/src/core/usecases.ts`, then `bun run generate`.
+- What a sandbox provider can't do is declared in `packages/contract/src/sandbox-providers.ts`
+  and refused, never ignored. `tested` is true only after its live test passed.
 - Secrets are sealed with the organization's key before they reach the database and never
   come back out of the API.

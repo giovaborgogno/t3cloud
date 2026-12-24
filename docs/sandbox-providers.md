@@ -1,0 +1,51 @@
+# Sandbox providers
+
+Every build and every thread runs in a sandbox at a provider you choose. The
+[comparison](reference/sandbox-providers.md) lists each one’s sizes and limits.
+
+## Choose one
+
+Choose a provider during setup or in **Settings → Sandbox provider** and enter its API key.
+t3cloud checks the key with the provider and stores it encrypted. You can save a key for
+several providers and use one at a time.
+
+When you switch, t3cloud builds every environment again at the new provider. Existing
+threads stay where they started, so keep the old account and key while you need them.
+
+From the command line:
+
+```sh
+bun run t3cloud account sandbox-providers
+bun run t3cloud account set-sandbox-key --provider daytona
+bun run t3cloud account use-sandbox-provider e2b
+```
+
+## What changes between providers
+
+- **Size.** Your plan at the provider can stop below the largest size in the comparison. If
+  an environment asks for a size your account doesn’t have, the build log says which size
+  t3cloud used instead.
+- **Internet access.** Some providers can’t limit which hosts a sandbox reaches. There
+  t3cloud refuses an environment with a host allowlist instead of running it without one.
+- **Sandbox URLs.** With public URLs, only T3 Code’s own sign-in protects a sandbox.
+- **Sleep.** Every provider keeps files. Some also keep running processes.
+- **Status.** t3cloud has run whole threads on the *tested* providers. *Experimental* ones
+  follow the provider’s documentation and nobody has run them on the real service yet.
+
+The first build for each size prepares an image in your provider account. Replacing a key
+makes t3cloud prepare it again. The previous image stays at the provider until you delete it.
+
+## One key for the whole deployment
+
+With closed sign-up, the server can bring its own account. Set `T3CLOUD_SANDBOX` to the
+provider’s ID and set the variables in the [comparison](reference/sandbox-providers.md).
+Organizations with their own key use that key instead. With open sign-up each person
+supplies a key.
+
+## Docker
+
+`T3CLOUD_SANDBOX=docker` runs sandboxes as containers on the machine that runs t3cloud, with
+no provider account. They are as large as that machine allows. The server needs access to
+its Docker socket, which is equivalent to root on that machine. A container isolates less
+than a provider’s virtual machine, so only the operator can choose Docker and t3cloud
+refuses to start with open sign-up.

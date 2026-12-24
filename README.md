@@ -1,8 +1,8 @@
 # t3cloud
 
 t3cloud is a self-hosted server that adds cloud environments to [T3 Code](https://github.com/pingdotgg/t3code).
-Each thread runs in its own [E2B](https://e2b.dev) sandbox. You can close your laptop
-while the agent works.
+Each thread runs in its own cloud sandbox, at [E2B](https://e2b.dev) or one of
+[13 other providers](docs/sandbox-providers.md). You can close your laptop while the agent works.
 
 t3cloud is unofficial and independent of T3 Tools, Inc.
 
@@ -15,15 +15,15 @@ t3cloud is unofficial and independent of T3 Tools, Inc.
 3. Click **Create one** and register with the same email. Do this right away because
    t3cloud doesn’t verify email addresses.
 
-Railway and E2B bill separately. See the [Railway guide](docs/railway.md) for passwords,
+Railway and your sandbox provider bill separately. See the [Railway guide](docs/railway.md) for passwords,
 GitHub sign-in, updates, forks and plan limits.
 
 ## Connect T3 Code
 
 ![Setting up t3cloud and starting a Claude Code thread from T3 Code](./.github/readme/connect.webp)
 
-1. Enter your [E2B API key](https://e2b.dev/dashboard?tab=keys). t3cloud starts building
-   the `default` environment.
+1. Choose a [sandbox provider](docs/sandbox-providers.md) and enter its API key. t3cloud
+   starts building the `default` environment.
 2. Choose Codex or Claude Code and sign in.
 3. Connect GitHub and choose which repositories to share.
 4. When the build is ready, click **Connect T3 Code**. Open T3 Code Desktop and confirm
@@ -49,10 +49,11 @@ bun run dev
 
 Open [localhost:8787](http://localhost:8787) and create an account. Follow the
 [setup steps](#connect-t3-code) above. The local server asks for an OpenAI or
-Anthropic API key by default. Threads still run on E2B.
+Anthropic API key by default. Threads still run at your sandbox provider.
 
 ## Documentation
 
+- [Sandbox providers](docs/sandbox-providers.md)
 - [Environments and sandbox sizes](docs/environments.md)
 - [MCP servers in threads](docs/environments.md#mcp-servers)
 - [Server configuration and Docker](docs/configuration.md)

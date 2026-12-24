@@ -9,8 +9,10 @@ and [72 HTTP routes](../apps/server/src/gateway/http-routes.json). Each has a ga
 policy. The gateway handles some requests itself. It checks thread ownership before
 forwarding requests to a sandbox. New methods and routes are denied by default.
 
-E2B blocks public inbound traffic to sandboxes. t3cloud uses E2B’s traffic token
-to reach them.
+Every sandbox goes through [one gate](decisions/0008-one-gate-for-sandbox-providers.md).
+E2B has its own adapter, and the other providers share
+[a bridge to an SDK](decisions/0009-sandbox-sdk-as-a-dependency.md).
+Where a provider blocks public traffic to sandboxes, t3cloud adds the token it asks for.
 
 Conversation history stays in the sandbox. Postgres stores thread metadata,
 including the owner, encrypted title and branch. Each user gets a personal
@@ -53,6 +55,18 @@ For a new REST operation, declare it in [operations.ts](../packages/contract/src
 Implement it in [usecases.ts](../apps/server/src/core/usecases.ts) and register it in
 [handlers.ts](../apps/server/src/api/handlers.ts). Extend the
 [isolation tests](../apps/server/test/isolation.test.ts) and run `bun run generate`.
+
+For a sandbox provider, declare it in
+[sandbox-providers.ts](../packages/contract/src/sandbox-providers.ts), write its definition
+in [sandbox/sdk](../apps/server/src/sandbox/sdk) and add it to
+[providers.ts](../apps/server/src/sandbox/providers.ts). To try one on its real service, set
+its variables and run this from `apps/server`. It spends that account's credit and removes what it makes.
+
+```sh
+T3CLOUD_LIVE_SANDBOX=daytona T3CLOUD_LIVE_SIZE=2,4,10 bun test test/sandbox.live.test.ts
+```
+
+When it passes, set `tested: true`.
 
 For database changes, edit the [Drizzle schema](../packages/db/src/schema.ts) and run
 `bun run db:generate` from the repository root. Review the [generated SQL](../packages/db/drizzle)

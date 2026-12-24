@@ -9,8 +9,8 @@
 | `T3CLOUD_URL` | The origin browsers and T3 Code use to reach the server. Use HTTPS outside localhost. |
 | `PORT` | Server port. Defaults to `8787`. |
 | `T3CLOUD_CLIENT_IP_HEADER` | The header in which your reverse proxy sends the client’s address, such as `x-real-ip`. t3cloud limits sign-in attempts per address. The proxy must overwrite any value the client sends. Without this variable everyone behind the proxy shares one limit. Railway sets it up for you. |
-| `E2B_API_KEY` | Fallback for organizations without a key when sign-up is closed. With open sign-up each user supplies a key. |
-| `T3CLOUD_SANDBOX` | Defaults to `e2b`. Use `local` only for development on localhost. The server then listens on `127.0.0.1` only. |
+| `T3CLOUD_SANDBOX` | The [sandbox provider](sandbox-providers.md) of the deployment. Defaults to `e2b`. Use `local` only for development on localhost. The server then listens on `127.0.0.1` only. |
+| `E2B_API_KEY` or [another provider's variables](sandbox-providers.md#one-key-for-the-whole-deployment) | Fallback for organizations without a key when sign-up is closed. With open sign-up each user supplies a key. |
 | `T3CLOUD_PERSONAL_PROVIDERS` | Set to `1` to enable [personal provider accounts](provider-sign-in.md). Off by default. |
 
 Back up `T3CLOUD_MASTER_KEY` separately from Postgres. Without it, t3cloud can’t decrypt
@@ -69,5 +69,5 @@ Connect accounts during setup or in **Credentials → Personal accounts**.
 creates `.env` with a new master key if the file is missing, and starts Postgres.
 Build the web app before starting the server so it can serve `apps/web/dist`.
 
-To work without E2B, set `T3CLOUD_SANDBOX=local` in `.env` before starting the server.
+To work without a sandbox provider, set `T3CLOUD_SANDBOX=local` in `.env` before starting the server.
 Setup scripts and terminals run directly on your machine. Only run trusted code.

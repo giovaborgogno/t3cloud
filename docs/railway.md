@@ -103,5 +103,5 @@ They share a monthly usage allowance. Idle services may sleep, and exhausting th
 stops the deployment. Check the plan after the initial trial. Use an always-on plan if
 unattended work needs continuous availability.
 
-[E2B usage](https://e2b.dev/pricing) and provider subscriptions or API charges are separate.
-The E2B Hobby credit is a one-time grant. Builds and active thread sandboxes consume it.
+Your [sandbox provider](sandbox-providers.md) and your agent subscriptions or API charges are
+separate. Builds and active thread sandboxes consume the sandbox provider’s credit.

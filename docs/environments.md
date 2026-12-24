@@ -1,12 +1,13 @@
 # Environments
 
-t3cloud creates `default` when you register. The first build starts when an E2B key
-is available. You can resume setup at `/onboarding`.
+t3cloud creates `default` when you register. The first build starts when a
+[sandbox provider](sandbox-providers.md) key is available. You can resume setup at `/onboarding`.
 
 Choose **Configure environment** to add repositories and a setup script. You can
 also set environment variables and secrets, choose providers and restrict outbound
 traffic. A host allowlist includes the enabled providers’ API hosts and repository
-hosts automatically. Package registry access is optional.
+hosts automatically. Package registry access is optional. Not every
+[provider](sandbox-providers.md) can restrict outbound traffic.
 
 Click **Save and rebuild**. t3cloud clones the repositories and runs the setup script.
 It saves the result as a snapshot. New threads use the latest successful build.
@@ -24,11 +25,12 @@ after you rename it.
 ## Sandbox size
 
 Choose **Sandbox size** before building. New environments default to 4 vCPUs,
-8 GB of memory and 20 GB of free disk, subject to your E2B team’s limits.
-If those limits are unavailable, t3cloud requests 10 GB of free disk.
+8 GB of memory and 20 GB of free disk, subject to your provider account's limits.
+If those limits are unavailable, t3cloud requests 10 GB of free disk. Some
+[providers](sandbox-providers.md) only offer fixed sizes.
 
-The first build for each size prepares a template in your E2B team. Later builds
-reuse it until the template name or version changes.
+The first build for each size prepares an image in your provider account. Later builds
+reuse it until its name or version changes.
 
 ## MCP servers
 
@@ -67,7 +69,7 @@ your login and GitHub noreply address for commits. Pushes and pull requests use
 your GitHub identity, as do issues and Actions. Your permissions and branch rules
 still apply.
 
-E2B templates include the GitHub CLI. Local sandboxes use `gh` from your `PATH`.
+Sandbox images include the GitHub CLI. Local sandboxes use `gh` from your `PATH`.
 Run `gh` in the repository directory or specify the repository with `-R owner/repo`.
 
 To change access, open **Credentials → GitHub → Manage access on GitHub**.

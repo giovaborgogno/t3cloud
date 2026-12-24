@@ -19,7 +19,7 @@ docker run -d --restart unless-stopped --name t3cloud -p 127.0.0.1:8787:8787 \
 
 Set `T3CLOUD_URL` to the public HTTPS origin served by the host's reverse proxy.
 Use a persistent Postgres database reachable from the container, a stable
-`T3CLOUD_MASTER_KEY`, the deployment's E2B key and your chosen t3cloud sign-in
+`T3CLOUD_MASTER_KEY`, the deployment's sandbox provider key and your chosen t3cloud sign-in
 method. Keep a backup of the master key separate from the database. Losing it
 makes saved accounts unreadable. The image contains no user credentials.
 The regular Docker target omits the login binaries.
@@ -31,7 +31,7 @@ The regular Docker target omits the login binaries.
    organization, and the sign-in CLIs run on the hub. Only use trusted environments,
    templates and code.
    Outside Docker, install the official Codex and Claude Code CLIs on the server's PATH.
-   Connecting an account does not provision an E2B sandbox. Threads still use E2B.
+   Connecting an account does not provision a sandbox. Threads still use your sandbox provider.
 2. Choose an agent during first setup or open **Credentials → Personal accounts**.
    For **Codex**, choose **Copy code**, then **Continue to ChatGPT** and paste the
    code there. You may need to enable device sign-in in ChatGPT security settings.
