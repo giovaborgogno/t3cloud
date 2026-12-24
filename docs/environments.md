@@ -1,0 +1,78 @@
+# Environments
+
+t3cloud creates `default` when you register. The first build starts when an E2B key
+is available. You can resume setup at `/onboarding`.
+
+Choose **Configure environment** to add repositories and a setup script. You can
+also set environment variables and secrets, choose providers and restrict outbound
+traffic. A host allowlist includes the enabled providers’ API hosts and repository
+hosts automatically. Package registry access is optional.
+
+Click **Save and rebuild**. t3cloud clones the repositories and runs the setup script.
+It saves the result as a snapshot. New threads use the latest successful build.
+Existing threads keep their sandboxes. When a thread goes idle, t3cloud pauses
+the sandbox. Its files and history are there when you resume.
+
+With no repositories, the environment appears in T3 Code as one project with an
+empty Git repository. With repositories, each gets its own project. Choose
+**New environment** to add another environment on the same T3 Code connection.
+
+Use the pencil beside the name to rename an environment without rebuilding it.
+You can’t delete the initial environment. The name `default` still refers to it
+after you rename it.
+
+## Sandbox size
+
+Choose **Sandbox size** before building. New environments default to 4 vCPUs,
+8 GB of memory and 20 GB of free disk, subject to your E2B team’s limits.
+If those limits are unavailable, t3cloud requests 10 GB of free disk.
+
+The first build for each size prepares a template in your E2B team. Later builds
+reuse it until the template name or version changes.
+
+## GitHub access
+
+Set [`BERTH_URL`](configuration.md#server-variables) to the origin you use in your
+browser. Choose **Connect GitHub** during setup or in **Credentials**. Install the
+GitHub App on the repositories you want to share and authorize your GitHub account.
+
+Each new thread can access every repository available to both your account and the
+app, even in an empty environment. Code in the sandbox can read your short-lived
+user token. Only grant access to repositories you trust.
+
+In the environment, **Add from GitHub** selects what to clone on **Save and rebuild**.
+The app issues read-only build tokens for those repositories. A manual `GITHUB_TOKEN`
+saved in **Credentials** can still reach builds if the app supplies no token.
+Only run setup scripts you trust.
+
+New threads use the app’s user token in place of manual GitHub tokens. Git uses
+your login and GitHub noreply address for commits. Pushes and pull requests use
+your GitHub identity, as do issues and Actions. Your permissions and branch rules
+still apply.
+
+E2B templates include the GitHub CLI. Local sandboxes use `gh` from your `PATH`.
+Run `gh` in the repository directory or specify the repository with `-R owner/repo`.
+
+To change access, open **Credentials → GitHub → Manage access on GitHub**.
+**Disconnect** removes the saved connection and tries to revoke your grant.
+Uninstall the app on GitHub to end its access to the repositories.
+
+### App registration
+
+By default, each user registers a GitHub App. The server can also use a
+[shared app](railway.md#optional-one-github-app-for-everyone).
+`BERTH_GITHUB_APP_VISIBILITY` controls new registrations. Existing connections
+keep their setting until you disconnect.
+
+| Visibility | Where you can install the app |
+| --- | --- |
+| `private` (default) | Only on the account that owns it. Registration uses your personal account. To register under an organization, start in **Credentials → GitHub → Advanced**. |
+| `public` | Choose a personal account or organization on GitHub at installation. Other users can see the app’s homepage URL and install it. |
+
+For a public app, use **Add another GitHub account** in the repository picker for
+additional installations. t3cloud lists only installations and repositories your
+GitHub account can access.
+
+The app requests write access to contents, pull requests, issues and Actions.
+It requests read access to checks and commit statuses. It doesn’t request
+permission to edit workflow files.

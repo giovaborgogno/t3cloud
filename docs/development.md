@@ -1,0 +1,63 @@
+# Architecture and development
+
+[Effect HTTP](decisions/0006-http-routing.md) serves the web app and REST API in the
+same process as authentication and the T3 Code gateway. The gateway speaks the
+T3 Code protocol directly. Each sandbox runs its own T3 server.
+
+The pinned T3 Code version has [283 RPC methods](../apps/server/src/gateway/inventory.json)
+and [72 HTTP routes](../apps/server/src/gateway/http-routes.json). Each has a gateway
+policy. The gateway handles some requests itself. It checks thread ownership before
+forwarding requests to a sandbox. New methods and routes are denied by default.
+
+E2B blocks public inbound traffic to sandboxes. t3cloud uses E2B’s traffic token
+to reach them.
+
+Conversation history stays in the sandbox. Postgres stores thread metadata,
+including the owner, encrypted title and branch. Each user gets a personal
+organization with its own data key. t3cloud encrypts secrets with AES-256-GCM
+and wraps each organization’s key using a key derived from `BERTH_MASTER_KEY`.
+
+See the [design decisions](decisions) for background.
+
+## CLI and MCP
+
+Run the CLI from the repository root after installing dependencies with `bun install`.
+Replace the example URL and repository with your own. Confirm the login code in
+your browser.
+
+```sh
+export BERTH_URL=https://t3cloud.example.com
+bun run t3cloud login
+bun run t3cloud environments create api --repositories '[{"url":"acme/api"}]'
+bun run t3cloud builds logs BUILD_ID --follow
+bun run t3cloud connections create
+```
+
+Replace `BUILD_ID` with `build.id` from the new environment. The last command
+prints a one-time T3 Code pairing link. Run `bun run t3cloud help` for all commands.
+A command’s `--url` overrides `BERTH_URL`, which takes precedence over the saved login URL.
+
+For an MCP client, run `bun run t3cloud mcp` over standard input and output.
+Set `BERTH_URL` and supply `BERTH_API_KEY` from **Settings → API keys**, or use a saved
+CLI login. This server exposes tools for managing t3cloud.
+
+The UI and CLI use the [REST API](reference/openapi.json) at `/berth/v1`.
+The [operation catalog](reference/operations.json) lists which operations are
+available over MCP.
+
+## Contributing
+
+Start with the [local setup](../README.md#run-locally) and [project rules](../AGENTS.md).
+
+For a new REST operation, declare it in [operations.ts](../packages/contract/src/operations.ts).
+Implement it in [usecases.ts](../apps/server/src/core/usecases.ts) and register it in
+[handlers.ts](../apps/server/src/api/handlers.ts). Extend the
+[isolation tests](../apps/server/test/isolation.test.ts) and run `bun run generate`.
+
+For database changes, edit the [Drizzle schema](../packages/db/src/schema.ts) and run
+`bun run db:generate` from the repository root. Review the [generated SQL](../packages/db/drizzle)
+before restarting the server. It applies pending migrations at startup.
+
+Run `bun run check` before pushing. It checks types and the no-comments rule,
+verifies the generated references and T3 pin and inventory, builds the web app
+and runs the tests.
