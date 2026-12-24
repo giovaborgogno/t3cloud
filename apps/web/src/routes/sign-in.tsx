@@ -68,8 +68,7 @@ export function SignInPage() {
           {methods.data.email ? <EmailForm returnTo={returnTo} /> : null}
           {!methods.data.email && !methods.data.google && !methods.data.github ? (
             <p className="rounded-lg bg-muted px-3.5 py-3 text-[13px] text-muted-foreground">
-              No sign-in method is set up on this t3cloud. Its operator sets GOOGLE_CLIENT_ID or GITHUB_CLIENT_ID with their
-              secrets, or BERTH_PASSWORD_LOGIN=1 with BERTH_ALLOWED_EMAILS.
+              Sign-in isn't set up yet.
             </p>
           ) : null}
         </div>

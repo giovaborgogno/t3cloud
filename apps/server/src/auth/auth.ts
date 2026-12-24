@@ -58,7 +58,7 @@ export function makeAuth(config: Config, db: Database, hooks: AuthHooks) {
               return;
             }
             throw new APIError("FORBIDDEN", {
-              message: "Sign-up is closed on this t3cloud. Ask its owner to add your email to BERTH_ALLOWED_EMAILS.",
+              message: "Sign-up is closed. Ask the owner for access.",
             });
           },
           after: async (user) => {
