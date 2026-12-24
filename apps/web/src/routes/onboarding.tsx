@@ -179,7 +179,7 @@ export function OnboardingPage() {
     ready: paired ? "You’re all set" : "Your environment is ready",
   }[stage.step];
   const description = {
-    cloud: "E2B runs each thread in its own sandbox.",
+    cloud: "E2B runs each thread in its own sandbox. New accounts get $100 in free credits.",
     agent: !canChoose ? "Enable Codex or Claude Code in your environment, then come back to finish setup."
       : personal ? "Sign in once for all your new T3 Code threads."
       : "Choose an agent and add its API key.",
@@ -200,7 +200,7 @@ export function OnboardingPage() {
       <Progress step={stage.step} />
       <div aria-live="polite" aria-atomic="true" className="mb-7 grid gap-2">
         <h1 className="text-[25px] leading-tight font-semibold tracking-[-0.035em]">{heading}</h1>
-        <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
+        <p className="text-sm leading-relaxed text-balance text-muted-foreground">{description}</p>
       </div>
       {stage.step === "cloud" ? <CloudKey /> : stage.step === "agent" ? (
         canChoose ? <AgentChoice available={stage.available} personal={personal} /> : openEnvironment
