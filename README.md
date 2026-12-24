@@ -15,8 +15,8 @@ t3cloud is unofficial and independent of T3 Tools, Inc.
 3. Click **Create one** and register with the same email. Do this right away because
    t3cloud doesn’t verify email addresses.
 
-Railway and E2B bill separately. See the [Railway guide](docs/railway.md) for plan
-limits and manual deployment.
+Railway and E2B bill separately. See the [Railway guide](docs/railway.md) for passwords,
+GitHub sign-in, updates, forks and plan limits.
 
 ## Connect T3 Code
 

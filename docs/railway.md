@@ -1,56 +1,29 @@
-# Deploy a private t3cloud on Railway
+# t3cloud on Railway
 
-The [deploy button](../README.md#deploy-on-railway) uses the [Railway template](../.railway/template.ts).
-It creates a `t3cloud` service with password sign-in and closed registration.
+The [deploy button](../README.md#deploy-on-railway) creates a `t3cloud` service and a
+Postgres database. Keep one replica of the service.
 
-For manual deployment, use the [Railway CLI](https://docs.railway.com/cli/installation)
-and Bun from the repository root. The [CLI configuration](../.railway/railway.ts)
-creates a service named `berth` and a Postgres database. Keep one replica and one
-deployment per database. The Railway domain serves HTTPS and T3 Code WebSockets.
+Back up `BERTH_MASTER_KEY` from the service’s variables, separately from Postgres. A
+restored database needs its original key.
 
-## 1. Create an empty project
+## People and passwords
 
-Sign-up is closed in [the CLI configuration](../.railway/railway.ts). To let anyone
-with the URL register, change `BERTH_SIGNUP` to `open`. Open sign-up ignores the
-email list. The server refuses to start with open sign-up and `BERTH_PASSWORD_LOGIN=1`.
+`BERTH_ALLOWED_EMAILS` lists who can register, separated by commas. Register right after
+you add an address because t3cloud doesn’t verify it.
 
-If you use a fork, update the `github(...)` source to point to it. Railway’s GitHub
-App needs access to that repository.
-
-Use a new project so the [infrastructure plan](https://docs.railway.com/infrastructure-as-code)
-only manages t3cloud resources. Check the selected workspace and plan before applying.
+To reset a password, use the [Railway CLI](https://docs.railway.com/cli/installation):
 
 ```sh
-bun install --frozen-lockfile
-railway login
-railway init --name berth
-railway config plan
-railway config apply
-railway domain --service berth --port 8787
+railway link
+railway ssh --service t3cloud -- bun apps/server/src/auth/reset-password.ts YOUR-EMAIL
 ```
 
-Save the generated domain. Back up `BERTH_MASTER_KEY` separately from Postgres.
-Restoring an existing database requires its original key.
+It prints a new password and ends that person’s sessions.
 
-## 2. Choose how to sign in
-
-The short way is a password. Set these on the `berth` service, then go to step 3.
-
-| Variable | Value |
-| --- | --- |
-| `BERTH_ALLOWED_EMAILS` | Your email, plus anyone else you want to let in, separated by commas |
-| `BERTH_PASSWORD_LOGIN` | `1` |
-| `BERTH_SIGNUP` | `closed` |
-
-Once the site is up, choose **Create one** and register right away. t3cloud
-doesn’t verify email addresses. To reset a password, run
-`railway ssh --service berth -- bun apps/server/src/auth/reset-password.ts YOUR-EMAIL`.
-This prints a new password and signs that account out everywhere.
-
-### Sign in with GitHub instead
+## Sign in with GitHub instead
 
 [Register a GitHub OAuth App](https://github.com/settings/applications/new) for signing in to
-t3cloud. Replace `YOUR-DOMAIN` with the host from the previous step.
+t3cloud. Replace `YOUR-DOMAIN` with your t3cloud host.
 
 | GitHub field | Value |
 | --- | --- |
@@ -58,7 +31,7 @@ t3cloud. Replace `YOUR-DOMAIN` with the host from the previous step.
 | Homepage URL | `https://YOUR-DOMAIN` |
 | Authorization callback URL | `https://YOUR-DOMAIN/berth/auth/callback/github` |
 
-Generate a client secret. In Railway, open **berth → Variables** and set these values together.
+Generate a client secret. In Railway, open **t3cloud → Variables** and set these values together.
 
 | Variable | Value |
 | --- | --- |
@@ -67,12 +40,11 @@ Generate a client secret. In Railway, open **berth → Variables** and set these
 | `GITHUB_CLIENT_ID` | The OAuth App client ID |
 | `GITHUB_CLIENT_SECRET` | The OAuth App client secret |
 
-Apply the staged variable changes. Keep `BERTH_DEV_LOGIN` off. An explicit allowlist applies
-to the first registration too. Without one, the first visitor to register can claim the
-initial account. The OAuth App signs you in to t3cloud. Repository access uses a separate,
-optional GitHub App connected during onboarding.
+Remove `BERTH_PASSWORD_LOGIN` to turn off passwords, then apply the changes. The OAuth App
+signs you in to t3cloud. Repository access uses a separate, optional GitHub App connected
+during onboarding.
 
-### Optional: one GitHub App for everyone
+## Optional: one GitHub App for everyone
 
 By default each person registers their own GitHub App for repository access during onboarding.
 To share one app across the deployment, [register a GitHub App](https://github.com/settings/apps/new)
@@ -88,7 +60,7 @@ yourself, the same way as the OAuth App.
 | Repository permissions | Contents, Pull requests, Issues and Actions: read and write. Checks and Commit statuses: read |
 | Where can this GitHub App be installed? | Any account, so that everyone can install it |
 
-Generate a client secret and a private key, then set these variables on the `berth` service.
+Generate a client secret and a private key, then set these variables on the `t3cloud` service.
 
 | Variable | Value |
 | --- | --- |
@@ -100,25 +72,28 @@ Generate a client secret and a private key, then set these variables on the `ber
 Each person still authorizes their own GitHub account and installs the app on their own
 repositories. t3cloud stores each user’s connection and tokens. The app’s secret and key stay in Railway.
 
-## 3. Upload this checkout
+## Update
 
-```sh
-railway up --service berth
-curl -fsS https://YOUR-DOMAIN/healthz
-```
+Back up Postgres. In Railway, select the `t3cloud` service, press **Cmd+K** or **Ctrl+K**
+and choose **Deploy Latest Commit**. The update restarts the server and drops open T3 Code
+connections for a moment.
 
-[`railway up`](https://docs.railway.com/cli/up) uploads local files, including uncommitted
-changes. Check the upload contents before running it. The ignore files exclude local
-environment files and the upstream T3 checkout. Set secrets in Railway.
+## Deploy a fork
 
-Open the HTTPS URL, sign in and [connect T3 Code](../README.md#connect-t3-code).
-Start a thread on **t3cloud** in T3 Code and send a test message. The provider CLIs
-run on the server for account sign-in and renewal. Each thread runs in its own E2B
-sandbox.
+1. Create a Railway project from your fork and add a Postgres database.
+2. Generate a domain for the service on port `8787`.
+3. Set these variables and deploy.
 
-The service also deploys pushes to `main` from the configured GitHub repository.
-Review `railway config plan` before reapplying it, including any changes to sign-in
-variables. Back up Postgres before upgrades. A restart drops existing WebSocket connections.
+| Variable | Value |
+| --- | --- |
+| `PORT` | `8787` |
+| `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
+| `BERTH_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` |
+| `BERTH_MASTER_KEY` | The output of `openssl rand -base64 32` |
+| `BERTH_ALLOWED_EMAILS` | Your email |
+| `BERTH_PASSWORD_LOGIN` | `1` |
+| `BERTH_SIGNUP` | `closed` |
+| `BERTH_PERSONAL_PROVIDERS` | `1` |
 
 ## Free plan limits
 
