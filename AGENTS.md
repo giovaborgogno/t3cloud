@@ -1,8 +1,9 @@
 # AGENTS.md
 
-berth gives T3 Code cloud environments: every T3 thread runs in its own E2B sandbox, built
-from an environment (repositories, setup script, variables, network, providers). This file
-is a map. Why it is this way is in `docs/decisions/`.
+t3cloud (unofficial, first called berth) gives T3 Code cloud environments: every T3 thread
+runs in its own E2B sandbox, built from an environment (repositories, setup script,
+variables, network, providers). This file is a map. Why it is this way is in
+`docs/decisions/`.
 
 ## Layout
 
@@ -11,7 +12,7 @@ is a map. Why it is this way is in `docs/decisions/`.
   and builds, `src/gateway` speaks T3's protocol (`/ws`, `/api`, `/oauth`,
   `/.well-known`) and decides every method by `inventory.json`, `src/sandbox` has the E2B
   and local providers, `src/vault` the envelope encryption.
-- `apps/cli`: the `berth` command and `berth mcp`, both generated from the operations.
+- `apps/cli`: the `t3cloud` command and `t3cloud mcp`, both generated from the operations.
 - `apps/web`: the UI (Vite, React, TanStack, shadcn on Base UI), served by the server.
 - `packages/contract`: operations, schemas, errors and the SDK (`BerthClient`). Every
   client (UI, CLI, MCP, other agents) goes through it.
@@ -33,11 +34,11 @@ is a map. Why it is this way is in `docs/decisions/`.
   Postgres on 5433; each run makes and drops its own database.
 - `BERTH_LIVE_E2B=1 bun test test/e2b.live.test.ts` from `apps/server`, with `E2B_API_KEY`
   set: the live test against E2B. It costs E2B credits.
-- `bun run berth <command>`: the CLI from source.
+- `bun run t3cloud <command>`: the CLI from source.
 
 ## Rules
 
-- No comments in berth's own code (`scripts/no-comments.ts` fails the check). Say it in a
+- No comments in t3cloud's own code (`scripts/no-comments.ts` fails the check). Say it in a
   name, a type or a test; reasons go in commit messages and `docs/decisions/`.
 - Deny by default. A T3 method or route new at a T3 upgrade starts as `deny`
   (`bun run t3:inventory`); allowing one needs a test in `apps/server/test/gateway.test.ts`.

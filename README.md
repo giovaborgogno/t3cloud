@@ -1,38 +1,42 @@
-# berth
+# t3cloud
+
+> **Unofficial.** t3cloud is a community project. It is not affiliated with, endorsed by, or
+> maintained by T3 Tools, Inc.
 
 Cloud environments for [T3 Code](https://github.com/pingdotgg/t3code). You describe an
 environment once: its repositories (none, one or several), a setup script, variables and
-secrets, the hosts it may reach, and the agent providers it offers. berth builds it into a
+secrets, the hosts it may reach, and the agent providers it offers. t3cloud builds it into a
 snapshot. Every thread you start in it gets its own sandbox from that snapshot, so nothing
 is cloned or installed again. A sandbox sleeps when the thread goes quiet and wakes, with its
 disk, when you come back.
 
-T3 Code pairs with berth once, like any other environment. Each environment, or each of its
+T3 Code pairs with t3cloud once, like any other environment. Each environment, or each of its
 repositories, shows up as a project.
-
-Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.
 
 ## How it works
 
-- **One server, no T3 on it.** berth speaks T3's protocol itself. Every one of T3's 283
-  methods and 72 routes has a policy: answered by berth, forwarded to the sandbox of a
+- **One server, no T3 on it.** t3cloud speaks T3's protocol itself. Every one of T3's 283
+  methods and 72 routes has a policy: answered by t3cloud, forwarded to the sandbox of a
   thread you own, or refused. Anything new in T3 is refused until someone classifies it.
 - **A sandbox per thread** on [E2B](https://e2b.dev), started from the environment's latest
-  good build. No public traffic reaches it; berth talks to it with E2B's traffic token.
-- **Nothing of your threads is stored on berth.** History lives in the thread's sandbox.
-  berth keeps which threads exist and who owns them.
+  good build. No public traffic reaches it; t3cloud talks to it with E2B's traffic token.
+- **Nothing of your threads is stored on t3cloud.** History lives in the thread's sandbox.
+  t3cloud keeps which threads exist and who owns them.
 - **Many people, one deployment.** Each person has their own organization, their own E2B
   key and their own data key. Secrets are sealed with that key (AES-256-GCM), which is
   wrapped by `BERTH_MASTER_KEY`.
-- **One contract.** The web UI, the `berth` CLI, `berth mcp` and the REST API at
+- **One contract.** The web UI, the `t3cloud` CLI, `t3cloud mcp` and the REST API at
   `/berth/v1` are the same operations ([catalog](docs/reference/operations.json),
   [OpenAPI](docs/reference/openapi.json)).
 
 The decisions behind it are in [docs/decisions](docs/decisions).
 
+The project was first called berth. The `BERTH_*` variables, the `/berth` paths and the
+`@berth/*` packages keep that name, so existing deployments keep working.
+
 ## Deploy on Railway
 
-[Deploy a private Berth](docs/railway.md) with Postgres, GitHub sign-in, Codex and Claude
+[Deploy a private t3cloud](docs/railway.md) with Postgres, GitHub sign-in, Codex and Claude
 Code. The Free plan can sleep and has a usage cap. E2B usage is billed separately.
 
 ## Run it locally
@@ -44,14 +48,14 @@ bun run setup          # installs, writes .env with a new master key, starts Pos
 bun run dev            # http://localhost:8787
 ```
 
-Sign in to set up your first environment. Berth creates `default` for you. It asks for an
+Sign in to set up your first environment. t3cloud creates `default` for you. It asks for an
 E2B key only when one is missing. A closed deployment can supply `E2B_API_KEY` in advance.
 The first build starts as soon as a key is available and prepares the E2B team's template
 once. Connect Codex or Claude Code while it runs. Connect GitHub now or choose
 **Skip for now** and add it later in **Credentials**.
 
 When the build is ready, choose **Connect T3 Code**. Open Desktop and confirm the
-Berth host, or open T3 Code in your browser. If Desktop doesn’t open, choose **Copy
+t3cloud host, or open T3 Code in your browser. If Desktop doesn’t open, choose **Copy
 pairing link** and paste it into the desktop app when adding a remote environment.
 Start a thread in the `default` project. Pair each device once. Use **Settings →
 T3 Code connections** to add another device.
@@ -64,7 +68,7 @@ Use the pencil beside the environment name to rename it without rebuilding. The 
 environment stays protected from deletion, and `default` still resolves to it after renaming.
 Choose **New environment** to create another environment on the same T3 Code connection.
 New environments target 4 vCPUs, 8 GB RAM and 20 GB free disk, subject to team limits.
-If limits are unavailable, Berth requests 10 GB of disk. Adjust **Sandbox size** before
+If limits are unavailable, t3cloud requests 10 GB of disk. Adjust **Sandbox size** before
 building to control resource usage.
 
 Without an E2B key, `BERTH_SANDBOX=local` runs sandboxes as processes on your machine, for
@@ -86,17 +90,17 @@ visibility of each new GitHub App registration with `BERTH_GITHUB_APP_VISIBILITY
   app can only be installed on the account that owns it.
 - **`public`** lets you choose the personal account or organization on GitHub at install
   time. Other GitHub users can also see the app's homepage URL and install the app.
-  Berth lists only installations and repositories accessible to your GitHub user.
+  t3cloud lists only installations and repositories accessible to your GitHub user.
   Use **Add another GitHub account** inside the picker for more installations.
 
-Changing this setting affects future registrations. Each Berth account keeps its existing
+Changing this setting affects future registrations. Each t3cloud account keeps its existing
 app until you disconnect it.
 New E2B builds include GitHub CLI. Local development uses the `gh` on your PATH.
 
 Install the app and authorize your GitHub account once. Choose which repositories the
 app can access on GitHub. Every new thread can access all repositories shared by your
 account and the app, even if the environment starts with no repositories. Selecting
-repositories in Berth determines what gets cloned on **Save and rebuild**. Builds get
+repositories in t3cloud determines what gets cloned on **Save and rebuild**. Builds get
 read-only access to the selected repositories.
 
 New threads use your GitHub identity for pushes, PRs,
@@ -113,7 +117,7 @@ Only authorize repositories and setup scripts you trust.
 
 A manual `GITHUB_TOKEN` remains available in **Credentials**. Connecting an app overrides
 manual GitHub tokens for new builds and threads. The GitHub sign-in variables below only
-configure signing in to Berth.
+configure signing in to t3cloud.
 
 ### Configuration
 
@@ -127,23 +131,23 @@ configure signing in to Berth.
 | `E2B_API_KEY` | The deployment's E2B key, used when sign-up is closed. With open sign-up each person sets their own |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | Sign-in |
 | `BERTH_GITHUB_APP_VISIBILITY` | `private` (default) or `public` for new GitHub App registrations |
-| `BERTH_DEV_LOGIN=1` | Email and password sign-in, for development. Berth refuses to start with it unless `BERTH_URL` is localhost |
+| `BERTH_DEV_LOGIN=1` | Email and password sign-in, for development. t3cloud refuses to start with it unless `BERTH_URL` is localhost |
 
 ### Docker
 
 ```sh
-docker build -t berth .
-docker run -p 8787:8787 --env-file .env berth
+docker build -t t3cloud .
+docker run -p 8787:8787 --env-file .env t3cloud
 ```
 
 ## CLI and MCP
 
 ```sh
-bun run berth login --url https://berth.example.com
-bun run berth environments create --name api --repositories '[{"url":"acme/api"}]'
-bun run berth builds logs <id> --follow
-bun run berth connections create        # a T3 pairing link
-BERTH_API_KEY=... bun run berth mcp      # berth's tools over MCP on stdio
+bun run t3cloud login --url https://t3cloud.example.com
+bun run t3cloud environments create --name api --repositories '[{"url":"acme/api"}]'
+bun run t3cloud builds logs <id> --follow
+bun run t3cloud connections create        # a T3 pairing link
+BERTH_API_KEY=... bun run t3cloud mcp      # t3cloud's tools over MCP on stdio
 ```
 
 ## Develop

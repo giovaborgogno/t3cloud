@@ -19,7 +19,7 @@ export function makeAuth(config: Config, db: Database, hooks: AuthHooks) {
     .update(`better-auth:${config.masterKey ?? ""}`)
     .digest("base64url");
   return betterAuth({
-    appName: "berth",
+    appName: "t3cloud",
     baseURL: config.publicUrl,
     basePath: "/berth/auth",
     secret,
@@ -56,7 +56,7 @@ export function makeAuth(config: Config, db: Database, hooks: AuthHooks) {
               return;
             }
             throw new APIError("FORBIDDEN", {
-              message: "Sign-up is closed on this berth. Ask its owner to add your email to BERTH_ALLOWED_EMAILS.",
+              message: "Sign-up is closed on this t3cloud. Ask its owner to add your email to BERTH_ALLOWED_EMAILS.",
             });
           },
           after: async (user) => {

@@ -1,4 +1,4 @@
-# Berth landing
+# t3cloud landing
 
 Next.js App Router workspace with strict TypeScript and Bun. The build exports a static site with a scroll-driven walkthrough. The page submits access requests directly to Formspree.
 

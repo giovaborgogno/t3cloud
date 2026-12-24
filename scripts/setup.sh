@@ -10,7 +10,7 @@ if [ ! -f .env ]; then
     echo "BERTH_DEV_LOGIN=1"
     echo "E2B_API_KEY="
   } > .env
-  echo "wrote .env with a new BERTH_MASTER_KEY; keep it, it encrypts everything berth stores"
+  echo "wrote .env with a new BERTH_MASTER_KEY; keep it, it encrypts everything t3cloud stores"
 fi
 docker compose up -d --wait
 echo "ready: bun run dev"

@@ -1,10 +1,10 @@
-# 2. berth's own operation layer on Effect Schema
+# 2. t3cloud's own operation layer on Effect Schema
 
 Accepted.
 
 ## Context
 
-The UI, the CLI, `berth mcp` and outside agents all call the same operations. Effect 4's
+The UI, the CLI, `t3cloud mcp` and outside agents all call the same operations. Effect 4's
 `HttpApi`, `cli` and `McpServer` could generate each client, and oRPC was the alternative.
 
 ## Decision
@@ -21,5 +21,5 @@ arguments and MCP hints. One generic router serves them all at `/berth/v1`;
 - Adding an operation is one entry and one handler; every client gets it at once.
 - The router owns validation (`onExcessProperty: "error"`), so no handler sees unknown
   fields.
-- berth does not follow Effect's `HttpApi` as it changes, and has to keep its few hundred
+- t3cloud does not follow Effect's `HttpApi` as it changes, and has to keep its few hundred
   lines of router and client itself.

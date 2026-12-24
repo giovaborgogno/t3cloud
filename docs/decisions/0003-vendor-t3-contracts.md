@@ -11,7 +11,7 @@ symlinks into its `node_modules`, including T3's patched Effect.
 
 `t3/` holds a copy of T3's contracts and three runtime files at `T3_PIN`, with T3's MIT
 license, copied by `bun run t3:vendor`. They compile against npm `effect@4.2.0`; T3's patch
-only adds type declarations berth does not use.
+only adds type declarations t3cloud does not use.
 
 ## Consequences
 

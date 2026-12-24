@@ -31,7 +31,7 @@ function AgentAccounts() {
           <div key={provider} className="flex flex-wrap items-center gap-3 border-t px-4 py-3 text-[13px]">
             <div className="mr-auto">
               <div className="font-medium">{providerLabels[provider].name}</div>
-              <p className="text-xs text-muted-foreground">{provider === "codex" ? "Sign in with ChatGPT. Berth encrypts new sessions and renews access for your threads." : "Sign in with Claude. Berth encrypts and saves the subscription token."}</p>
+              <p className="text-xs text-muted-foreground">{provider === "codex" ? "Sign in with ChatGPT. t3cloud encrypts new sessions and renews access for your threads." : "Sign in with Claude. t3cloud encrypts and saves the subscription token."}</p>
             </div>
             {connected && (
               <>

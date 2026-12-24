@@ -60,7 +60,7 @@ export function AppShell() {
     return (
       <div className="flex min-h-dvh flex-col">
         <header className="flex items-center justify-between gap-4 p-4 sm:px-8">
-          <div className="flex items-center gap-2 font-semibold"><BrandMark /> berth</div>
+          <div className="flex items-center gap-2 font-semibold"><BrandMark /> t3cloud</div>
           <button type="button" onClick={leave} className="flex h-11 min-w-0 items-center gap-2 text-xs text-muted-foreground hover:text-foreground" aria-label="Sign out" title="Sign out">
             <span className="truncate">{user.email}</span>
             <LogOut className="size-4 shrink-0" />
@@ -76,7 +76,7 @@ export function AppShell() {
       <aside className="sticky top-0 hidden h-dvh w-[220px] shrink-0 flex-col border-r bg-background px-3 py-3 md:flex">
         <Link to="/environments" className="mb-4 flex h-8 items-center gap-2 rounded-md px-2 text-[14px] font-semibold tracking-[-0.01em]">
           <BrandMark />
-          berth
+          t3cloud
         </Link>
         <nav className="grid gap-px">
           {nav.map((item) => (
@@ -113,9 +113,9 @@ export function AppShell() {
       </aside>
       <div className="min-w-0 flex-1">
         <div className="flex h-12 items-center gap-0.5 border-b px-2 md:hidden">
-          <Link to="/environments" className="mr-1 flex items-center gap-2 font-semibold" aria-label="Berth home">
+          <Link to="/environments" className="mr-1 flex items-center gap-2 font-semibold" aria-label="t3cloud home">
             <BrandMark />
-            <span className="hidden min-[390px]:inline">berth</span>
+            <span className="hidden min-[390px]:inline">t3cloud</span>
           </Link>
           {nav.map((item) => (
             <Link

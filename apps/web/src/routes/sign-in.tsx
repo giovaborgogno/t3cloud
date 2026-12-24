@@ -23,7 +23,7 @@ export function SignInPage() {
   if (account.isSuccess) return <RedirectTo href={returnTo} />;
 
   return (
-    <AuthLayout title="Sign in to berth" description="Cloud environments for T3 Code.">
+    <AuthLayout title="Sign in to t3cloud" description="Unofficial cloud environments for T3 Code.">
       {methods.isPending || account.isPending ? (
         <Loading className="justify-center" />
       ) : methods.isError ? (
@@ -50,7 +50,7 @@ export function SignInPage() {
           {methods.data.email ? <EmailForm returnTo={returnTo} /> : null}
           {!methods.data.email && !methods.data.google && !methods.data.github ? (
             <p className="rounded-lg bg-muted px-3.5 py-3 text-[13px] text-muted-foreground">
-              No sign-in method is set up on this berth. Its operator sets GOOGLE_CLIENT_ID or GITHUB_CLIENT_ID with their
+              No sign-in method is set up on this t3cloud. Its operator sets GOOGLE_CLIENT_ID or GITHUB_CLIENT_ID with their
               secrets, or BERTH_DEV_LOGIN=1 for local development.
             </p>
           ) : null}

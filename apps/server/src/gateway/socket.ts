@@ -31,7 +31,7 @@ export function socketRoute(gateway: Gateway, http: T3Http) {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const url = new URL(request.url, "http://berth");
     if (url.searchParams.get("orchestrationProtocol") !== "2")
-      return reject(426, { ...PROTOCOL_INCOMPATIBLE, message: "berth speaks T3 orchestration protocol 2." });
+      return reject(426, { ...PROTOCOL_INCOMPATIBLE, message: "t3cloud speaks T3 orchestration protocol 2." });
     const ticket = url.searchParams.get("wsTicket");
     const source = request.source as Request;
     let session: (GatewaySession & { readonly expiresAt: Date }) | null = null;

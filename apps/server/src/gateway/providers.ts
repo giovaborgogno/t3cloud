@@ -24,7 +24,7 @@ export function forBerth<Provider extends object>(config: Config, provider: Prov
   if ((shown.usageLimits as { unavailable?: unknown } | undefined)?.unavailable) delete shown.usageLimits;
   if (shown.installed && shown.auth.status === "unauthenticated") {
     shown.status = "warning";
-    shown.message = `${shown.displayName ?? shown.instanceId} has no account in berth yet. Connect one at ${config.publicUrl}/credentials.`;
+    shown.message = `${shown.displayName ?? shown.instanceId} has no account in t3cloud yet. Connect one at ${config.publicUrl}/credentials.`;
   }
   return shown as Provider;
 }
@@ -74,7 +74,7 @@ export async function providerCatalog(svc: Services, fleet: Fleet, session: Gate
         provider.auth = { status: checked.auth.status };
         if (checked.models.length || checked.status !== "ready") provider.models = checked.models;
         clearNotice(provider);
-        if (checked.status === "error") provider.message = "The provider check failed in this thread. Check the account in Berth.";
+        if (checked.status === "error") provider.message = "The provider check failed in this thread. Check the account in t3cloud.";
       }
       const previous = catalog.get(id);
       if (!previous || (previous.status !== "ready" && provider.status === "ready") ||

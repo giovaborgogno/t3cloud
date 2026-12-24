@@ -32,7 +32,7 @@ test("the first valid key starts a pending environment once, including upgrades 
     expect(await builds()).toHaveLength(1);
     const [env] = await legacy.client.call(environmentsList, {});
     expect(env.build).toBeNull();
-    const error = "This organization has no E2B API key. Set one in Settings (or with `berth account set-sandbox-key`).";
+    const error = "This organization has no E2B API key. Set one in Settings (or with `t3cloud account set-sandbox-key`).";
     await db.$client`insert into build (id, organization_id, environment_id, number, settings, status, error)
       select ${crypto.randomUUID()}, organization_id, id, 1, '{}'::jsonb, 'failed', ${error} from environment where id = ${env.id}`;
     await legacy.client.call(accountSetSandboxKey, { apiKey: "legacy-key" });

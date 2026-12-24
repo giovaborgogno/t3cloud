@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 const login = randomUUID();
 const credentials = () => {
   const { accessToken, chatgptAccountId, chatgptPlanType, expiresAt } = JSON.parse(readFileSync(new URL("./lease", import.meta.url)));
-  if (expiresAt <= Date.now()) throw new Error("Codex sign-in expired. Reconnect in berth.");
+  if (expiresAt <= Date.now()) throw new Error("Codex sign-in expired. Reconnect in t3cloud.");
   return { accessToken, chatgptAccountId, chatgptPlanType };
 };
 const [binary, ...args] = process.argv.slice(2);

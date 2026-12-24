@@ -115,12 +115,12 @@ export class PersonalProviders {
     }).then(async (found) => {
       if (found) await this.notify(owner, false);
     }).catch((error) =>
-      console.error("[berth] Codex model discovery failed", error));
+      console.error("[t3cloud] Codex model discovery failed", error));
   }
 
   async auth(actor: Actor, input: Request): Promise<State> {
     if (!this.svc.config.personalProviders || actor.via === "api-key")
-      throw new BerthError("forbidden", "Personal sign-in requires a personal session on a private berth.");
+      throw new BerthError("forbidden", "Personal sign-in requires a personal session on a private t3cloud.");
     const needsFlow = input.action === "complete" || input.action === "poll" || input.action === "cancel";
     if (needsFlow !== Boolean(input.flowId) || (input.code !== undefined && input.action !== "complete"))
       throw new BerthError("invalid_input", "Invalid sign-in parameters.");
@@ -240,7 +240,7 @@ export class PersonalProviders {
     if (scripts.claude) await this.syncClaude(owner, account, ref);
     const row = offered.find((candidate) => candidate.provider === "codex");
     const codex = row ? { id: row.id, ref, owner: { organizationId: owner.organizationId, userId: owner.userId }, expiresAt: 0 } : null;
-    if (codex) await this.update(codex, account).catch((error) => console.error("[berth] could not lease Codex to a new thread", error));
+    if (codex) await this.update(codex, account).catch((error) => console.error("[t3cloud] could not lease Codex to a new thread", error));
     return { codex, profile: launcherProfile(dir, Object.keys(scripts).filter((name) => !name.includes("."))) };
   }
 

@@ -75,7 +75,7 @@ export function openApi(operations: readonly Operation[], version: string) {
   }
   return {
     openapi: "3.1.0",
-    info: { title: "berth", version },
+    info: { title: "t3cloud", version },
     components: {
       securitySchemes: {
         apiKey: { type: "apiKey", in: "header", name: "x-api-key" },

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "berth",
+      "name": "t3cloud",
       "devDependencies": {
         "@types/bun": "^1.4.5",
         "railway": "3.26.0",
@@ -13,7 +13,7 @@
     "apps/cli": {
       "name": "@berth/cli",
       "bin": {
-        "berth": "./src/main.ts",
+        "t3cloud": "./src/main.ts",
       },
       "dependencies": {
         "@berth/contract": "workspace:*",

@@ -25,7 +25,7 @@ export function AccessForm({ endpoint }: { endpoint?: string }) {
   }
 
   return (
-    <form action={endpoint} method="post" onSubmit={request} className={state} aria-label="Request access to Berth">
+    <form action={endpoint} method="post" onSubmit={request} className={state} aria-label="Request access to t3cloud">
       {state !== "joined" && (
         <div className="signup">
           <input name="email" type="email" aria-label="Email address" placeholder="you@example.com" required autoComplete="email" maxLength={254} />

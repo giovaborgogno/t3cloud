@@ -37,7 +37,7 @@ export class ProviderLogin {
       if (provider === "claudeAgent") this.claude();
       else this.codex(saved, refresh);
     } catch {
-      this.fail("Could not start the provider CLI. Check that it is installed on the Berth server.");
+      this.fail("Could not start the provider CLI. Check that it is installed on the t3cloud server.");
     }
   }
 
@@ -148,7 +148,7 @@ export class ProviderLogin {
       lines.close();
       child.kill("SIGKILL");
     };
-    child.on("error", () => this.fail("Could not start Codex. Check that it is installed on the Berth server."));
+    child.on("error", () => this.fail("Could not start Codex. Check that it is installed on the t3cloud server."));
     child.stdin.on("error", () => this.fail());
     child.on("close", () => this.fail());
     let loginId: string | undefined;

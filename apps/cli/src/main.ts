@@ -8,23 +8,23 @@ const DEFAULT_URL = "http://localhost:8787";
 const CLIENT_ID = "berth-cli";
 
 function fail(message: string, exit = 2): never {
-  process.stderr.write(`berth: ${message}\n`);
+  process.stderr.write(`t3cloud: ${message}\n`);
   process.exit(exit);
 }
 
 function help() {
   const lines = [
-    "berth: cloud environments for T3 Code",
+    "t3cloud: cloud environments for T3 Code",
     "",
-    "  berth login [--url <server>]     sign in with a code shown in your browser",
-    "  berth logout",
-    "  berth mcp                        serve berth's tools over MCP on stdin/stdout",
+    "  t3cloud login [--url <server>]     sign in with a code shown in your browser",
+    "  t3cloud logout",
+    "  t3cloud mcp                        serve t3cloud's tools over MCP on stdin/stdout",
     "",
     ...operations.map((op) => `  ${usageOf(op as Operation).padEnd(70)} ${op.summary}`),
     "",
     "Every command prints JSON. Options: --url <server>, --org <organization id>, --json for one-line output.",
     "Fields that take lists or objects take JSON: --repositories '[{\"url\":\"owner/name\"}]'.",
-    "Auth: BERTH_API_KEY, or the token `berth login` saves. Server: --url, BERTH_URL, or the one you logged in to.",
+    "Auth: BERTH_API_KEY, or the token `t3cloud login` saves. Server: --url, BERTH_URL, or the one you logged in to.",
   ];
   process.stdout.write(`${lines.join("\n")}\n`);
 }
@@ -69,7 +69,7 @@ async function login(url: string) {
     if (body.error === "slow_down") interval += 5000;
     else if (body.error !== "authorization_pending") fail(`sign-in failed: ${body.error ?? response.status}`, 3);
   }
-  fail("the code expired; run berth login again", 3);
+  fail("the code expired; run t3cloud login again", 3);
 }
 
 async function main(argv: string[]) {
@@ -86,7 +86,7 @@ async function main(argv: string[]) {
   }
   const apiKey = process.env.BERTH_API_KEY;
   const bearer = apiKey ? undefined : saved?.url === url ? saved.token : undefined;
-  if (!apiKey && !bearer) fail(`not signed in to ${url}. Run berth login, or set BERTH_API_KEY.`, 3);
+  if (!apiKey && !bearer) fail(`not signed in to ${url}. Run t3cloud login, or set BERTH_API_KEY.`, 3);
   const client = new BerthClient({
     baseUrl: url,
     apiKey,
@@ -104,7 +104,7 @@ async function main(argv: string[]) {
     const [group, action] = commandOf(candidate as Operation);
     return group === first && action === second;
   }) as Operation | undefined;
-  if (!op) fail(`unknown command: ${[first, second].filter(Boolean).join(" ")}. Run berth help.`);
+  if (!op) fail(`unknown command: ${[first, second].filter(Boolean).join(" ")}. Run t3cloud help.`);
   const rest = { positionals: parsed.positionals.slice(2), flags: parsed.flags };
   let stdinJson: Record<string, unknown> | null = null;
   if (parsed.flags.input === "-") stdinJson = JSON.parse(await Bun.stdin.text()) as Record<string, unknown>;
@@ -138,6 +138,6 @@ try {
     process.stderr.write(`${JSON.stringify(error.toBody())}\n`);
     process.exit(ErrorCodes[error.code].exit);
   }
-  process.stderr.write(`berth: ${errorText(error)}\n`);
+  process.stderr.write(`t3cloud: ${errorText(error)}\n`);
   process.exit(1);
 }

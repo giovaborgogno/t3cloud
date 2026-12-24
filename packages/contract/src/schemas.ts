@@ -37,7 +37,7 @@ export function folderFromUrl(url: string) {
 }
 
 export function hostedPairingUrl(host: string, token: string) {
-  return `https://app.t3.codes/pair?host=${encodeURIComponent(host)}&label=berth#token=${encodeURIComponent(token)}`;
+  return `https://app.t3.codes/pair?host=${encodeURIComponent(host)}&label=t3cloud#token=${encodeURIComponent(token)}`;
 }
 
 export function githubName(url: string) {

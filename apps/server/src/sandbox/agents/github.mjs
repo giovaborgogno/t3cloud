@@ -15,7 +15,7 @@ if (process.argv[1].endsWith("/credential")) {
 } else {
   const token = tokens["*"];
   if (typeof token !== "string") {
-    console.error("Connect your GitHub account in Berth.");
+    console.error("Connect your GitHub account in t3cloud.");
     process.exit(1);
   }
   const reentered = process.env.BERTH_GH_SHIM === "1";
@@ -23,7 +23,7 @@ if (process.argv[1].endsWith("/credential")) {
     stdio: "inherit", env: { ...process.env, GH_TOKEN: token, GH_HOST: "github.com", BERTH_GH_SHIM: "1" },
   });
   child.on("error", () => {
-    console.error("GitHub CLI is missing. Rebuild this environment with the latest Berth template.");
+    console.error("GitHub CLI is missing. Rebuild this environment with the latest t3cloud template.");
     process.exitCode = 1;
   });
   child.on("exit", (code) => { process.exitCode = code ?? 1; });

@@ -31,7 +31,7 @@ for (const root of roots) {
 }
 
 if (offenders.length) {
-  console.log("berth's own code has no comments. Say it in a name, a type or a test:");
+  console.log("t3cloud's own code has no comments. Say it in a name, a type or a test:");
   for (const offender of offenders) console.log(`  ${offender}`);
   process.exit(1);
 }

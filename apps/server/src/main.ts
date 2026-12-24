@@ -6,7 +6,7 @@ import { createBerth, serve } from "./server.ts";
 const config = readConfig();
 const berth = await createBerth(config);
 const fiber = serve(berth, config.port);
-console.log(`[berth] listening on ${config.publicUrl} (sandboxes: ${config.sandboxProvider})`);
+console.log(`[t3cloud] listening on ${config.publicUrl} (sandboxes: ${config.sandboxProvider})`);
 
 const shutdown = async () => {
   await Effect.runPromise(Fiber.interrupt(fiber));

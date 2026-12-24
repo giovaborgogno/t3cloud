@@ -35,6 +35,9 @@ export function SettingsPage() {
         <ApiKeys />
         <Connections />
       </div>
+      <p className="mt-6 text-xs text-muted-foreground">
+        t3cloud is unofficial. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
+      </p>
     </>
   );
 }
@@ -66,7 +69,7 @@ function SandboxAccount() {
         action={
           sandbox ? (
             sandbox.configured ? (
-              <Status tone="success">{sandbox.fromDeployment ? "Provided by this berth" : "Key set"}</Status>
+              <Status tone="success">{sandbox.fromDeployment ? "Provided by this t3cloud" : "Key set"}</Status>
             ) : (
               <Status tone="warning">Not set</Status>
             )
@@ -81,7 +84,7 @@ function SandboxAccount() {
         <form onSubmit={submit} noValidate className="grid gap-3 px-4 py-4">
           {sandbox?.fromDeployment ? (
             <p className="text-[13px] text-muted-foreground">
-              This berth runs sandboxes on an account its operator set up, so you don't need a key. Setting your own makes your
+              This t3cloud runs sandboxes on an account its operator set up, so you don't need a key. Setting your own makes your
               sandboxes run on it instead.
             </p>
           ) : null}
@@ -134,7 +137,7 @@ function ApiKeys() {
     <Card>
       <CardHeader
         title="API keys"
-        description="Keys act as you in this organization, for the CLI (BERTH_API_KEY), the API and berth mcp."
+        description="Keys act as you in this organization, for the CLI (BERTH_API_KEY), the API and t3cloud mcp."
         action={
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus />
@@ -206,7 +209,7 @@ function CreateKeyDialog({ onClose }: { readonly onClose: () => void }) {
           <CopyField value={create.data.key} label="API key" />
           <div className="flex gap-2.5 rounded-lg bg-warning-soft px-3 py-2.5 text-[12.5px]">
             <TriangleAlert className="mt-px size-4 shrink-0 text-warning" />
-            <p>This is the only time berth shows this key. Store it somewhere safe before you close this.</p>
+            <p>This is the only time t3cloud shows this key. Store it somewhere safe before you close this.</p>
           </div>
         </div>
       ) : (
@@ -241,7 +244,7 @@ function Connections() {
   const revoke = useOpMutation(connectionsRevoke, { invalidates: [connectionsList] });
   return (
     <Card>
-      <CardHeader title="T3 Code connections" description="The T3 Code apps you paired with berth." action={<ConnectButton />} />
+      <CardHeader title="T3 Code connections" description="The T3 Code apps you paired with t3cloud." action={<ConnectButton />} />
       {connections.isPending ? (
         <Loading />
       ) : connections.isError ? (
@@ -279,7 +282,7 @@ function Connections() {
         open={revoking !== null}
         onOpenChange={(open) => !open && setRevoking(null)}
         title="Revoke this connection?"
-        description="The app loses access to berth at once. Pair it again to get it back."
+        description="The app loses access to t3cloud at once. Pair it again to get it back."
         confirmLabel="Revoke"
         onConfirm={() => revoke.mutateAsync({ id: revoking! })}
       />

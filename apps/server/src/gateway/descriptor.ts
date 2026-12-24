@@ -8,7 +8,7 @@ export function environmentId(config: Config) {
 export function descriptor(config: Config, name = "") {
   return {
     environmentId: environmentId(config),
-    label: name || "berth",
+    label: name || "t3cloud",
     platform: { os: "linux", arch: "x64" },
     serverVersion: config.t3Version.split("-")[0]!,
     orchestrationProtocolVersion: 2,

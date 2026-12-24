@@ -21,7 +21,7 @@ import type { Services } from "./services.ts";
 import { storableShell, type ShellHub } from "./shell.ts";
 import { T3Settings, sandboxSettings } from "./t3settings.ts";
 
-export const MISSING_SANDBOX_KEY = "This organization has no E2B API key. Set one in Settings (or with `berth account set-sandbox-key`).";
+export const MISSING_SANDBOX_KEY = "This organization has no E2B API key. Set one in Settings (or with `t3cloud account set-sandbox-key`).";
 
 const T3_PORT = 3773;
 const LAUNCHER_INSTANCES = { codex: "codex", claude: "claudeAgent" } as const;
@@ -172,7 +172,7 @@ export class Fleet {
   async boot() {
     await this.svc.db
       .update(schema.build)
-      .set({ status: "failed", error: "berth restarted while this build ran", finishedAt: new Date() })
+      .set({ status: "failed", error: "t3cloud restarted while this build ran", finishedAt: new Date() })
       .where(inArray(schema.build.status, ["queued", "running"]));
     const interrupted = inArray(schema.sandbox.state, ["awake", "starting"]);
     const unfinished = await this.svc.db
@@ -186,13 +186,13 @@ export class Fleet {
       const account = await this.account(organizationId);
       await this.svc.provider.kill(account, ref);
     })).then((results) => {
-      for (const result of results) if (result.status === "rejected") console.error("[berth] could not remove an unfinished sandbox", result.reason);
+      for (const result of results) if (result.status === "rejected") console.error("[t3cloud] could not remove an unfinished sandbox", result.reason);
     });
     let sweeping = false;
     this.timer = setInterval(() => {
       if (sweeping) return;
       sweeping = true;
-      void this.sweep().catch((error) => console.error("[berth] sweep", error)).finally(() => (sweeping = false));
+      void this.sweep().catch((error) => console.error("[t3cloud] sweep", error)).finally(() => (sweeping = false));
     }, SWEEP_MS);
   }
 
@@ -240,7 +240,7 @@ export class Fleet {
       return await this.svc.provider.limits(await this.account(organizationId));
     } catch (error) {
       if (!(error instanceof BerthError && error.code === "sandbox_account_missing"))
-        console.error("[berth] could not read the E2B team's limits", error);
+        console.error("[t3cloud] could not read the E2B team's limits", error);
       return null;
     }
   }
@@ -339,7 +339,7 @@ export class Fleet {
       .returning();
     const build = created!;
     const run = this.runBuild(build, account)
-      .catch((error) => console.error(`[berth] build ${build.id} could not record its result`, error))
+      .catch((error) => console.error(`[t3cloud] build ${build.id} could not record its result`, error))
       .finally(() => this.builds.delete(build.id));
     this.builds.set(build.id, run);
     return build;
@@ -453,8 +453,8 @@ export class Fleet {
               ]
             : [`git config --global credential.helper ${gitCredential}`]),
           `git config --global init.defaultBranch main`,
-          `git config --global user.name ${shellQuote("berth")}`,
-          `git config --global user.email ${shellQuote("berth@localhost")}`,
+          `git config --global user.name ${shellQuote("t3cloud")}`,
+          `git config --global user.email ${shellQuote("t3cloud@localhost")}`,
           `mkdir -p ${workspace}`,
         ].join(" && "),
       );
@@ -502,7 +502,7 @@ export class Fleet {
     await Promise.all([
       this.retireOldBuilds(build.organizationId, build.environmentId, build.id),
       publishProjects(this.svc, this.shells, build.organizationId, build.environmentId),
-    ]).catch((error) => console.error("[berth] a ready build could not tidy up after itself", error));
+    ]).catch((error) => console.error("[t3cloud] a ready build could not tidy up after itself", error));
   }
 
   private async retireOldBuilds(organizationId: string, environmentId: string, keepId: string) {
@@ -542,14 +542,14 @@ export class Fleet {
     const threads = this.ownedBy(owner);
     if (!threads.length) return;
     const account = await this.account(owner.organizationId).catch((error) => {
-      console.error("[berth] could not reach the sandboxes to refresh their sign-ins", error);
+      console.error("[t3cloud] could not reach the sandboxes to refresh their sign-ins", error);
       return null;
     });
     if (!account) return;
     const results = await Promise.allSettled(threads.map((awake) => this.serialize(awake.threadId, async () => {
       if (this.awake.get(awake.threadId) === awake) await refresh(awake, account);
     })));
-    for (const result of results) if (result.status === "rejected") console.error("[berth] could not refresh a thread's sign-ins", result.reason);
+    for (const result of results) if (result.status === "rejected") console.error("[t3cloud] could not refresh a thread's sign-ins", result.reason);
   }
 
   async refreshGitHub(owner: Owner) {
@@ -573,7 +573,7 @@ export class Fleet {
   private async updateGitHub(session: GitHubSession, account: SandboxAccount, install = false) {
     if (session.expiresAt > Date.now() + 10 * 60_000) return;
     const lease = await this.github.lease(session, session.binding).catch((error) => {
-      console.error("[berth] could not renew GitHub access for a thread", error);
+      console.error("[t3cloud] could not renew GitHub access for a thread", error);
       return null;
     });
     const provider = this.svc.provider;
@@ -766,7 +766,7 @@ export class Fleet {
       const patch = sandboxSettings(settings, thread.projectId, environment?.providers.enabled ?? []);
       await Effect.runPromise((upstream.client["server.updateSettings"]!({ patch }) as Effect.Effect<unknown>).pipe(Effect.timeout("15 seconds")));
     } catch (error) {
-      console.error("[berth] could not apply T3 Code settings to a thread", error);
+      console.error("[t3cloud] could not apply T3 Code settings to a thread", error);
     }
   }
 
@@ -963,7 +963,7 @@ export class Fleet {
       Stream.runForEach(shell, (item) =>
         Effect.promise(() =>
           this.applyShell(awake, toJson("orchestration.subscribeShell", item) as Record<string, unknown>).catch((error) =>
-            console.error("[berth] shell update failed", error),
+            console.error("[t3cloud] shell update failed", error),
           ),
         ),
       ).pipe(
@@ -1081,7 +1081,7 @@ export class Fleet {
           this.providers.syncClaude(owner, account, ref),
         ]);
         for (const result of credentials)
-          if (result.status === "rejected") console.error("[berth] could not refresh a thread's sign-ins on wake", result.reason);
+          if (result.status === "rejected") console.error("[t3cloud] could not refresh a thread's sign-ins on wake", result.reason);
         const endpoint = await provider.endpoint(account, ref, T3_PORT);
         const alive = await fetch(`${endpoint.http}/.well-known/t3/environment`, { headers: endpoint.headers }).then(
           (response) => response.ok,
@@ -1175,7 +1175,7 @@ export class Fleet {
       if (limit === undefined) continue;
       if (awake.activeRun) awake.lastActivity = now;
       if (now - awake.lastActivity > limit) {
-        await this.sleep(awake.threadId).catch((error) => console.error("[berth] sleep failed", error));
+        await this.sleep(awake.threadId).catch((error) => console.error("[t3cloud] sleep failed", error));
         continue;
       }
       if (now - awake.lastKeepAlive > KEEP_ALIVE_MS) {
@@ -1187,7 +1187,7 @@ export class Fleet {
             if (this.awake.get(awake.threadId) !== awake) return;
             if (awake.github) await this.updateGitHub(awake.github, account);
             if (awake.codex) await this.providers.update(awake.codex, account);
-          }).catch((error) => console.error("[berth] could not renew a thread's sign-ins", error));
+          }).catch((error) => console.error("[t3cloud] could not renew a thread's sign-ins", error));
         }
         await this.svc.db
           .update(schema.sandbox)

@@ -1,14 +1,14 @@
-# Deploy a private Berth on Railway
+# Deploy a private t3cloud on Railway
 
 Use the [Railway CLI](https://docs.railway.com/cli/installation) and Bun from the root of
-this checkout. The [Railway configuration](../.railway/railway.ts) creates one Berth service
-and Postgres. Berth uses the Railway domain for HTTPS and T3 WebSockets. Keep one replica
-and one Berth deployment per database.
+this checkout. The [Railway configuration](../.railway/railway.ts) creates one service,
+named `berth`, and Postgres. t3cloud uses the Railway domain for HTTPS and T3 WebSockets. Keep one replica
+and one t3cloud deployment per database.
 
 ## 1. Create an empty project
 
 Use a new project so the [infrastructure plan](https://docs.railway.com/infrastructure-as-code)
-only manages Berth resources. Check the selected workspace and plan before applying.
+only manages t3cloud resources. Check the selected workspace and plan before applying.
 
 ```sh
 bun install --frozen-lockfile
@@ -26,11 +26,11 @@ and separately from Postgres. Restoring an existing database requires its origin
 ## 2. Restrict sign-in to your GitHub account
 
 [Register a GitHub OAuth App](https://github.com/settings/applications/new) for signing in to
-Berth. Replace `YOUR-DOMAIN` with the host from the previous step.
+t3cloud. Replace `YOUR-DOMAIN` with the host from the previous step.
 
 | GitHub field | Value |
 | --- | --- |
-| Application name | Berth |
+| Application name | t3cloud |
 | Homepage URL | `https://YOUR-DOMAIN` |
 | Authorization callback URL | `https://YOUR-DOMAIN/berth/auth/callback/github` |
 
@@ -45,7 +45,7 @@ together before deploying.
 
 Apply the staged variable changes. Keep `BERTH_DEV_LOGIN` off. An explicit allowlist applies
 to the first registration too. Without one, the first visitor to register can claim the
-initial account. The OAuth App signs you in to Berth. Repository access uses a separate,
+initial account. The OAuth App signs you in to t3cloud. Repository access uses a separate,
 optional GitHub App connected during onboarding.
 
 ### Optional: one GitHub App for everyone
@@ -64,7 +64,7 @@ yourself, the same way as the OAuth App.
 | Repository permissions | Contents, Pull requests, Issues and Actions: read and write. Checks and Commit statuses: read |
 | Where can this GitHub App be installed? | Any account, so that everyone can install it |
 
-Generate a client secret and a private key, then set these variables on the berth service.
+Generate a client secret and a private key, then set these variables on the `berth` service.
 
 | Variable | Value |
 | --- | --- |
@@ -74,7 +74,7 @@ Generate a client secret and a private key, then set these variables on the bert
 | `BERTH_GITHUB_APP_VISIBILITY` | `public` when the app installs on any account |
 
 Each person still authorizes their own GitHub account and installs the app on their own
-repositories. Berth stores only their tokens; the app's secret and key stay in Railway.
+repositories. t3cloud stores only their tokens; the app's secret and key stay in Railway.
 
 ## 3. Upload this checkout
 

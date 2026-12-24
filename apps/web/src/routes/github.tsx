@@ -23,7 +23,7 @@ async function complete() {
     return returnFromGitHub();
   }
   if (params.get("setup_action") === "request") throw new Error("An organization owner needs to approve your installation.");
-  throw new Error("Start a new connection from Berth.");
+  throw new Error("Start a new connection from t3cloud.");
 }
 
 export function GitHubPage() {
@@ -36,7 +36,7 @@ export function GitHubPage() {
   }, []);
   return (
     <main className="mx-auto grid max-w-md gap-4 px-6 pt-[15vh]">
-      {error ? <><ErrorState error={error} /><Button onClick={() => returnFromGitHub()}>Return to Berth</Button></>
+      {error ? <><ErrorState error={error} /><Button onClick={() => returnFromGitHub()}>Return to t3cloud</Button></>
         : <Loading label="Connecting to GitHub" />}
     </main>
   );

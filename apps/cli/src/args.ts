@@ -88,5 +88,5 @@ export function usageOf(op: Operation) {
       const flag = `--${kebab(name)} <${kindOf(schema.properties![name])}>`;
       return required.has(name) ? flag : `[${flag}]`;
     });
-  return [`berth ${group} ${action}`, ...args.map((arg) => (required.has(arg) ? `<${arg}>` : `[${arg}]`)), ...options].join(" ");
+  return [`t3cloud ${group} ${action}`, ...args.map((arg) => (required.has(arg) ? `<${arg}>` : `[${arg}]`)), ...options].join(" ");
 }

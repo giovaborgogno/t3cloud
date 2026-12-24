@@ -34,7 +34,7 @@ afterAll(async () => {
   await harness?.close();
 }, 60_000);
 
-describe("berth CLI", () => {
+describe("t3cloud CLI", () => {
   test("help lists every operation", async () => {
     const result = await berth(["help"]);
     expect(result.code).toBe(0);
@@ -44,7 +44,7 @@ describe("berth CLI", () => {
   test("without credentials it says how to sign in", async () => {
     const result = await berth(["environments", "list"]);
     expect(result.code).toBe(3);
-    expect(result.stderr).toContain("berth login");
+    expect(result.stderr).toContain("t3cloud login");
   });
 
   test("an API key runs commands and prints JSON", async () => {
@@ -85,7 +85,7 @@ describe("berth CLI", () => {
     expect(result.stdout).not.toContain("sk-x");
   });
 
-  test("berth mcp lists tools and calls them", async () => {
+  test("t3cloud mcp lists tools and calls them", async () => {
     const proc = Bun.spawn(["bun", CLI, "mcp"], {
       env: { PATH: process.env.PATH!, HOME: home, BERTH_URL: harness.url, BERTH_API_KEY: apiKey },
       stdin: "pipe",
@@ -108,7 +108,7 @@ describe("berth CLI", () => {
       }
     };
     send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
-    expect((await next()).result.serverInfo.name).toBe("berth");
+    expect((await next()).result.serverInfo.name).toBe("t3cloud");
     send({ jsonrpc: "2.0", method: "notifications/initialized" });
     send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const tools = (await next()).result.tools as Array<{ name: string; inputSchema: { type: string }; annotations: { readOnlyHint: boolean } }>;
@@ -129,7 +129,7 @@ describe("berth CLI", () => {
     proc.kill();
   });
 
-  test("berth login signs in with a device code that a signed-in person approves", async () => {
+  test("t3cloud login signs in with a device code that a signed-in person approves", async () => {
     const proc = Bun.spawn(["bun", CLI, "login", "--url", harness.url], {
       env: { PATH: process.env.PATH!, HOME: home, XDG_CONFIG_HOME: join(home, "login-config") },
       stdout: "pipe",

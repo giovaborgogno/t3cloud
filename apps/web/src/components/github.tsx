@@ -139,7 +139,7 @@ export function GitHubAccount() {
         open={confirm}
         onOpenChange={setConfirm}
         title="Disconnect GitHub?"
-        description="Berth will forget this app and stop renewing access. Remove the app in GitHub to end access everywhere. New builds and threads will use any saved manual token."
+        description="t3cloud will forget this app and stop renewing access. Remove the app in GitHub to end access everywhere. New builds and threads will use any saved manual token."
         confirmLabel="Disconnect"
         onConfirm={() => disconnect.mutateAsync({ action: "disconnect" })}
       />

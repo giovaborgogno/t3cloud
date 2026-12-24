@@ -33,9 +33,9 @@ export async function handleMcp(client: BerthClient, message: { id?: string | nu
       return {
         protocolVersion: SUPPORTED_PROTOCOLS.includes(String(message.params?.protocolVersion)) ? String(message.params?.protocolVersion) : PROTOCOL,
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "berth", version: "2.0.0" },
+        serverInfo: { name: "t3cloud", version: "2.0.0" },
         instructions:
-          "berth runs T3 Code threads in cloud sandboxes. Environments are recipes (repositories, setup script, variables, network, providers); a build turns one into a snapshot; each thread gets its own sandbox from the latest ready build.",
+          "t3cloud runs T3 Code threads in cloud sandboxes. Environments are recipes (repositories, setup script, variables, network, providers); a build turns one into a snapshot; each thread gets its own sandbox from the latest ready build.",
       };
     case "ping":
       return {};

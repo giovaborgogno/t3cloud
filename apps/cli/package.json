@@ -2,7 +2,7 @@
   "name": "@berth/cli",
   "private": true,
   "type": "module",
-  "bin": { "berth": "./src/main.ts" },
+  "bin": { "t3cloud": "./src/main.ts" },
   "dependencies": {
     "@berth/contract": "workspace:*",
     "effect": "4.2.0"

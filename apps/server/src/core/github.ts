@@ -77,7 +77,7 @@ export class GitHub {
       redirect: "error",
       signal: AbortSignal.timeout(15_000),
       headers: {
-        "user-agent": "berth",
+        "user-agent": "t3cloud",
         accept: "application/json",
         "content-type": "application/json",
         ...(token && { authorization: token.startsWith("Basic ") ? token : "Bearer " + token }),
@@ -287,7 +287,7 @@ export class GitHub {
         return {
           url: github + path + "/settings/apps/new?state=" + flow.state,
           manifest: JSON.stringify({
-            name: "Berth " + crypto.randomUUID().slice(0, 8),
+            name: "t3cloud " + crypto.randomUUID().slice(0, 8),
             url: this.svc.config.publicUrl,
             public: this.svc.config.githubAppVisibility === "public",
             redirect_url: this.callback,

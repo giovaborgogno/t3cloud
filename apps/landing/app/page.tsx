@@ -11,17 +11,17 @@ export const metadata: Metadata = {
 const structuredData = {
   "@context": "https://schema.org",
   "@type": "WebSite",
-  name: "Berth",
+  name: "t3cloud",
   url: site.href,
   inLanguage: "en",
   description,
   about: {
     "@type": "SoftwareApplication",
-    name: "Berth",
+    name: "t3cloud",
     applicationCategory: "DeveloperApplication",
     url: site.href,
     description,
-    image: new URL("/berth-card.png", site).href,
+    image: new URL("/t3cloud-card.png", site).href,
     softwareRequirements: "T3 Code",
   },
 };
@@ -32,7 +32,7 @@ function Brand() {
       <svg viewBox="0 0 100 100" width="32" height="32" fill="currentColor" aria-hidden="true">
         <path d="M45 0v67H1zm9 15v52h41zM0 76h100L81 96H19z" />
       </svg>
-      berth
+      t3cloud
     </div>
   );
 }
@@ -54,6 +54,7 @@ export default function Home() {
           <h1>Cloud environments <br />for T3 Code</h1>
           <p>Run Codex and Claude&nbsp;Code in parallel, one sandbox per&nbsp;thread. Switch agents with your uncommitted changes intact.</p>
           <AccessForm endpoint={id ? `https://formspree.io/f/${id}` : undefined} />
+          <small className="unofficial">Unofficial project, not affiliated with T3&nbsp;Tools</small>
           <a href="#demo" className="tour-link">
             See how it works
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -72,8 +73,8 @@ export default function Home() {
           <h2 id="details">Under the hood</h2>
           <div>
             <details>
-              <summary>How does Berth connect to T3 Code?</summary>
-              <p>Pair Berth once per device as a remote host. Your repos appear as T3 Code projects. Berth routes each thread’s terminal, file operations and agent calls to its own sandbox.</p>
+              <summary>How does t3cloud connect to T3 Code?</summary>
+              <p>Pair t3cloud once per device as a remote host. Your repos appear as T3 Code projects. t3cloud routes each thread’s terminal, file operations and agent calls to its own sandbox.</p>
             </details>
             <details>
               <summary>What changes when I rebuild an environment?</summary>
@@ -85,11 +86,11 @@ export default function Home() {
             </details>
             <details>
               <summary>Can I restrict outbound traffic?</summary>
-              <p>Set a host allowlist per environment. Berth also allows the configured agent APIs and repo hosts. You can enable access to package registries separately.</p>
+              <p>Set a host allowlist per environment. t3cloud also allows the configured agent APIs and repo hosts. You can enable access to package registries separately.</p>
             </details>
             <details>
               <summary>What persists when a thread goes idle?</summary>
-              <p>Berth suspends the sandbox after the environment’s idle timeout and preserves its disk. Reopen the thread to resume with your working tree and history intact.</p>
+              <p>t3cloud suspends the sandbox after the environment’s idle timeout and preserves its disk. Reopen the thread to resume with your working tree and history intact.</p>
             </details>
           </div>
         </section>
@@ -99,6 +100,7 @@ export default function Home() {
           <div>
             <Brand />
             <p>Cloud environments for T3 Code</p>
+            <p className="unofficial">Unofficial. Not affiliated with, endorsed by, or maintained by T3&nbsp;Tools,&nbsp;Inc.</p>
           </div>
           <nav aria-label="Footer">
             <a href="#demo">How it works</a>

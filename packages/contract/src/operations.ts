@@ -69,7 +69,7 @@ export const apiKeysCreate = operation({
   id: "apiKeys.create",
   summary: "Create a personal API key",
   description:
-    "Creates an API key that acts as you in this organization. Use it as BERTH_API_KEY for the CLI and berth mcp. The key is returned once.",
+    "Creates an API key that acts as you in this organization. Use it as BERTH_API_KEY for the CLI and t3cloud mcp. The key is returned once.",
   method: "POST",
   path: "/api-keys",
   input: Schema.Struct({ name: Name }),
@@ -276,7 +276,7 @@ export const buildsStart = operation({
 
 export const connectionsCreate = operation({
   id: "connections.create",
-  summary: "Make a link that connects T3 Code to berth",
+  summary: "Make a link that connects T3 Code to t3cloud",
   description:
     "Returns a one-time pairing link, valid for 10 minutes. Open it in T3 Code (or app.t3.codes) on the device to connect; every environment then shows up as projects.",
   method: "POST",
@@ -324,7 +324,7 @@ export const threadsList = operation({
   id: "threads.list",
   summary: "List threads and their sandboxes",
   description:
-    "Lists threads with their title and the state of their sandbox. Messages are not stored by berth; they live in the thread's sandbox.",
+    "Lists threads with their title and the state of their sandbox. Messages are not stored by t3cloud; they live in the thread's sandbox.",
   method: "GET",
   path: "/threads",
   input: Schema.Struct({ environmentId: Schema.optionalKey(Id) }),

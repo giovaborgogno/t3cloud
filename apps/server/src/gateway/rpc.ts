@@ -215,7 +215,7 @@ export class Gateway {
     const allowed = await this.allowedProviders(environmentId);
     const refused = [...asked].filter((provider) => !allowed.has(provider));
     if (!refused.length) return null;
-    return `berth: this environment does not offer ${refused.join(", ")}. It offers ${[...allowed].join(", ") || "no providers"}; change that in the environment's settings.`;
+    return `t3cloud: this environment does not offer ${refused.join(", ")}. It offers ${[...allowed].join(", ") || "no providers"}; change that in the environment's settings.`;
   }
 
   private async threadOwnership(threadId: string) {
@@ -419,15 +419,15 @@ export class Gateway {
   }
 
   private async launch(session: GatewaySession, payload: Record<string, unknown>) {
-    if (!(await this.stillMember(session))) throw denied("berth: you are no longer a member of this organization.");
+    if (!(await this.stillMember(session))) throw denied("t3cloud: you are no longer a member of this organization.");
     const threadId = typeof payload.threadId === "string" ? payload.threadId : crypto.randomUUID();
     const projectId = String(payload.projectId ?? "");
     const project = await resolveProject(this.svc, session.organizationId, projectId);
-    if (!project) throw denied("berth: that project is not one of your environments.");
+    if (!project) throw denied("t3cloud: that project is not one of your environments.");
     const refusal = await this.providerRefusal(project.environmentId, payload);
     if (refusal) throw denied(refusal);
     const existing = await this.svc.db.select({ id: schema.thread.id }).from(schema.thread).where(eq(schema.thread.id, threadId));
-    if (existing.length) throw denied("berth: that thread id is taken.");
+    if (existing.length) throw denied("t3cloud: that thread id is taken.");
     const started = await this.fleet
       .startThread({
         organizationId: session.organizationId,
@@ -447,7 +447,7 @@ export class Gateway {
     const stream = METHODS[method]?.stream ?? false;
     const gate = Effect.promise(() => this.stillMember(session));
     const answer = (ok: boolean) =>
-      ok ? this.nativeAnswer(session, method, payload) : this.deny(stream, "berth: you are no longer a member of this organization.");
+      ok ? this.nativeAnswer(session, method, payload) : this.deny(stream, "t3cloud: you are no longer a member of this organization.");
     if (stream) return Stream.unwrap(Effect.map(gate, (ok) => answer(ok) as Stream.Stream<unknown, unknown>));
     return Effect.flatMap(gate, (ok) => answer(ok) as Effect.Effect<unknown, unknown>);
   }
@@ -469,7 +469,7 @@ export class Gateway {
           const { environmentName } = await this.fleet.settings.read(session);
           const environment = descriptor(this.svc.config, environmentName);
           return Stream.fromIterable([
-            { version: 1, sequence: 0, type: "welcome", payload: { environment, cwd: "/berth", projectName: "berth" } },
+            { version: 1, sequence: 0, type: "welcome", payload: { environment, cwd: "/berth", projectName: "t3cloud" } },
             { version: 1, sequence: 1, type: "ready", payload: { at: new Date().toISOString(), environment } },
           ]);
         });
@@ -480,19 +480,19 @@ export class Gateway {
       case "server.updateSettings": {
         const patch = (payload.patch ?? {}) as ServerSettingsPatch;
         if (payload.providerInstanceMutation !== undefined || berthOwned(patch))
-          return Effect.fail(denied(`berth: agents and their accounts belong to the environment. Change them at ${this.svc.config.publicUrl}.`));
+          return Effect.fail(denied(`t3cloud: agents and their accounts belong to the environment. Change them at ${this.svc.config.publicUrl}.`));
         return Effect.tryPromise({ try: () => this.fleet.updateSettings(session, patch), catch: toDenied });
       }
       case "server.refreshProviders":
         return Effect.gen({ self: this }, function* () {
           const cwd = typeof payload.cwd === "string" ? payload.cwd : undefined;
-          if (cwd && !safePath(cwd)) return yield* Effect.fail(denied("berth: invalid workspace path."));
+          if (cwd && !safePath(cwd)) return yield* Effect.fail(denied("t3cloud: invalid workspace path."));
           const projectId = cwd && projectIdFromPath(cwd);
           const project = projectId ? yield* Effect.promise(() => resolveProject(this.svc, session.organizationId, projectId)) : null;
-          if (projectId && !project) return yield* Effect.fail(denied("berth: that project is not yours."));
+          if (projectId && !project) return yield* Effect.fail(denied("t3cloud: that project is not yours."));
           const providers = yield* Effect.promise(() => providerCatalog(this.svc, this.fleet, session, project?.environmentId));
           if (project && payload.instanceId && !providers.some((p) => p.instanceId === payload.instanceId))
-            return yield* Effect.fail(denied("berth: this provider is disabled."));
+            return yield* Effect.fail(denied("t3cloud: this provider is disabled."));
           return { providers };
         });
       case "server.getProviderRuntimeModeLimits":
@@ -518,21 +518,21 @@ export class Gateway {
             error instanceof Error && !("_tag" in error) ? toDenied(error) : error,
         });
       default:
-        return Effect.fail(denied(`berth does not answer ${method}.`));
+        return Effect.fail(denied(`t3cloud does not answer ${method}.`));
     }
   }
 
   handle(session: GatewaySession, method: string, rawPayload: unknown): unknown {
     const policy = METHODS[method];
-    if (!policy) return Effect.fail(denied(`berth does not know ${method}.`));
+    if (!policy) return Effect.fail(denied(`t3cloud does not know ${method}.`));
     const stream = policy.stream;
     const payload = (rawPayload && typeof rawPayload === "object" ? rawPayload : {}) as Record<string, unknown>;
-    if (JSON.stringify(rawPayload ?? null).length > MAX_PAYLOAD_BYTES) return this.deny(stream, "berth: the request is too large.");
-    if (policy.policy === "deny") return this.deny(stream, `berth does not offer ${method}.`);
+    if (JSON.stringify(rawPayload ?? null).length > MAX_PAYLOAD_BYTES) return this.deny(stream, "t3cloud: the request is too large.");
+    if (policy.policy === "deny") return this.deny(stream, `t3cloud does not offer ${method}.`);
     if (method === "server.refreshProviders" && typeof payload.cwd === "string") {
       const threadId = threadIdFromPath(payload.cwd);
       if (threadId) {
-        if (!safePath(payload.cwd)) return this.deny(false, "berth: invalid workspace path.");
+        if (!safePath(payload.cwd)) return this.deny(false, "t3cloud: invalid workspace path.");
         return this.refreshThreadProviders(session, threadId, payload.cwd, payload);
       }
     }
@@ -544,7 +544,7 @@ export class Gateway {
         return this.native(session, method, payload);
       case "thread": {
         const threadId = payload.threadId;
-        if (typeof threadId !== "string") return this.deny(stream, `berth needs a thread for ${method}.`);
+        if (typeof threadId !== "string") return this.deny(stream, `t3cloud needs a thread for ${method}.`);
         return this.guardThread(session, threadId, method, payload, stream);
       }
       case "path": {
@@ -560,10 +560,10 @@ export class Gateway {
   private refreshThreadProviders(session: GatewaySession, threadId: string, cwd: string, payload: Record<string, unknown>) {
     return Effect.gen({ self: this }, function* () {
       const own = yield* Effect.promise(() => this.ownThread(session, threadId));
-      if (!own?.root) return yield* Effect.fail(denied("berth: that thread is not yours."));
+      if (!own?.root) return yield* Effect.fail(denied("t3cloud: that thread is not yours."));
       const enabled = yield* Effect.promise(() => this.allowedProviders(own.environmentId));
       if (typeof payload.instanceId === "string" && !enabled.has(payload.instanceId))
-        return yield* Effect.fail(denied("berth: this provider is disabled."));
+        return yield* Effect.fail(denied("t3cloud: this provider is disabled."));
       const answer = yield* this.guardThread(session, threadId, "server.refreshProviders", payload, false, cwd) as Effect.Effect<{
         providers: readonly { instanceId: string }[];
       }, unknown>;
@@ -576,23 +576,23 @@ export class Gateway {
 
   private assetUrl(session: GatewaySession, method: string, payload: Record<string, unknown>) {
     const target = assetThread(payload.resource);
-    if (!target) return this.deny(false, "berth does not serve that kind of asset.");
+    if (!target) return this.deny(false, "t3cloud does not serve that kind of asset.");
     let threadId: string | null;
     let path: string | undefined;
     if ("threadId" in target) threadId = target.threadId;
     else {
-      if (!safePath(target.cwd)) return this.deny(false, "berth needs a thread for that asset.");
+      if (!safePath(target.cwd)) return this.deny(false, "t3cloud needs a thread for that asset.");
       threadId = threadIdFromPath(target.cwd);
       path = target.cwd;
     }
-    if (!threadId) return this.deny(false, "berth needs a thread for that asset.");
+    if (!threadId) return this.deny(false, "t3cloud needs a thread for that asset.");
     const key = this.svc.config.masterKey ?? "";
     const owner = threadId;
     return (this.guardThread(session, owner, method, payload, false, path) as Effect.Effect<unknown, unknown>).pipe(
       Effect.flatMap((result) => {
         const value = result as { relativeUrl?: unknown };
         const wrapped = typeof value?.relativeUrl === "string" ? wrapAssetUrl(key, owner, value.relativeUrl) : null;
-        return wrapped ? Effect.succeed({ ...value, relativeUrl: wrapped }) : Effect.fail(denied("berth could not serve that asset."));
+        return wrapped ? Effect.succeed({ ...value, relativeUrl: wrapped }) : Effect.fail(denied("t3cloud could not serve that asset."));
       }),
     );
   }
@@ -604,11 +604,11 @@ export class Gateway {
     stream: boolean,
     path?: string,
   ) {
-    if (!policy.beforeThread) return this.deny(stream, `berth needs a thread for ${method}.`);
+    if (!policy.beforeThread) return this.deny(stream, `t3cloud needs a thread for ${method}.`);
     if (path !== undefined && path !== "/berth" && projectIdFromPath(path) === null)
-      return this.deny(stream, `berth needs a thread for ${method}.`);
+      return this.deny(stream, `t3cloud needs a thread for ${method}.`);
     const answer = beforeThreadAnswer(method, payload);
-    return answer ? this.static(method, answer, stream) : this.deny(stream, `berth needs a thread for ${method}.`);
+    return answer ? this.static(method, answer, stream) : this.deny(stream, `t3cloud needs a thread for ${method}.`);
   }
 
   private guardThread(
@@ -626,13 +626,13 @@ export class Gateway {
       return { own, refusal: own ? await this.providerRefusal(own.environmentId, payload) : null };
     }).pipe(
       Effect.flatMap(({ own, refusal }) => {
-        if (!own) return Effect.fail(denied("berth: that thread is not yours."));
+        if (!own) return Effect.fail(denied("t3cloud: that thread is not yours."));
         if (refusal) return Effect.fail(denied(refusal));
         if (path !== undefined) {
-          if (!own.root) return Effect.fail(denied("berth: that thread has no sandbox."));
+          if (!own.root) return Effect.fail(denied("t3cloud: that thread has no sandbox."));
           const workspace = threadWorkspace(own.root, threadId);
           if (path !== workspace && !path.startsWith(`${workspace}/`))
-            return Effect.fail(denied("berth: that path is outside the thread's workspace."));
+            return Effect.fail(denied("t3cloud: that path is outside the thread's workspace."));
         }
         if (method === "vcs.removeWorktree" && path !== undefined) return Effect.succeed("done" as const);
         if (passive && !this.fleet.isAwake(threadId)) return Effect.succeed("passive" as const);
@@ -672,6 +672,6 @@ export class Gateway {
 
 function toDenied(error: unknown) {
   if (error instanceof EnvironmentAuthorizationError) return error;
-  return denied(`berth: ${errorText(error)}`);
+  return denied(`t3cloud: ${errorText(error)}`);
 }
 

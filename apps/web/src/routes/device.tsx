@@ -55,13 +55,13 @@ export function DevicePage() {
     );
 
   return (
-    <AuthLayout title="Sign in the berth CLI" description="Approve this only if you just ran berth login and the code matches your terminal.">
+    <AuthLayout title="Sign in the t3cloud CLI" description="Approve this only if you just ran t3cloud login and the code matches your terminal.">
       {account.isPending ? (
         <Loading className="justify-center" />
       ) : account.isError ? (
         isUnauthenticated(account.error) ? (
           <div className="grid gap-3 text-center">
-            <p className="text-[13px] text-muted-foreground">Sign in to berth first, then approve the code.</p>
+            <p className="text-[13px] text-muted-foreground">Sign in to t3cloud first, then approve the code.</p>
             <Link to="/sign-in" search={{ redirect: location.href }} className={buttonVariants({ variant: "primary", className: "h-9 w-full" })}>
               Sign in
             </Link>

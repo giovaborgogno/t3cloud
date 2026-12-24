@@ -19,7 +19,7 @@ type Params = Readonly<Record<string, string | undefined>>;
 
 function errorResponse(error: unknown) {
   if (error instanceof BerthError) return HttpServerResponse.jsonUnsafe(error.toBody(), { status: error.status });
-  console.error("[berth] request failed", error);
+  console.error("[t3cloud] request failed", error);
   return HttpServerResponse.jsonUnsafe(new BerthError("internal", "Something went wrong on the server.").toBody(), { status: 500 });
 }
 

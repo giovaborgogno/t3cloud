@@ -23,12 +23,12 @@ const steps = [
   {
     id: "setup-ready",
     title: "Start your first thread.",
-    text: "Open a project and send your first prompt. Berth starts a cloud sandbox for that thread and runs your agent there.",
+    text: "Open a project and send your first prompt. t3cloud starts a cloud sandbox for that thread and runs your agent there.",
   },
   {
     id: "build",
     title: "Build once.",
-    text: "Berth clones your repos, runs your setup script and snapshots the result. New threads start with dependencies already installed.",
+    text: "t3cloud clones your repos, runs your setup script and snapshots the result. New threads start with dependencies already installed.",
   },
   {
     id: "parallel",

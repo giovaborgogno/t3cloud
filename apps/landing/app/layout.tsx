@@ -5,10 +5,10 @@ import "./globals.css";
 
 const geist = localFont({ src: "../public/geist.woff2", weight: "100 900" });
 const card = {
-  url: "/berth-card.png",
+  url: "/t3cloud-card.png",
   width: 1200,
   height: 630,
-  alt: "Berth — Cloud environments for T3 Code. A sailboat crosses the harbor at sunset.",
+  alt: "t3cloud — Unofficial cloud environments for T3 Code. A sailboat crosses the harbor at sunset.",
 };
 
 export const metadata: Metadata = {
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   icons: { icon: { url: "/favicon.svg", type: "image/svg+xml", sizes: "any" } },
   openGraph: {
     type: "website",
-    siteName: "Berth",
+    siteName: "t3cloud",
     url: site,
     locale: "en_US",
     title,

@@ -260,13 +260,13 @@ describe("T3 Code settings", () => {
     expect(sandboxSettings(settings, "one", [])).not.toHaveProperty("providerInstances");
   });
 
-  test("an agent without an account points to berth, not to T3 Code's own settings", () => {
+  test("an agent without an account points to t3cloud, not to T3 Code's own settings", () => {
     const signedOut = {
       instanceId: "codex", displayName: "Codex", installed: true, status: "error", auth: { status: "unauthenticated" },
       message: "Sign in from Codex's provider settings", setup: { canAuthenticate: true, canInstall: true },
     };
     const shown = forBerth(readConfig({ BERTH_URL: "https://berth.example" }), signedOut);
-    expect(shown).toMatchObject({ status: "warning", message: "Codex has no account in berth yet. Connect one at https://berth.example/credentials." });
+    expect(shown).toMatchObject({ status: "warning", message: "Codex has no account in t3cloud yet. Connect one at https://berth.example/credentials." });
     expect(shown).not.toHaveProperty("setup");
     const ready = { ...signedOut, status: "ready", auth: { status: "authenticated" }, message: undefined };
     expect(forBerth(readConfig({}), ready)).toMatchObject({ status: "ready", message: undefined });

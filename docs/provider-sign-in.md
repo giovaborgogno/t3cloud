@@ -9,17 +9,17 @@ Signing in creates no thread, changes no projects and requires no new pairing li
 Build one image with the official CLI binaries. The server runs the login and
 renewal processes on demand. It keeps no agent process running between sign-ins
 or renewals. T3 Code can disconnect and the laptop can go offline once a thread
-has started. Berth, Postgres and the sandbox provider must stay reachable.
+has started. t3cloud, Postgres and the sandbox provider must stay reachable.
 
 ```sh
-docker build --target personal -t berth:personal .
-docker run -d --restart unless-stopped --name berth -p 127.0.0.1:8787:8787 \
-  --env-file .env -e BERTH_PERSONAL_PROVIDERS=1 -e BERTH_SIGNUP=closed berth:personal
+docker build --target personal -t t3cloud:personal .
+docker run -d --restart unless-stopped --name t3cloud -p 127.0.0.1:8787:8787 \
+  --env-file .env -e BERTH_PERSONAL_PROVIDERS=1 -e BERTH_SIGNUP=closed t3cloud:personal
 ```
 
 Set `BERTH_URL` to the public HTTPS origin served by the host's reverse proxy.
 Use a persistent Postgres database reachable from the container, a stable
-`BERTH_MASTER_KEY`, the deployment's E2B key and your chosen Berth sign-in
+`BERTH_MASTER_KEY`, the deployment's E2B key and your chosen t3cloud sign-in
 method. Keep a backup of the master key separate from the database. Losing it
 makes saved accounts unreadable. The image contains no user credentials.
 The regular Docker target omits the login binaries.
@@ -35,7 +35,7 @@ The regular Docker target omits the login binaries.
 2. Choose an agent during first setup or open **Credentials → Personal accounts**.
    For **Codex**, choose **Copy code**, then **Continue to ChatGPT** and paste the
    code there. You may need to enable device sign-in in ChatGPT security settings.
-   For **Claude Code**, choose **Continue to Claude**. Return to Berth, paste the
+   For **Claude Code**, choose **Continue to Claude**. Return to t3cloud, paste the
    one-time code and choose **Verify**. Keep codes private. Rejected codes show a
    retry action and verification times out after 30 seconds. Closing the dialog
    cancels a pending login.
@@ -50,20 +50,20 @@ The regular Docker target omits the login binaries.
 ## Credential handling
 
 The server requires a signed-in user. API keys cannot manage personal connections.
-Each sign-in starts the official CLI on the Berth server with a fresh temporary home,
+Each sign-in starts the official CLI on the t3cloud server with a fresh temporary home,
 a private working directory and an explicit environment. The CLI runs as the server user.
 There is no OS isolation from the host. Only install trusted binaries on the server.
-Berth removes the temporary home on normal completion, failure, timeout or cancellation.
+t3cloud removes the temporary home on normal completion, failure, timeout or cancellation.
 The UI receives a provider link, a temporary device code when applicable and status
 updates. Sign-in expires after eight minutes.
 
-- Claude Code runs `claude setup-token` in a pseudoterminal. Berth encrypts the resulting
+- Claude Code runs `claude setup-token` in a pseudoterminal. t3cloud encrypts the resulting
   long-lived token with the organization's key, scoped to the user and provider.
   New eligible threads receive `CLAUDE_CODE_OAUTH_TOKEN`. Reconnect when the token
   expires. The terminal integration depends on CLI output.
-- For new connections, Berth encrypts the Codex CLI auth file, including the refresh
+- For new connections, t3cloud encrypts the Codex CLI auth file, including the refresh
   token, in the same vault. Only the server CLI receives a temporary copy for renewal.
-  Berth reseals rotated credentials before issuing access. Accounts created with the
+  t3cloud reseals rotated credentials before issuing access. Accounts created with the
   earlier sandbox-based experiment still renew in their original sandbox until
   disconnected. One server process serializes renewal for each account and caches
   the access token in memory. A thread receives the access
@@ -85,12 +85,12 @@ are different cases. Do not offer the token-storage experiment as a hosted login
 
 ## Provider discovery in T3 Code
 
-Each project inherits the providers enabled in its Berth environment. The gateway
+Each project inherits the providers enabled in its t3cloud environment. The gateway
 uses the latest ready build per environment and adds the signed-in user's model
 catalog. It sends updates over the existing T3 configuration subscription.
 A Codex login saves the model names and IDs returned by `model/list`. Older
 connections without a catalog can populate it on first use. When a thread starts
-or wakes, Berth sets the Codex binary path explicitly inside that thread's T3
+or wakes, t3cloud sets the Codex binary path explicitly inside that thread's T3
 server and refreshes actual provider status. This avoids relying on the order
 of the login shell's PATH. A project opened before the first thread does not
 need to wake other sandboxes to fill the picker.

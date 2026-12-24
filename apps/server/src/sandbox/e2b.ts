@@ -46,7 +46,7 @@ async function refusalOf(apiKey: string, size: { cpuCount: number; memoryMB: num
   } catch (error) {
     return String(error instanceof Error ? error.message : error);
   }
-  throw new Error("E2B accepted a template size berth chose to be impossible");
+  throw new Error("E2B accepted a template size t3cloud chose to be impossible");
 }
 
 export function limitFrom(message: string, pattern: RegExp) {
@@ -64,7 +64,7 @@ export async function readTeamLimits(apiKey: string): Promise<SandboxResources> 
   const memoryMb = limitFrom(memory, /Memory can't be higher than (\d+) MiB/);
   const diskMb = limitFrom(disk, /free disk can't be higher than (\d+) MiB/);
   if (cpus === null || memoryMb === null || diskMb === null)
-    throw new Error(`E2B did not say its limits in a way berth reads: ${[cpu, memory, disk].join(" | ").slice(0, 500)}`);
+    throw new Error(`E2B did not say its limits in a way t3cloud reads: ${[cpu, memory, disk].join(" | ").slice(0, 500)}`);
   return { cpus, memoryGb: Math.floor(memoryMb / 1024), diskGb: Math.floor(diskMb / 1024) };
 }
 

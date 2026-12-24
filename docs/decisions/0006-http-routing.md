@@ -4,7 +4,7 @@ Accepted.
 
 ## Context
 
-A self-hosted deployment serves the web UI, Better Auth, the berth REST API and T3 Code
+A self-hosted deployment serves the web UI, Better Auth, the t3cloud REST API and T3 Code
 on one origin. T3 already uses Effect RPC with Effect's HTTP server for WebSocket upgrades.
 Other requests used to pass through a catch-all handler and a second path matcher in the API.
 

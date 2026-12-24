@@ -298,14 +298,14 @@ export class T3Http {
       if (path === "/api/auth/session" && request.method === "GET") return await this.session(request);
       if ((path === "/api/auth/websocket-ticket/rpc" || path === "/api/auth/websocket-ticket") && request.method === "POST")
         return await this.ticket(request);
-      if (path === "/api/auth/clients/revoke") return forbidden("Manage T3 connections in berth's settings.");
+      if (path === "/api/auth/clients/revoke") return forbidden("Manage T3 connections in t3cloud's settings.");
       if (path === "/api/orchestration/shell" && request.method === "GET") return await this.shell(request);
       if (path.startsWith("/api/assets/") && (request.method === "GET" || request.method === "HEAD")) return await this.asset(request, path);
       const thread = /^\/api\/orchestration\/threads\/([A-Za-z0-9_-]{1,80})(\/bounded|\/history|\/transcript)?$/.exec(path);
       if (thread && request.method === "GET") return await this.threadRoute(request, thread[1]!, thread[2] ?? "");
       return notFound();
     } catch (error) {
-      console.error("[berth] T3 route failed", path, error);
+      console.error("[t3cloud] T3 route failed", path, error);
       return json({ _tag: "EnvironmentInternalError", code: "internal", traceId: "unavailable" }, 500);
     }
   }

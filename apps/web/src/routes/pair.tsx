@@ -14,7 +14,7 @@ export function PairPage() {
         <PairingActions hostedUrl={hosted} pairingUrl={window.location.href} />
       ) : (
         <p className="rounded-lg bg-muted px-3.5 py-3 text-center text-[13px] text-muted-foreground">
-          This link has no pairing token. Make a new one in berth with Connect T3 Code.
+          This link has no pairing token. Make a new one in t3cloud with Connect T3 Code.
         </p>
       )}
     </AuthLayout>
