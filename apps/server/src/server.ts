@@ -1,3 +1,4 @@
+import { isLoopback } from "@t3cloud/contract";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import * as BunHttpServer from "@effect/platform-bun/BunHttpServer";
@@ -6,15 +7,19 @@ import * as Layer from "effect/Layer";
 import * as HttpRouter from "effect/http/HttpRouter";
 import { strictConfig } from "effect/http/FindMyWay";
 import { makeAuth, type Auth } from "./auth/auth.ts";
+import { MAX_UPLOAD_BYTES } from "./body.ts";
 import { SANDBOX_PROVIDERS } from "@t3cloud/contract";
 import type { Config } from "./config.ts";
 import { migrateDatabase, openDatabase } from "@t3cloud/db";
+import { ProjectClones } from "./core/clones.ts";
 import { Fleet } from "./core/fleet.ts";
 import { Keys } from "./core/keys.ts";
 import type { Services } from "./core/services.ts";
 import { ShellHub } from "./core/shell.ts";
 import { UseCases } from "./core/usecases.ts";
 import { T3Http } from "./gateway/http.ts";
+import { Forge } from "./gateway/forge.ts";
+import { LinkServer } from "./gateway/link/server.ts";
 import { Gateway } from "./gateway/rpc.ts";
 import { httpRoutes } from "./http.ts";
 import { sandboxGate, type GateEntries } from "./sandbox/gate.ts";
@@ -32,11 +37,6 @@ export interface T3Cloud {
   readonly gateway: Gateway;
   readonly t3: T3Http;
   readonly stop: () => Promise<void>;
-}
-
-export function isLoopback(url: string) {
-  const host = new URL(url).hostname;
-  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
 }
 
 function localBinPath() {
@@ -79,8 +79,9 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
   const fleet = new Fleet(services, shells);
   const usecases = new UseCases(services, fleet);
   const auth = makeAuth(config, db, { onUserCreated: (user) => usecases.provisionOrganization(user).then(() => undefined) });
-  const gateway = new Gateway(services, fleet);
-  const t3 = new T3Http(services, fleet, gateway);
+  const gateway = new Gateway(services, fleet, new ProjectClones(services, fleet, usecases), new Forge(services, fleet));
+  const links = new LinkServer(services, fleet, gateway, (id) => t3.closeConnection(id));
+  const t3 = new T3Http(services, fleet, gateway, links);
   usecases.onConnectionRevoked = (id) => t3.closeConnection(id);
   await fleet.boot();
   void usecases.buildAfterRestart().catch((error) => console.error("[t3cloud] could not check the builds after a restart", error));
@@ -94,13 +95,13 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
     gateway,
     t3,
     stop: async () => {
+      await links.stop();
       await fleet.stop();
       await db.$client.close();
     },
   };
 }
 
-const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const IDLE_TIMEOUT_S = 255;
 
 export const listenAddress = (config: Config) => (config.devLogin || config.sandboxProvider === "local" ? "127.0.0.1" : "0.0.0.0");
@@ -111,7 +112,7 @@ export function serve(t3cloud: T3Cloud, port: number, hostname = listenAddress(t
     disableLogger: true,
     disableListenLog: true,
   }).pipe(Layer.provide(BunHttpServer.layer({
-    port, hostname, idleTimeout: IDLE_TIMEOUT_S, maxRequestBodySize: MAX_BODY_BYTES,
+    port, hostname, idleTimeout: IDLE_TIMEOUT_S, maxRequestBodySize: MAX_UPLOAD_BYTES,
   })));
   return Effect.runFork(Layer.launch(app));
 }

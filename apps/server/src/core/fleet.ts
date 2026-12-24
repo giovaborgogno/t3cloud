@@ -30,7 +30,7 @@ import { storableShell, type ShellHub } from "./shell.ts";
 import { T3Settings, changesMcpServers, sandboxSettings } from "./t3settings.ts";
 
 const SET_A_KEY = "Set one in Settings (or with `t3cloud account set-sandbox-key`).";
-const MISSING_SANDBOX_KEY = `This organization has no sandbox provider key. ${SET_A_KEY}`;
+export const MISSING_SANDBOX_KEY = `This organization has no sandbox provider key. ${SET_A_KEY}`;
 const GONE = "The thread's sandbox is gone, and its history with it.";
 const hostName = (host: SandboxHost) => (host === "local" ? "local" : SANDBOX_PROVIDERS[host].name);
 const inAnotherAccount = (host: SandboxHost) =>
@@ -39,6 +39,7 @@ const missingKeyFor = (provider: SandboxProviderId) => `This organization has no
 
 export const failedForMissingKey = (error: string | null) => error?.endsWith(SET_A_KEY) ?? false;
 
+const BUILD_STOPPED = "The build was stopped.";
 const LAUNCHER_INSTANCES = { codex: "codex", claude: "claudeAgent" } as const;
 const KEEP_ALIVE_MS = 120_000;
 const MAX_BUILD_LOG_CHARS = 5_000_000;
@@ -49,7 +50,8 @@ const ABANDONED_AFTER_MS = 10 * 60_000;
 const RETRY_REMOVAL_MS = 60 * 60_000;
 const PARALLEL_SANDBOXES = 8;
 const ENDPOINT_RENEW_MS = 10 * 60_000;
-const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
+const THREAD_ID = /^(?!thread-import-)[A-Za-z0-9_-]{1,80}$/;
+const IMPORTED_THREAD_ID = /^thread:import:[0-9a-f]{32}$/;
 
 export interface BuildManifest {
   readonly providers: readonly unknown[];
@@ -129,8 +131,10 @@ export function maskSecrets(text: string, secrets: readonly string[]) {
   return masked;
 }
 
+const threadFolder = (threadId: string) => (IMPORTED_THREAD_ID.test(threadId) ? threadId.replaceAll(":", "-") : threadId);
+
 function threadRoot(root: string, threadId: string) {
-  return `${root}/t/${threadId}`;
+  return `${root}/t/${threadFolder(threadId)}`;
 }
 
 export function cloneCommand(url: string, ref: string | null | undefined, target: string) {
@@ -145,7 +149,8 @@ export function threadWorkspace(root: string, threadId: string) {
 }
 
 export function threadIdFromPath(path: string) {
-  return /\/t\/([A-Za-z0-9_-]{1,80})\/workspace(?:\/|$)/.exec(path)?.[1] ?? null;
+  const folder = /\/t\/([A-Za-z0-9_-]{1,80})\/workspace(?:\/|$)/.exec(path)?.[1] ?? null;
+  return folder && /^thread-import-[0-9a-f]{32}$/.test(folder) ? folder.replaceAll("-", ":") : folder;
 }
 
 const envFile = (values: Record<string, string>) =>
@@ -184,11 +189,20 @@ export function repositoryHosts(urls: readonly string[]) {
   return [...hosts];
 }
 
+interface RunningBuild {
+  readonly account: SandboxAccount;
+  readonly done: Promise<void>;
+  ref: string | null;
+  stopped: boolean;
+  snapshotTaken: boolean;
+  readonly halted: PromiseWithResolvers<never>;
+}
+
 export class Fleet {
   private readonly awake = new Map<string, Awake>();
   private readonly transitions = new KeyedQueue();
   private readonly buildStarts = new KeyedQueue();
-  private readonly builds = new Map<string, Promise<void>>();
+  private readonly builds = new Map<string, RunningBuild>();
   private timers: ReturnType<typeof setInterval>[] = [];
   private readonly waiters = new Map<string, Set<(awake: boolean) => void>>();
   private readonly goneListeners = new Set<(threadId: string) => void>();
@@ -278,7 +292,7 @@ export class Fleet {
   async stop() {
     for (const timer of this.timers) clearInterval(timer);
     await this.providers.expire(true);
-    await Promise.race([Promise.allSettled([...this.builds.values()]), Bun.sleep(15_000)]);
+    await Promise.race([Promise.allSettled([...this.builds.values()].map(({ done }) => done)), Bun.sleep(15_000)]);
     for (const threadId of [...this.awake.keys()]) await this.detach(threadId);
   }
 
@@ -451,10 +465,17 @@ export class Fleet {
       })
       .returning();
     const build = created!;
-    const run = this.runBuild(build, account)
+    const { promise: done, resolve } = Promise.withResolvers<void>();
+    const halted = Promise.withResolvers<never>();
+    halted.promise.catch(() => undefined);
+    const progress: RunningBuild = { account, done, ref: null, stopped: false, snapshotTaken: false, halted };
+    this.builds.set(build.id, progress);
+    void this.runBuild(build, progress)
       .catch((error) => console.error(`[t3cloud] build ${build.id} could not record its result`, error))
-      .finally(() => this.builds.delete(build.id));
-    this.builds.set(build.id, run);
+      .finally(() => {
+        this.builds.delete(build.id);
+        resolve();
+      });
     return build;
   }
 
@@ -466,7 +487,20 @@ export class Fleet {
   }
 
   waitForBuild(buildId: string) {
-    return this.builds.get(buildId) ?? Promise.resolve();
+    return this.builds.get(buildId)?.done ?? Promise.resolve();
+  }
+
+  async stopBuild(buildId: string) {
+    const running = this.builds.get(buildId);
+    if (!running || running.snapshotTaken) return false;
+    running.stopped = true;
+    running.halted.reject(new T3CloudError("conflict", BUILD_STOPPED));
+    if (running.ref) await this.svc.provider.kill(running.account, running.ref).catch(() => undefined);
+    return true;
+  }
+
+  private throwIfStopped({ stopped }: RunningBuild) {
+    if (stopped) throw new T3CloudError("conflict", BUILD_STOPPED);
   }
 
   private async log(buildId: string, text: string) {
@@ -476,10 +510,12 @@ export class Fleet {
     await this.svc.db.insert(schema.buildLog).values(lines.map((line) => ({ buildId, text: line.slice(0, 4000) })));
   }
 
-  private async runBuild(build: typeof schema.build.$inferSelect, account: SandboxAccount) {
+  private async runBuild(build: typeof schema.build.$inferSelect, running: RunningBuild) {
+    const { account } = running;
     const provider = this.svc.provider;
     let settings = build.settings;
     let sandbox: SandboxRow | null = null;
+    const unlessStopped = <T>(work: Promise<T>) => Promise.race([work, running.halted.promise]);
     let pending = Promise.resolve();
     const secrets: string[] = [];
     let logged = 0;
@@ -538,15 +574,17 @@ export class Fleet {
         metadata: { t3cloud: "build", t3cloudBuild: build.id, t3cloudOrganization: build.organizationId },
         network: this.networkFor(settings),
       });
-      const template = await prepare();
+      const template = await unlessStopped(prepare());
       await this.svc.db.update(schema.build).set({ templateRef: template, settings }).where(eq(schema.build.id, build.id));
       log(`Starting a sandbox for build #${build.number}`);
       const ref = await start(template).catch(async (error) => {
         if (!isNotFound(error)) throw error;
         log("The sandbox image is gone from the provider, so t3cloud makes it again");
-        return start(await prepare());
+        return start(await unlessStopped(prepare()));
       });
       sandbox = await track(ref);
+      running.ref = ref;
+      this.throwIfStopped(running);
       const { root } = sandbox;
       const workspace = `${root}/build/workspace`;
       const env = await this.sandboxEnv(build.organizationId, settings, build.environmentId, secrets);
@@ -574,7 +612,7 @@ export class Fleet {
       const gitCredential = shellQuote(root + "/git-credential");
       const run = (label: string, command: string, timeoutMs?: number, asRoot = false) => {
         log(`$ ${label}`);
-        return execOk(provider, account, ref, label, `. ${root}/env && ${command}`, { timeoutMs, onOutput: log, root: asRoot });
+        return unlessStopped(execOk(provider, account, ref, label, `. ${root}/env && ${command}`, { timeoutMs, onOutput: log, root: asRoot }));
       };
       await run(
         "prepare",
@@ -610,20 +648,25 @@ export class Fleet {
         await run("hand the workspace back", giveBackToSandboxUser(`${root}/build`), undefined, true);
       }
       log("Reading what T3 Code needs from this build");
-      const manifest = await this.captureManifest(account, ref, root, settings, build.environmentId, workspace);
+      const manifest = await unlessStopped(this.captureManifest(account, ref, root, settings, build.environmentId, workspace));
       await run(
         "clean up",
         `rm -rf ${root}/home ${root}/t3.log ${root}/build-github && rm -f ${root}/env ${root}/setup.sh && git config --global --replace-all credential.helper ${gitCredential}`,
       );
+      this.throwIfStopped(running);
       log("Taking a snapshot");
       const snapshotRef = await provider.snapshot(account, ref);
+      if (running.stopped) await provider.deleteSnapshot(account, snapshotRef).catch(() => undefined);
+      this.throwIfStopped(running);
+      running.snapshotTaken = true;
       await this.removeOrRetryLater(sandbox);
       sandbox = null;
       log("Build ready");
       await finish({ status: "ready", snapshotRef, manifest });
     } catch (error) {
-      const message =
-        error instanceof SandboxCommandFailed
+      const message = running.stopped
+        ? BUILD_STOPPED
+        : error instanceof SandboxCommandFailed
           ? `${error.command} failed with exit code ${error.result.exitCode}`
           : errorText(error);
       log(`Build failed: ${message}`);
@@ -946,8 +989,9 @@ export class Fleet {
     environmentId: string;
     projectId: string;
     threadId: string;
+    linkId?: string;
   }) {
-    if (!THREAD_ID.test(input.threadId)) throw new T3CloudError("invalid_input", "Thread ids must be letters, digits, - or _.");
+    if (!THREAD_ID.test(input.threadId) && !(input.linkId && IMPORTED_THREAD_ID.test(input.threadId))) throw new T3CloudError("invalid_input", "Thread ids must be letters, digits, - or _.");
     const [build] = await this.svc.db
       .select()
       .from(schema.build)
@@ -972,6 +1016,7 @@ export class Fleet {
         projectId: input.projectId,
         ownerUserId: input.userId,
         buildId: build.id,
+        linkId: input.linkId ?? null,
       })
       .onConflictDoNothing()
       .returning();
@@ -1198,6 +1243,17 @@ export class Fleet {
     return { endpoint, token };
   }
 
+  async workshop(threadId: string) {
+    const { ref, placement } = await this.awakeFor(threadId);
+    const account = await this.accountFor(placement);
+    const provider = this.svc.provider;
+    return {
+      root: provider.root(account, ref),
+      write: (path: string, content: string | Uint8Array<ArrayBuffer>) => provider.writeFile(account, ref, path, content),
+      run: (command: string, timeoutMs?: number) => provider.exec(account, ref, command, { timeoutMs }),
+    };
+  }
+
   private reconnect(threadId: string) {
     return this.serialize(threadId, () => this.detach(threadId)).then(() => this.wake(threadId));
   }
@@ -1311,7 +1367,7 @@ export class Fleet {
     await Promise.all(threads.map((thread) => this.deleteThread(thread.id)));
     const byEnvironment = eq(schema.build.environmentId, environmentId);
     const listed = await this.svc.db.select({ id: schema.build.id }).from(schema.build).where(byEnvironment);
-    await Promise.all(listed.map(({ id }) => this.builds.get(id)?.catch(() => undefined)));
+    await Promise.all(listed.map(({ id }) => this.builds.get(id)?.done));
     const builds = await this.svc.db.select().from(schema.build).where(byEnvironment);
     await Promise.all(builds.map((build) => this.deleteSnapshot(build)));
   }

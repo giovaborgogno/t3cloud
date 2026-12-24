@@ -1,15 +1,17 @@
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import * as schema from "@t3cloud/db/schema";
-import { hashToken, newToken } from "../core/usecases.ts";
+import { readCapped } from "../body.ts";
+import { newToken } from "../core/usecases.ts";
 import type { Fleet } from "../core/fleet.ts";
 import type { Services } from "../core/services.ts";
 import { endpointUrl } from "../sandbox/endpoint.ts";
 import { askSandbox } from "../sandbox/upstream.ts";
 import { unwrapAssetPath } from "./assets.ts";
+import { claimPairingCode, clientSession, openConnection, type ConnectionSession } from "./connections.ts";
 import { descriptor } from "./descriptor.ts";
-import type { Gateway, GatewaySession } from "./rpc.ts";
+import type { LinkServer } from "./link/server.ts";
+import type { Gateway } from "./rpc.ts";
 
-const ACCESS_TOKEN_TTL_MS = 30 * 24 * 60 * 60_000;
 const TICKET_TTL_MS = 5 * 60_000;
 
 const GRANTED_SCOPES = [
@@ -60,31 +62,14 @@ const forbidden = (message: string) =>
   json({ _tag: "EnvironmentOperationForbiddenError", code: "operation_forbidden", reason: message, traceId: "unavailable" }, 403);
 
 interface Ticket {
-  readonly session: GatewaySession & { readonly expiresAt: Date };
+  readonly session: ConnectionSession;
   readonly expiresAt: number;
 }
 
+const THREAD_ROUTE = /^\/api\/orchestration\/threads\/([A-Za-z0-9_-]{1,80}|thread(?::|%3A)import(?::|%3A)[0-9a-f]{32})(\/bounded|\/history|\/transcript)?$/i;
 const MAX_OPEN_TICKETS = 20;
 const THREAD_ROUTE_TIMEOUT_MS = 60_000;
 const MAX_THREAD_ROUTE_BYTES = 64 * 1024 * 1024;
-
-async function readCapped(response: Response, limit: number) {
-  const reader = response.body?.getReader();
-  if (!reader) return new Uint8Array();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel().catch(() => undefined);
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Bun.concatArrayBuffers(chunks);
-}
 
 export class T3Http {
   private readonly tickets = new Map<string, Ticket>();
@@ -94,33 +79,15 @@ export class T3Http {
     private readonly svc: Services,
     private readonly fleet: Fleet,
     private readonly gateway: Gateway,
+    private readonly links: LinkServer,
   ) {}
 
-  async sessionFromBearer(request: Request): Promise<(GatewaySession & { expiresAt: Date }) | "missing" | null> {
+  async sessionFromBearer(request: Request): Promise<ConnectionSession | "missing" | null> {
     const header = request.headers.get("authorization");
     if (!header) return "missing";
     const match = /^Bearer\s+(\S+)$/i.exec(header);
     if (!match) return null;
-    return this.sessionFromToken(match[1]!);
-  }
-
-  async sessionFromToken(token: string): Promise<(GatewaySession & { expiresAt: Date }) | null> {
-    const { connection, member } = schema;
-    const [row] = await this.svc.db
-      .select({
-        id: connection.id,
-        userId: connection.userId,
-        organizationId: connection.organizationId,
-        lastSeenAt: connection.lastSeenAt,
-        expiresAt: connection.expiresAt,
-      })
-      .from(connection)
-      .innerJoin(member, and(eq(member.userId, connection.userId), eq(member.organizationId, connection.organizationId)))
-      .where(and(eq(connection.tokenHash, hashToken(token)), isNull(connection.revokedAt), gt(connection.expiresAt, new Date())));
-    if (!row) return null;
-    if (!row.lastSeenAt || Date.now() - row.lastSeenAt.getTime() > 60_000)
-      await this.svc.db.update(connection).set({ lastSeenAt: new Date() }).where(eq(connection.id, row.id));
-    return { userId: row.userId, organizationId: row.organizationId, connectionId: row.id, expiresAt: row.expiresAt };
+    return clientSession(this.svc, match[1]!);
   }
 
   private async requireSession(request: Request, checkProtocol = false) {
@@ -149,6 +116,7 @@ export class T3Http {
   }
 
   closeConnection(connectionId: string) {
+    this.links.forget(connectionId);
     for (const close of this.sockets.get(connectionId) ?? []) close();
     this.sockets.delete(connectionId);
     for (const [ticket, entry] of this.tickets) if (entry.session.connectionId === connectionId) this.tickets.delete(ticket);
@@ -161,37 +129,20 @@ export class T3Http {
       form.get("subject_token_type") !== "urn:t3:params:oauth:token-type:environment-bootstrap"
     )
       return json({ error: "unsupported_grant_type" }, 400);
-    const code = form.get("subject_token") ?? "";
-    if (!code) return authInvalid("invalid_credential");
-    const claimed = await this.svc.db
-      .update(schema.pairingToken)
-      .set({ usedAt: new Date() })
-      .where(
-        and(
-          eq(schema.pairingToken.tokenHash, hashToken(code)),
-          isNull(schema.pairingToken.usedAt),
-          gt(schema.pairingToken.expiresAt, new Date()),
-        ),
-      )
-      .returning();
-    const pairing = claimed[0];
+    const pairing = await claimPairingCode(this.svc, form.get("subject_token") ?? "");
     if (!pairing) return authInvalid("invalid_credential");
-    const token = newToken("t3cloud_t3_");
-    const expiresAt = new Date(Date.now() + ACCESS_TOKEN_TTL_MS);
-    await this.svc.db.insert(schema.connection).values({
+    const { token, expiresIn } = await openConnection(this.svc, "t3cloud_t3_", {
       organizationId: pairing.organizationId,
       userId: pairing.userId,
       clientLabel: (form.get("client_label") ?? "T3 Code").slice(0, 120),
       clientDeviceType: (form.get("client_device_type") ?? "unknown").slice(0, 40),
-      tokenHash: hashToken(token),
       scopes: [...GRANTED_SCOPES],
-      expiresAt,
     });
     return json({
       access_token: token,
       issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
       token_type: "Bearer",
-      expires_in: Math.floor(ACCESS_TOKEN_TTL_MS / 1000),
+      expires_in: expiresIn,
       scope: GRANTED_SCOPES.join(" "),
     });
   }
@@ -293,9 +244,17 @@ export class T3Http {
     return json(await this.gateway.shellSnapshot(session, false));
   }
 
+  private async pullRequestDiff(request: Request) {
+    const session = await this.requireSession(request);
+    if (session instanceof Response) return session;
+    const { status, body } = await this.gateway.forge.diff(session, await request.json().catch(() => null));
+    return json(body, status);
+  }
+
   async handle(request: Request, path: string): Promise<Response> {
-    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+    if (request.method === "OPTIONS" && path !== "/mcp") return new Response(null, { status: 204, headers: CORS });
     try {
+      if (path === "/mcp") return await this.links.call(request);
       if (path === "/.well-known/t3/environment" && request.method === "GET") return json(descriptor(this.svc.config));
       if (path === "/oauth/token" && request.method === "POST") return await this.exchange(request);
       if (path === "/api/auth/session" && request.method === "GET") return await this.session(request);
@@ -303,9 +262,12 @@ export class T3Http {
         return await this.ticket(request);
       if (path === "/api/auth/clients/revoke") return forbidden("Manage T3 connections in t3cloud's settings.");
       if (path === "/api/orchestration/shell" && request.method === "GET") return await this.shell(request);
+      if (path === "/api/pull-requests/diff" && request.method === "POST") return await this.pullRequestDiff(request);
       if (path.startsWith("/api/assets/") && (request.method === "GET" || request.method === "HEAD")) return await this.asset(request, path);
-      const thread = /^\/api\/orchestration\/threads\/([A-Za-z0-9_-]{1,80})(\/bounded|\/history|\/transcript)?$/.exec(path);
-      if (thread && request.method === "GET") return await this.threadRoute(request, thread[1]!, thread[2] ?? "");
+      const thread = THREAD_ROUTE.exec(path);
+      if (thread && request.method === "GET") return await this.threadRoute(request, decodeURIComponent(thread[1]!), thread[2] ?? "");
+      const linked = await this.links.handle(request, path);
+      if (linked) return linked;
       return notFound();
     } catch (error) {
       console.error("[t3cloud] T3 route failed", path, error);

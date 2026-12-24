@@ -4,6 +4,7 @@ import { mcpGrant } from "@t3cloud/db/schema";
 import { purpose } from "../vault/vault.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
 import type { McpServer } from "./mcp-servers.ts";
+import { challengeOf, newVerifier } from "./pkce.ts";
 import { Outbound, Unreachable, secureUrl, type OutboundResponse } from "./outbound.ts";
 import type { Services } from "./services.ts";
 
@@ -257,14 +258,14 @@ export class McpSignIns {
     const client = configured
       ? { clientId: configured, configuredClient: true }
       : await this.register(server, discovery.registrationEndpoint!, redirectUri);
-    const attempt: Pending = { ...client, discovery, url, redirectUri, startedAt: Date.now(), state: random(16), verifier: random(32) };
+    const attempt: Pending = { ...client, discovery, url, redirectUri, startedAt: Date.now(), state: random(16), verifier: newVerifier() };
     const authorization = new URL(discovery.authorizationEndpoint);
     const parameters = {
       response_type: "code",
       client_id: client.clientId,
       redirect_uri: redirectUri,
       state: attempt.state,
-      code_challenge: createHash("sha256").update(attempt.verifier).digest("base64url"),
+      code_challenge: challengeOf(attempt.verifier),
       code_challenge_method: "S256",
       resource: url,
       ...(discovery.scopes.length ? { scope: discovery.scopes.join(" ") } : {}),

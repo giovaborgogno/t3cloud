@@ -1,12 +1,12 @@
-import { createHash, randomBytes, sign } from "node:crypto";
+import { randomBytes, sign } from "node:crypto";
 import { T3CloudError, githubName, type githubAuth, type InputOf, type OutputOf } from "@t3cloud/contract";
 import { and, eq } from "drizzle-orm";
-import { githubAccount as table, type BuildSettings, type sandbox } from "@t3cloud/db/schema";
+import { credential, githubAccount as table, type BuildSettings, type sandbox } from "@t3cloud/db/schema";
 import { purpose } from "../vault/vault.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
-import type { Actor, Services } from "./services.ts";
+import { challengeOf, newVerifier } from "./pkce.ts";
+import type { Actor, Owner, Services } from "./services.ts";
 
-type Owner = Pick<Actor, "organizationId" | "userId">;
 type Request = InputOf<typeof githubAuth>;
 type Identity = { id: number; login: string };
 type Registration = { id: number; slug: string; owner: Identity; pem: string; client_id: string; client_secret: string };
@@ -301,12 +301,12 @@ export class GitHub {
       if (!current) throw new T3CloudError("not_found", "Connect GitHub first.");
       if (!conn) await this.save(actor, current);
       if (input.action === "install") return { url: github + "/apps/" + current.app.slug + "/installations/new" };
-      const verifier = state();
+      const verifier = newVerifier();
       flow.authorization = { connection: current.id, verifier };
       this.flows.set(queueKey(actor), flow);
       const params = new URLSearchParams({
         client_id: current.app.client_id, state: flow.state, redirect_uri: this.callback, scope: "offline_access",
-        code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+        code_challenge: challengeOf(verifier), code_challenge_method: "S256",
         ...(current.user && { login: current.user.login }),
       });
       return { url: github + "/login/oauth/authorize?" + params };
@@ -327,6 +327,38 @@ export class GitHub {
       secrets.push(...issued.map(({ token }) => token));
       if (issued.length === 1) return { token: issued[0]!.token };
       return { tokens: Object.fromEntries(issued.flatMap(({ group, token }) => group.map((repo) => [repo.full_name.toLowerCase(), token]))) };
+    });
+  }
+
+  async tokenFor(owner: Owner) {
+    const connected = await this.serial(owner, async () => {
+      const conn = await this.load(owner);
+      return conn?.access ? (await this.access(owner, conn)).token : null;
+    });
+    return connected ?? this.credentialToken(owner);
+  }
+
+  async credentialToken({ organizationId }: Pick<Owner, "organizationId">) {
+    const [found] = await this.svc.db.select().from(credential)
+      .where(and(eq(credential.organizationId, organizationId), eq(credential.name, "GITHUB_TOKEN")));
+    if (!found) return null;
+    const cipher = await this.svc.keys.cipher(organizationId);
+    return cipher.open(found.value, purpose.credential("GITHUB_TOKEN"));
+  }
+
+  send(path: string, token: string | null, init: { method?: string; body?: object } = {}) {
+    return this.request(api + path, {
+      method: init.method ?? (init.body ? "POST" : "GET"),
+      redirect: "follow",
+      signal: AbortSignal.timeout(30_000),
+      headers: {
+        "user-agent": "t3cloud",
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+        ...(init.body && { "content-type": "application/json" }),
+        ...(token && { authorization: "Bearer " + token }),
+      },
+      body: init.body && JSON.stringify(init.body),
     });
   }
 

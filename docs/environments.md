@@ -22,6 +22,44 @@ Use the pencil beside the name to rename an environment without rebuilding it.
 You can’t delete the initial environment. The name `default` still refers to it
 after you rename it.
 
+## Work with it from T3 Code
+
+- **Run on**: a local project and an environment with the same repository appear as one
+  project in T3 Code. Choose where each thread runs below the message box.
+- **Clone**: choose t3cloud when you clone a repository in T3 Code. t3cloud creates an
+  environment for it and starts the first build. You can configure it here afterwards.
+  With a `GITHUB_TOKEN` in **Credentials**, clone from hosts other than github.com by
+  creating the environment here, because its build offers them that token.
+- **Pull requests and issues**: T3 Code lists those of your environments’ GitHub
+  repositories. It reads and changes them as you, through [GitHub access](#github-access) or, without
+  it, the `GITHUB_TOKEN` in **Credentials**.
+
+## Link another machine
+
+A machine that runs T3 Code can move threads to t3cloud and delegate work to it.
+
+1. Connect T3 Code to t3cloud, if you haven’t yet.
+2. In T3 Code, open **Settings → Environments** and press **+** on your machine in the map.
+   In the list view it is **Linked environments → Link**. Choose t3cloud.
+3. In t3cloud, open **Settings → Pair another device** and choose **Copy pairing link**.
+   Paste it as the pairing code, choose the access and link.
+
+To move a thread, choose **Continue on another machine** in its menu. Its conversation,
+unpushed commits and uncommitted files arrive in a new sandbox. An environment must have
+the same repository, and t3cloud must be able to fetch the commits the work builds on.
+
+With less than full access, the machine can only change threads it started here. A
+read-only link changes nothing. Links end after 30 days without use, or when you revoke
+them in **Settings → T3 Code connections**.
+
+Some things don’t work over a link yet:
+
+- moving a thread from t3cloud to another machine
+- moving a thread that has no project, changes a submodule or needs more than 50 MB
+- attaching files to a delegated task
+
+Other agents can’t link. They can use [`t3cloud mcp`](development.md#cli-and-mcp).
+
 ## Sandbox size
 
 Choose **Sandbox size** before building. New environments default to 4 vCPUs,

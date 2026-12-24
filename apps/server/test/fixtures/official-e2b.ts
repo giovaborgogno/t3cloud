@@ -171,7 +171,7 @@ export function e2bProvider(options: { domain?: string } = {}): SandboxProvider 
     },
     async writeFile(account, ref, path, content) {
       const sandbox = await connect(account, ref);
-      await sandbox.files.write(path, content);
+      await sandbox.files.write(path, typeof content === "string" ? content : new Blob([content]));
     },
     async snapshot(account, ref) {
       const info = await Sandbox.createSnapshot(ref, { ...opts(account), mode: "filesystem" } as never);

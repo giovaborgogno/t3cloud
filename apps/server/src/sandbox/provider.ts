@@ -53,7 +53,7 @@ export interface SandboxProvider {
   create(account: SandboxAccount, spec: CreateSandbox): Promise<string>;
   exec(account: SandboxAccount, ref: string, command: string, options?: ExecOptions): Promise<ExecResult>;
   spawn(account: SandboxAccount, ref: string, command: string): Promise<void>;
-  writeFile(account: SandboxAccount, ref: string, path: string, content: string): Promise<void>;
+  writeFile(account: SandboxAccount, ref: string, path: string, content: string | Uint8Array<ArrayBuffer>): Promise<void>;
   snapshot(account: SandboxAccount, ref: string): Promise<string>;
   deleteSnapshot(account: SandboxAccount, id: string): Promise<void>;
   pause(account: SandboxAccount, ref: string): Promise<void>;

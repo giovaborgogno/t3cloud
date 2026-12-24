@@ -1,3 +1,6 @@
+import * as Schema from "effect/Schema";
+import * as RpcSchema from "effect/rpc/RpcSchema";
+import { WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as Ops from "@t3cloud/contract";
 import type { Harness, Member } from "./harness.ts";
 import { RawRpc } from "./rpc.ts";
@@ -56,4 +59,12 @@ export function launchPayload(projectId: string, threadId: string = crypto.rando
     interactionMode: "default",
     workspaceStrategy: { type: "root" },
   };
+}
+
+const rpcs = (WsRpcGroup as unknown as { requests: Map<string, { successSchema: Schema.Top }> }).requests;
+
+export function decodes(tag: string, value: unknown) {
+  const { successSchema } = rpcs.get(tag)!;
+  const schema = RpcSchema.isStreamSchema(successSchema) ? (successSchema as unknown as { success: Schema.Top }).success : successSchema;
+  Schema.decodeUnknownSync(Schema.toCodecJson(schema) as unknown as Schema.Codec<unknown, unknown>)(value);
 }

@@ -450,7 +450,7 @@ export class UseCases {
     if (rows.length) await this.svc.db.insert(schema.environmentVariable).values(rows);
   }
 
-  private async writeRepositories(environmentId: string, repositories: ReturnType<UseCases["checkRepositories"]>) {
+  private async writeRepositories(environmentId: string, repositories: ReturnType<UseCases["checkRepositories"]>, firstId?: string) {
     const existing = await this.svc.db
       .select()
       .from(schema.environmentRepository)
@@ -458,7 +458,7 @@ export class UseCases {
     const sameRepository = (repository: { url: string; folder: string }) => `${repository.url}\n${repository.folder}`;
     const keep = new Map(existing.map((repository) => [sameRepository(repository), repository.id]));
     const rows = repositories.map((repository, position) => ({
-      id: keep.get(sameRepository(repository)) ?? crypto.randomUUID(),
+      id: keep.get(sameRepository(repository)) ?? (position === 0 && firstId ? firstId : crypto.randomUUID()),
       environmentId,
       position,
       url: repository.url,
@@ -479,7 +479,25 @@ export class UseCases {
     if (taken) throw new T3CloudError("conflict", `An environment named "${name}" already exists.`);
   }
 
-  async environmentsCreate(actor: Actor, input: In<typeof Ops.environmentsCreate>) {
+  environmentsCreate(actor: Actor, input: In<typeof Ops.environmentsCreate>) {
+    return this.createEnvironment(actor, input);
+  }
+
+  async createEnvironmentForProject(actor: Actor, projectId: string, input: { name: string; url: string }) {
+    const [[repository], [environment]] = await Promise.all([
+      this.svc.db.select({ id: schema.environmentRepository.id }).from(schema.environmentRepository).where(eq(schema.environmentRepository.id, projectId)),
+      this.svc.db.select({ id: schema.environment.id }).from(schema.environment).where(eq(schema.environment.id, projectId)),
+    ]);
+    if (repository || environment) throw new T3CloudError("conflict", "That project id is taken.");
+    const names = await this.svc.db.select({ name: schema.environment.name }).from(schema.environment)
+      .where(eq(schema.environment.organizationId, actor.organizationId));
+    const taken = new Set([DEFAULT_ENVIRONMENT, ...names.map(({ name }) => name)]);
+    let name = input.name.trim().slice(0, 64).trim();
+    for (let copy = 2; taken.has(name); copy++) name = `${input.name.trim().slice(0, 58).trim()} ${copy}`;
+    return this.createEnvironment(actor, { name, repositories: [{ url: input.url }] }, projectId);
+  }
+
+  private async createEnvironment(actor: Actor, input: In<typeof Ops.environmentsCreate>, firstRepositoryId?: string) {
     if (input.name === DEFAULT_ENVIRONMENT) throw new T3CloudError("conflict", "The name default is reserved for the initial environment.");
     const repositories = this.checkRepositories(input.repositories ?? []);
     this.checkVariables(input.variables ?? [], true);
@@ -497,7 +515,7 @@ export class UseCases {
         createdBy: actor.userId,
       })
       .returning();
-    await this.writeRepositories(environment!.id, repositories);
+    await this.writeRepositories(environment!.id, repositories, firstRepositoryId);
     await this.writeVariables(environment!.id, actor.organizationId, input.variables ?? []);
     await publishProjects(this.svc, this.fleet.shells, actor.organizationId, environment!.id);
     await this.fleet.startBuildIfPossible(actor.organizationId, environment!.id, actor.userId);
@@ -549,7 +567,7 @@ export class UseCases {
     const projects = await projectsOf(this.svc, actor.organizationId, environment.id);
     await this.fleet.deleteEnvironmentResources(environment.id);
     await this.svc.db.delete(schema.environment).where(eq(schema.environment.id, environment.id));
-    this.fleet.shells.publish(actor.organizationId, ...projects.map((project) => ({ kind: "project.removed", projectId: String(project.id) })));
+    this.fleet.shells.publish(actor.organizationId, ...projects.map((project) => ({ kind: "project.removed", projectId: project.id })));
     return { ok: true as const };
   }
 
@@ -643,6 +661,7 @@ export class UseCases {
       .orderBy(desc(schema.connection.createdAt));
     return rows.map((row) => ({
       id: row.id,
+      kind: row.linkAccess === null ? "app" as const : "machine" as const,
       clientLabel: row.clientLabel,
       clientDeviceType: row.clientDeviceType,
       createdAt: row.createdAt.toISOString(),
@@ -758,22 +777,12 @@ export class UseCases {
     return this.fleet.github.auth(actor, input);
   }
 
-  private async githubCredential(actor: Actor) {
-    const [credential] = await this.svc.db
-      .select()
-      .from(schema.credential)
-      .where(and(eq(schema.credential.organizationId, actor.organizationId), eq(schema.credential.name, "GITHUB_TOKEN")));
-    if (!credential) return null;
-    const cipher = await this.svc.keys.cipher(actor.organizationId);
-    return cipher.open(credential.value, purpose.credential("GITHUB_TOKEN"));
-  }
-
   async repositoriesAvailable(actor: Actor, input: { query?: string }) {
     const connected = await this.fleet.github.available(actor).catch(async (error) => {
-      if (await this.githubCredential(actor)) return null;
+      if (await this.fleet.github.credentialToken(actor)) return null;
       throw error;
     });
-    const token = connected ? null : await this.githubCredential(actor);
+    const token = connected ? null : await this.fleet.github.credentialToken(actor);
     const repositories = connected ?? (token ? await this.fleet.github.availableWithToken(token) : []);
     const query = input.query?.toLowerCase() ?? "";
     return repositories.filter((repository) => repository.fullName.toLowerCase().includes(query));

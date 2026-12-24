@@ -39,7 +39,7 @@
   "POST /api/peer-link/client-pairing": "deny",
   "POST /api/preview/open": "deny",
   "POST /api/projects/mutate": "deny",
-  "POST /api/pull-requests/diff": "deny",
+  "POST /api/pull-requests/diff": "native",
   "POST /api/voice/acceleration": "deny",
   "POST /api/voice/cloud/:provider/key": "deny",
   "POST /api/voice/cloud/:provider/transcribe": "deny",
@@ -65,10 +65,10 @@
   "POST /api/voice/synthesis/timings": "deny",
   "POST /api/voice/transcribe": "deny",
   "POST /oauth/mcp/approval": "deny",
-  "POST /oauth/mcp/decision": "deny",
-  "POST /oauth/mcp/register": "deny",
-  "POST /oauth/mcp/revoke": "deny",
-  "POST /oauth/mcp/token": "deny",
+  "POST /oauth/mcp/decision": "native",
+  "POST /oauth/mcp/register": "native",
+  "POST /oauth/mcp/revoke": "native",
+  "POST /oauth/mcp/token": "native",
   "POST /oauth/token": "native",
   "PUT /api/hooks/:hookId/:token": "deny"
 }

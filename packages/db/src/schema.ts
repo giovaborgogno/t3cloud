@@ -226,6 +226,8 @@ export const pairingToken = pgTable("pairing_token", {
   createdAt: createdAt(),
 });
 
+export type LinkAccess = "read-only" | "approval-required" | "auto-accept-edits" | "auto" | "full-access";
+
 export const connection = pgTable(
   "connection",
   {
@@ -238,6 +240,7 @@ export const connection = pgTable(
     clientDeviceType: text("client_device_type"),
     tokenHash: text("token_hash").notNull().unique(),
     scopes: jsonb("scopes").$type<string[]>().notNull(),
+    linkAccess: text("link_access").$type<LinkAccess>(),
     createdAt: createdAt(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
@@ -259,6 +262,7 @@ export const thread = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     buildId: text("build_id").references(() => build.id, { onDelete: "set null" }),
+    linkId: text("link_id").references(() => connection.id, { onDelete: "set null" }),
     shell: jsonb("shell").$type<Record<string, unknown>>(),
     title: text("title"),
     archived: boolean("archived").notNull().default(false),

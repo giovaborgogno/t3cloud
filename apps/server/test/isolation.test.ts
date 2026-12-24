@@ -3,6 +3,8 @@ import * as Ops from "@t3cloud/contract";
 import { T3CloudClient, T3CloudError } from "@t3cloud/contract";
 import { resetPassword } from "../src/auth/reset-password.ts";
 import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
+import { METHODS } from "../src/gateway/rpc.ts";
+import { link } from "./fixtures/link.ts";
 import { startHarness, type Harness, type Member } from "./harness.ts";
 import { failureTag, type RawRpc } from "./rpc.ts";
 import { launchPayload, openRpc, pair, readyEnvironment } from "./t3.ts";
@@ -197,7 +199,7 @@ describe("T3 keeps organizations apart", () => {
 
   test("Bob cannot call any thread method on Alice's thread", async () => {
     for (const [tag, fixture] of Object.entries(fixtures)) {
-      if (!fixture || typeof fixture !== "object" || !("threadId" in fixture)) continue;
+      if (!fixture || typeof fixture !== "object" || !("threadId" in fixture) || tag.startsWith("pullRequests.")) continue;
       const reply = await bobRpc.call(tag, { ...fixture, threadId: aliceThread });
       const failure = failureTag(reply);
       expect({ tag, refused: failure === "EnvironmentAuthorizationError" }).toEqual({ tag, refused: true });
@@ -254,6 +256,24 @@ describe("T3 keeps organizations apart", () => {
     expect(failureTag(stolen)).toBe("EnvironmentAuthorizationError");
     expect((await alice.client.call(Ops.threadsGet, { id: aliceThread })).environmentName).toBe("alice-app");
   }, 90_000);
+
+  test("Bob cannot read or change pull requests, issues or clones through Alice's project", async () => {
+    const { github } = harness.t3cloud.fleet;
+    const request = github["request" as never];
+    const asked: string[] = [];
+    Object.assign(github, { request: async (url: string) => (asked.push(url), Response.json({})) });
+    await bob.client.call(Ops.credentialsSet, { name: "GITHUB_TOKEN", value: "ghp_bob_secret_value" });
+    for (const [tag, policy] of Object.entries(METHODS)) {
+      if (policy.policy !== "native" || policy.key === "global" || !/^(pullRequests|issues)\./.test(tag)) continue;
+      const reply = await bobRpc.call(tag, { ...fixtures[tag], projectId: aliceProject });
+      if (/\.(list|filterOptions)$/.test(tag)) expect({ tag, value: JSON.stringify(reply.exit?.value ?? null) }).not.toMatchObject({ value: expect.stringContaining(aliceProject) });
+      else expect({ tag, failure: failureTag(reply) }).toMatchObject({ tag, failure: expect.stringMatching(/^(PullRequest|Issue)(Unavailable|Operation)Error$/) });
+    }
+    for (const tag of ["projectClone.cancel", "projectClone.retry"])
+      expect((await bobRpc.call(tag, { projectId: aliceProject })).exit?.value).toEqual({ applied: false });
+    expect(asked).toEqual([]);
+    Object.assign(github, { request });
+  }, 60_000);
 
   test("Bob cannot read Alice's thread over HTTP", async () => {
     const token = (await pair(harness, bob)).token;
@@ -451,6 +471,71 @@ describe("password sign-in limits", () => {
       await deployed.close();
     }
   }, 30_000);
+});
+
+describe("another machine's link", () => {
+  const reads = ["t3_thread_read", "t3_thread_wait", "t3_thread_configure"];
+  const writes = ["t3_thread_send", "t3_thread_interrupt", "t3_thread_organize", "t3_thread_update", "t3_pending_request"];
+
+  test("reaches nothing of another person", async () => {
+    const bobs = await link(harness, bob);
+    for (const tool of [...reads, ...writes])
+      expect({ tool, answer: (await bobs.call(tool, { threadId: aliceThread, message: "x" })).value })
+        .toEqual({ tool, answer: { code: "thread_not_found", message: `Thread ${aliceThread} is no longer available.` } });
+    expect(await bobs.refusal("t3_project_read", { projectId: aliceProject })).toBe("invalid_request");
+    expect(await bobs.refusal("t3_thread_launch", { projectId: aliceProject, title: "x" })).toBe("invalid_request");
+    const source = { environmentId: "e", threadId: "t", handoffId: "h" };
+    expect(await bobs.refusal("t3_thread_import", { source, projectId: aliceProject, title: "x", messages: [] })).toBe("thread_not_found");
+    expect(JSON.stringify([(await bobs.call("t3_project_list")).value, (await bobs.call("t3_thread_list")).value])).not.toContain("alice");
+    expect((await bobs.call("t3_thread_list")).value.total).toBe(0);
+  });
+
+  test("cannot use what another link uploaded", async () => {
+    const [alices, bobs] = [await link(harness, alice), await link(harness, bob)];
+    const { value } = await alices.call("t3_attachment_prepare_upload", { upload: { type: "file", mimeType: "application/x-git-bundle", sizeBytes: 4 } });
+    expect((await fetch(`${harness.url}${value.relativeUrl}`, { method: "POST", body: "work" })).status).toBe(204);
+    const bobProject = (await bobs.call("t3_project_list")).value.projects[0].id;
+    const stolen = await bobs.call("t3_thread_import", {
+      source: { environmentId: "e", threadId: "t", handoffId: "h" }, projectId: bobProject, title: "x", messages: [],
+      bundle: { attachmentId: value.attachmentId, branch: null, tip: "a".repeat(40), snapshot: "b".repeat(40) },
+    });
+    expect(stolen.value.message).toBe("Only the caller that prepared a pending upload can import it.");
+    await bobs.call("t3_attachment_discard", { attachmentId: value.attachmentId });
+  });
+
+  test("changes nothing when it is read-only, and only its own threads below full access", async () => {
+    const [readOnly, limited, full] = [await link(harness, alice, "read-only"), await link(harness, alice, "auto"), await link(harness, alice)];
+    for (const linked of [readOnly, limited]) {
+      expect((await linked.call("t3_thread_read", { threadId: aliceThread })).ok).toBe(true);
+      for (const tool of writes)
+        expect({ tool, code: await linked.refusal(tool, { threadId: aliceThread, message: "x" }) }).toEqual({ tool, code: "capability_denied" });
+      expect(await linked.refusal("t3_thread_configure", { threadId: aliceThread, modelSelection: { instanceId: "codex", model: "x" } })).toBe("capability_denied");
+    }
+    for (const tool of ["t3_thread_launch", "t3_thread_import", "t3_attachment_prepare_upload", "t3_attachment_discard"])
+      expect({ tool, code: await readOnly.refusal(tool) }).toEqual({ tool, code: "capability_denied" });
+    expect((await full.call("t3_thread_update", { threadId: aliceThread, action: "rename", title: "renamed over a link" })).ok).toBe(true);
+    const own = await limited.call("t3_thread_launch", { projectId: aliceProject, title: "started here", modelSelection: { instanceId: "codex", model: "gpt-5" } });
+    expect(own.ok).toBe(true);
+    expect((await limited.call("t3_thread_update", { threadId: own.value.threadId, action: "rename", title: "mine" })).ok).toBe(true);
+    await alice.client.call(Ops.threadsDelete, { id: own.value.threadId });
+  }, 90_000);
+
+  test("ends when its connection is revoked, and nobody else can revoke it", async () => {
+    const linked = await link(harness, alice);
+    const ids = new Set((await alice.client.call(Ops.connectionsList, {})).map(({ id }) => id));
+    const newest = await link(harness, alice);
+    const { id } = (await alice.client.call(Ops.connectionsList, {})).find((connection) => !ids.has(connection.id))!;
+    await refused(bob.client.call(Ops.connectionsRevoke, { id }));
+    expect((await newest.call("t3_project_list")).ok).toBe(true);
+    await alice.client.call(Ops.connectionsRevoke, { id });
+    expect((await newest.post({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(401);
+    expect((await linked.call("t3_project_list")).ok).toBe(true);
+    const clientToken = (await pair(harness, alice)).token;
+    for (const token of [clientToken, linked.token]) await fetch(`${harness.url}/oauth/mcp/revoke`, { method: "POST", body: new URLSearchParams({ token }) });
+    expect((await linked.post({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(401);
+    const session = await fetch(`${harness.url}/api/auth/session`, { headers: { authorization: `Bearer ${clientToken}` } });
+    expect(((await session.json()) as { authenticated: boolean }).authenticated).toBe(true);
+  });
 });
 
 describe("from the review", () => {

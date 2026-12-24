@@ -1,28 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
-import * as Schema from "effect/Schema";
-import * as RpcSchema from "effect/rpc/RpcSchema";
-import { WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as Ops from "@t3cloud/contract";
 import { currentMethods, currentRoutes } from "../../../scripts/t3-inventory.ts";
 import routes from "../src/gateway/http-routes.json" with { type: "json" };
 import { METHODS } from "../src/gateway/rpc.ts";
 import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
+import { approve, link, postJson, register } from "./fixtures/link.ts";
 import { startHarness, type Harness, type Member } from "./harness.ts";
 import { RawRpc, failureTag } from "./rpc.ts";
-import { launchPayload, openRpc, pair, readyEnvironment, ticket } from "./t3.ts";
+import { decodes, launchPayload, openRpc, pair, readyEnvironment, ticket } from "./t3.ts";
 
-const rpcs = (WsRpcGroup as unknown as { requests: Map<string, { successSchema: Schema.Top }> }).requests;
 const fixtures = payloads as Record<string, unknown>;
-
-function successSchema(tag: string) {
-  const schema = rpcs.get(tag)!.successSchema;
-  return RpcSchema.isStreamSchema(schema) ? (schema as unknown as { success: Schema.Top }).success : schema;
-}
-
-function decodes(tag: string, value: unknown) {
-  Schema.decodeUnknownSync(Schema.toCodecJson(successSchema(tag)) as unknown as Schema.Codec<unknown, unknown>)(value);
-}
 
 let harness: Harness;
 let alice: Member;
@@ -188,6 +176,16 @@ describe("T3 auth", () => {
     }
   });
 
+  test("the pull request diff route needs a session and answers with T3's errors", async () => {
+    const ask = (headers: Record<string, string>) => fetch(`${harness.url}/api/pull-requests/diff`, {
+      method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ projectId: crypto.randomUUID(), repository: "octo/demo", number: 7 }),
+    });
+    expect((await ask({})).status).toBe(401);
+    const refused = await ask({ authorization: `Bearer ${token}` });
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toMatchObject({ _tag: "PullRequestUnavailableError", reason: "repository-without-project" });
+  });
+
   test("t3cloud's own UI paths do not leak into T3's", async () => {
     const response = await fetch(`${harness.url}/api/anything-else`, { headers: { authorization: `Bearer ${token}` } });
     expect(response.status).toBe(404);
@@ -222,6 +220,15 @@ describe("RPC policies", () => {
         const reply = await rpc.call(tag, payload);
         expect({ tag, path, failure: failureTag(reply) }).toEqual({ tag, path, failure: "EnvironmentAuthorizationError" });
       }
+    }
+  }, 60_000);
+
+  test("pull request, issue and clone methods answer or fail the way T3 declares", async () => {
+    for (const [tag, policy] of Object.entries(METHODS)) {
+      if (policy.policy !== "native" || policy.stream || !/^(pullRequests|issues|projectClone|sourceControl)\./.test(tag)) continue;
+      const reply = await rpc.call(tag, fixtures[tag] ?? {});
+      if (reply.exit?._tag === "Success") decodes(tag, reply.exit.value ?? null);
+      else expect({ tag, failure: failureTag(reply) }).toMatchObject({ tag, failure: expect.stringMatching(/^(PullRequest|Issue|SourceControl)\w*Error$/) });
     }
   }, 60_000);
 
@@ -419,6 +426,9 @@ describe("threads", () => {
     expect(listed.map((thread) => thread.id)).toEqual([threadId]);
     expect(listed[0]!.sandbox?.state).toBe("awake");
 
+    const open = { threadId, requestCompletionMarker: true };
+    await rpc.call("orchestration.subscribeThread", open, 2, 30_000);
+    const followed = rpc.call("orchestration.subscribeThread", open, 4, 60_000);
     const awakeStatus = await rpc.call("subscribeVcsStatus", { cwd: worktree }, 1, 30_000);
     expect((awakeStatus.chunks[0] as { local: { isRepo: boolean } }).local.isRepo).toBe(true);
 
@@ -433,6 +443,9 @@ describe("threads", () => {
 
     const woke = await rpc.call("projects.listEntries", { cwd: worktree }, 1, 60_000);
     expect(woke.exit?._tag).toBe("Success");
+    const { chunks, exit } = await followed;
+    expect(exit).toBeNull();
+    expect((chunks as { kind: string }[]).map(({ kind }) => kind)).toEqual(["snapshot", "synchronized", "snapshot", "synchronized"]);
     expect((await alice.client.call(Ops.threadsGet, { id: threadId })).sandbox?.state).toBe("awake");
 
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"><rect width="4" height="4" fill="red"/></svg>';
@@ -470,5 +483,76 @@ describe("threads", () => {
   test("launching in a project that is not yours is refused", async () => {
     const reply = await rpc.call("orchestration.launchThread", launchPayload(crypto.randomUUID()), 1, 30_000);
     expect(failureTag(reply)).toBe("EnvironmentAuthorizationError");
+  });
+});
+
+describe("linking another machine", () => {
+  const pairingCode = async () => (await alice.client.call(Ops.connectionsCreate, {})).code;
+  const errorOf = async (response: Response) => ({ status: response.status, error: ((await response.json()) as { error?: string }).error });
+
+  test("only T3 Code registers, and only to come back to its own machine", async () => {
+    expect((await register(harness)).status).toBe(201);
+    expect(await errorOf(await register(harness, { software_id: "another-agent" }))).toEqual({ status: 400, error: "invalid_client_metadata" });
+    for (const uri of ["https://evil.example/cb", "http://evil.example/cb", "http://127.0.0.1@evil.example/", "javascript:alert(1)", "http://127.0.0.1/#x"])
+      expect(await errorOf(await register(harness, { redirect_uris: [uri] }))).toEqual({ status: 400, error: "invalid_redirect_uri" });
+  });
+
+  test("a link needs a fresh pairing code, PKCE and the address it registered", async () => {
+    expect((await approve(harness, "wrong", "full-access")).body.message).toContain("wrong, already used or expired");
+    const code = await pairingCode();
+    expect((await approve(harness, code, "everything")).status).toBe(400);
+    expect((await approve(harness, code, "full-access", { redirect_uri: "http://127.0.0.1/other" })).status).toBe(400);
+    expect((await approve(harness, code, "full-access", { client_id: "forged.signature" })).status).toBe(400);
+    expect((await approve(harness, code, "full-access", { code_challenge_method: "plain" })).answer!.get("error")).toBe("invalid_request");
+    expect((await approve(harness, code, "full-access", { resource: "https://elsewhere.example/mcp" })).answer!.get("error")).toBe("invalid_target");
+    expect((await approve(harness, code, "full-access")).answer!.get("code")).toBeTruthy();
+    expect((await approve(harness, code, "full-access")).status).toBe(400);
+  });
+
+  test("a code gives one token, and a wrong verifier spends it", async () => {
+    const good = await approve(harness, await pairingCode(), "auto");
+    expect(good.answer!.get("iss")).toBe(harness.url);
+    expect((await good.token()).status).toBe(200);
+    expect(await errorOf(await good.token())).toEqual({ status: 400, error: "invalid_grant" });
+    const guessed = await approve(harness, await pairingCode(), "auto");
+    expect(await errorOf(await guessed.token({ code_verifier: "a".repeat(43) }))).toEqual({ status: 400, error: "invalid_grant" });
+    expect(await errorOf(await guessed.token())).toEqual({ status: 400, error: "invalid_grant" });
+  });
+
+  test("/mcp speaks to links alone", async () => {
+    const linked = await link(harness, alice);
+    const list = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+    const listed = await linked.post(list);
+    expect(new Date(listed.headers.get("t3-link-expires-at")!).getTime()).toBeGreaterThan(Date.now());
+    const { result } = (await listed.json()) as { result: { tools: { name: string }[] } };
+    expect(result.tools.map(({ name }) => name)).toContain("t3_thread_import");
+    expect((await linked.post(list, { origin: harness.url })).status).toBe(403);
+    expect((await linked.post(list, { "t3-mode-limit": "everything" })).status).toBe(400);
+    expect((await linked.post({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
+    expect((await linked.post({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })).headers.get("mcp-session-id")).toBeTruthy();
+    expect((await fetch(`${harness.url}/mcp`, { headers: { authorization: `Bearer ${linked.token}` } })).status).toBe(405);
+    for (const headers of [{}, { authorization: `Bearer ${token}` }, { authorization: `Bearer ${alice.bearer}` }] as Record<string, string>[]) {
+      const refused = await postJson(`${harness.url}/mcp`, list, headers);
+      expect(await errorOf(refused)).toEqual({ status: 401, error: "invalid_mcp_credential" });
+    }
+    expect((await ticket(harness, linked.token)).status).toBe(401);
+    expect((await fetch(`${harness.url}/t3cloud/v1/connections`, { headers: { authorization: `Bearer ${linked.token}` } })).status).toBe(401);
+  });
+
+  test("tools t3cloud does not carry are refused", async () => {
+    const linked = await link(harness, alice);
+    for (const name of ["t3_project_delete", "t3_thread_transfer", "t3_mcp_server_update", "schedule_task", "constructor", "nothing"])
+      expect({ name, code: await linked.refusal(name) }).toEqual({ name, code: "capability_denied" });
+    expect(await linked.refusal("t3_project_list", { environmentId: "elsewhere" })).toBe("capability_denied");
+    expect(await linked.refusal("t3_thread_launch", { projectId: "nope", title: "x" })).toBe("invalid_request");
+    expect(await linked.refusal("t3_thread_launch", { scratch: true, title: "x", workspaceStrategy: { type: "existing_worktree", worktreePath: "/etc" } })).toBe("invalid_request");
+  });
+
+  test("a call beyond what a link may do is refused whatever the caller claims", async () => {
+    const linked = await link(harness, alice, "approval-required");
+    const launch = { scratch: true, title: "x" };
+    expect(await linked.refusal("t3_thread_launch", { ...launch, runtimeMode: "full-access" })).toBe("runtime_mode_escalation_denied");
+    expect(await linked.refusal("t3_thread_launch", { ...launch, runtimeMode: "full-access" }, { "t3-mode-limit": "full-access/default" })).toBe("runtime_mode_escalation_denied");
+    expect(await linked.refusal("t3_thread_launch", { ...launch, interactionMode: "default" }, { "t3-mode-limit": "approval-required/plan" })).toBe("interaction_mode_escalation_denied");
   });
 });

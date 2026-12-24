@@ -1,5 +1,6 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import * as schema from "@t3cloud/db/schema";
+import { repositoryIdentity } from "./repository-identity.ts";
 import type { Services } from "./services.ts";
 import type { ShellHub } from "./shell.ts";
 
@@ -12,7 +13,7 @@ export interface ProjectRef {
   readonly folder: string;
 }
 
-function projectRootPath(projectId: string) {
+export function projectRootPath(projectId: string) {
   return `${PROJECT_ROOT}/${projectId}`;
 }
 
@@ -52,27 +53,21 @@ export async function projectsOf(svc: Services, organizationId: string, environm
       ),
     )
     .orderBy(asc(schema.environmentRepository.position));
-  const projects: Record<string, unknown>[] = [];
-  for (const environment of environments) {
+  return environments.flatMap((environment) => {
     const own = repositories.filter((repository) => repository.environmentId === environment.id);
-    const entries = own.length
-      ? own.map((repository) => ({
-          id: repository.id,
-          title: own.length === 1 ? environment.name : `${environment.name} / ${repository.folder}`,
-        }))
-      : [{ id: environment.id, title: environment.name }];
-    for (const entry of entries)
-      projects.push({
-        id: entry.id,
-        title: entry.title,
-        workspaceRoot: projectRootPath(entry.id),
-        defaultModelSelection: null,
-        scripts: [],
-        createdAt: environment.createdAt.toISOString(),
-        updatedAt: environment.updatedAt.toISOString(),
-      });
-  }
-  return projects;
+    const project = (id: string, title: string, url?: string) => ({
+      id,
+      title,
+      workspaceRoot: projectRootPath(id),
+      ...(url === undefined ? {} : { repositoryIdentity: repositoryIdentity(url, projectRootPath(id)) }),
+      defaultModelSelection: null,
+      scripts: [],
+      createdAt: environment.createdAt.toISOString(),
+      updatedAt: environment.updatedAt.toISOString(),
+    });
+    if (!own.length) return [project(environment.id, environment.name)];
+    return own.map(({ id, folder, url }) => project(id, own.length === 1 ? environment.name : `${environment.name} / ${folder}`, url));
+  });
 }
 
 export async function resolveProject(svc: Services, organizationId: string, projectId: string): Promise<ProjectRef | null> {
@@ -114,5 +109,5 @@ export async function defaultEnvironmentRoot(svc: Services, organizationId: stri
     .where(and(eq(schema.environment.organizationId, organizationId), eq(schema.environment.isDefault, true)));
   if (!starter) return null;
   const projects = await projectsOf(svc, organizationId, starter.id);
-  return projects.length === 1 ? String(projects[0]!.workspaceRoot) : null;
+  return projects.length === 1 ? projects[0]!.workspaceRoot : null;
 }

@@ -1,4 +1,6 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
+import * as Ops from "@t3cloud/contract";
+import type { Harness, Member } from "../harness.ts";
 
 export function mockGitHub() {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -17,6 +19,7 @@ export function mockGitHub() {
     revoked: false,
     challenge: "",
     tokenRequests: [] as object[],
+    extra: undefined as undefined | ((url: string, input: RequestInit) => Response | null | Promise<Response | null>),
     async request(url: string, input: RequestInit) {
       const path = new URL(url).pathname;
       const body = JSON.parse(String(input.body || "{}"));
@@ -66,8 +69,37 @@ export function mockGitHub() {
         mock.revoked = true;
         return new Response(null, { status: 204 });
       }
+      if (path === "/repos/octo/demo") return Response.json({
+        full_name: "octo/demo", html_url: "https://github.com/octo/demo", ssh_url: "git@github.com:octo/demo.git",
+      });
+      const extra = await mock.extra?.(url, input);
+      if (extra) return extra;
+      if (path.startsWith("/repos/")) return new Response(null, { status: 404 });
       return new Response(null, { status: 403 });
     },
   };
   return mock;
+}
+
+export async function connectGitHub(harness: Harness, member: Member) {
+  const mock = mockGitHub();
+  Object.assign(harness.t3cloud.fleet.github, { request: mock.request });
+  const auth = (input: Ops.InputOf<typeof Ops.githubAuth>) => member.client.call(Ops.githubAuth, input);
+  const stateOf = (url: string) => new URL(url).searchParams.get("state")!;
+  await auth({ action: "complete", state: stateOf((await auth({ action: "register" })).url!), code: "registration" });
+  await auth({ action: "complete", state: stateOf((await auth({ action: "identify" })).url!), code: "sample" });
+  return mock;
+}
+
+export function cloneLocally(harness: Harness, pause: () => Promise<void> = async () => {}) {
+  const { provider } = harness.t3cloud.services;
+  const exec = provider.exec.bind(provider);
+  provider.exec = async (account, ref, command, opts) => {
+    const clone = /git clone -q (?:--branch \S+ )?'?(https:[^\s']+)'? '?([^\s']+)'?/.exec(command);
+    if (clone) {
+      await pause();
+      command = `mkdir -p ${clone[2]} && cd ${clone[2]} && git init -q && git remote add origin ${clone[1]} && git config url."file:///nowhere/".insteadOf https://github.com/ && git commit --allow-empty -qm initial`;
+    }
+    return exec(account, ref, command, opts);
+  };
 }

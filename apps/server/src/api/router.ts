@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import { T3CloudError, jsonCodec, operations, type AnyOperation, type InputOf, type Permission } from "@t3cloud/contract";
 import { resolveActor } from "../auth/actor.ts";
 import type { Auth } from "../auth/auth.ts";
+import { withinBodyLimit } from "../body.ts";
 import type { Services } from "../core/services.ts";
 import type { UseCases } from "../core/usecases.ts";
 import { makeHandlers, type Operations } from "./handlers.ts";
@@ -44,7 +45,10 @@ export function apiRoutes(svc: Services, auth: Auth, usecases: UseCases) {
         const op = group.find((candidate) => candidate.method === request.method);
         if (!op) return errorResponse(new T3CloudError("invalid_input", "Method not allowed."));
         const params = yield* HttpRouter.params;
-        return yield* Effect.promise(() => execute(op, request.source as Request, params).catch(errorResponse));
+        return yield* Effect.promise(async () => {
+          const bounded = await withinBodyLimit(request.source as Request);
+          return bounded ? execute(op, bounded, params).catch(errorResponse) : HttpServerResponse.empty({ status: 413 });
+        });
       }),
     ),
   );

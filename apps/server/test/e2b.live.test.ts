@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as Ops from "@t3cloud/contract";
-import { startHarness, type Harness, type Member } from "./harness.ts";
+import { startHarness, until, type Harness, type Member } from "./harness.ts";
 import { failureTag, type RawRpc } from "./rpc.ts";
 import { launchPayload, openRpc, pair } from "./t3.ts";
 
@@ -52,7 +52,7 @@ describe.skipIf(!LIVE)("E2B, live", () => {
     rpc?.close();
     const all = owner ? await owner.client.call(Ops.environmentsList, {}).catch(() => []) : [];
     for (const id of new Set([...environments, ...all.map((environment) => environment.id)]))
-      await owner.client.call(Ops.environmentsDelete, { id }).catch(() => undefined);
+      await harness.t3cloud.fleet.deleteEnvironmentResources(id).catch(() => undefined);
     await harness?.close();
   }, 180_000);
 
@@ -67,6 +67,21 @@ describe.skipIf(!LIVE)("E2B, live", () => {
     console.log(`[live] the E2B team may run ${limits?.cpus} vCPUs, ${limits?.memoryGb} GB, ${limits?.diskGb} GB of disk`);
     expect((await listed()).length).toBe(before);
   });
+
+  test("a clone cancelled while t3cloud talks to its sandbox stops at once and can be retried", async () => {
+    const projectId = crypto.randomUUID();
+    await rpc.call("projectClone.start", {
+      projectId, title: "cancelled", createdAt: new Date().toISOString(), destinationPath: "~/cancelled", remoteUrl: "https://github.com/octocat/git-consortium",
+    }, 1, 30_000);
+    const { id: environmentId } = (await owner.client.call(Ops.environmentsList, {})).find(({ name }) => name === "cancelled")!;
+    const builds = () => owner.client.call(Ops.buildsList, { environmentId });
+    const [first] = await builds();
+    await until(() => owner.client.call(Ops.buildsLogs, { id: first!.id }), ({ lines }) => lines.some(({ text }) => text.startsWith("Reading what T3 Code needs")), 120_000);
+    expect((await rpc.call("projectClone.cancel", { projectId })).exit?.value).toEqual({ applied: true });
+    expect((await rpc.call("projectClone.retry", { projectId }, 1, 10_000)).exit?.value).toEqual({ applied: true });
+    await untilReady(owner, environmentId);
+    expect((await builds()).map(({ status }) => status)).toEqual(["ready", "failed"]);
+  }, BUILD_TIMEOUT);
 
   test("two environments with different repositories, variables, networks and providers", async () => {
     const hello = await owner.client.call(Ops.environmentsCreate, {

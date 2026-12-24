@@ -9,6 +9,10 @@ and [72 HTTP routes](../apps/server/src/gateway/http-routes.json). Each has a ga
 policy. The gateway handles some requests itself. It checks thread ownership before
 forwarding requests to a sandbox. New methods and routes are denied by default.
 
+Linked machines call `/mcp`. The [link server](../apps/server/src/gateway/link/server.ts)
+answers the tools it lists and refuses the rest. It passes calls about one thread to
+that thread’s sandbox.
+
 Every sandbox goes through [one gate](decisions/0008-one-gate-for-sandbox-providers.md).
 E2B has its own adapter, and the other providers share
 [a bridge to an SDK](decisions/0009-sandbox-sdk-as-a-dependency.md).

@@ -3,8 +3,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { call, useOp } from "../lib/api.ts";
+import { hasPairedApp } from "../lib/connections.ts";
 import { Button } from "./ui/button.tsx";
 import { PairingActions } from "./pairing-actions.tsx";
+import { PhonePairing } from "./phone-pairing.tsx";
 import { Dialog } from "./ui/dialog.tsx";
 import { ErrorState, Loading } from "./ui/states.tsx";
 
@@ -17,7 +19,7 @@ export function ConnectButton({ variant = "secondary", className }: { readonly c
     <>
       <Button variant={variant} className={className} onClick={() => setOpen(true)}>
         <Link2 />
-        {connections.data?.length ? "Pair another device" : "Connect T3 Code"}
+        {connections.data && hasPairedApp(connections.data) ? "Pair another device" : "Connect T3 Code"}
       </Button>
       <ConnectDialog open={open} onOpenChange={setOpen} />
     </>
@@ -64,7 +66,10 @@ function ConnectDialog({ open, onOpenChange }: { readonly open: boolean; readonl
       ) : !pairing ? (
         <Loading label="Making a pairing link" className="py-6" />
       ) : (
-        <PairingActions pairingUrl={pairing.pairingUrl} hostedUrl={pairing.hostedUrl} />
+        <div className="grid gap-4">
+          <PairingActions pairingUrl={pairing.pairingUrl} hostedUrl={pairing.hostedUrl} />
+          <PhonePairing host={pairing.host} hostedUrl={pairing.hostedUrl} />
+        </div>
       )}
     </Dialog>
   );

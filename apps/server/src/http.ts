@@ -8,12 +8,15 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { T3CloudError } from "@t3cloud/contract";
 import { apiRoutes } from "./api/router.ts";
 import { CLIENT_IP_HEADER } from "./auth/auth.ts";
+import { MAX_LINK_CALL_BYTES, MAX_UPLOAD_BYTES, withinBodyLimit } from "./body.ts";
+import { UPLOAD_PREFIX } from "./gateway/link/uploads.ts";
 import { socketRoute } from "./gateway/socket.ts";
 import type { T3Cloud } from "./server.ts";
 
 export function httpRoutes({ config, services, auth, usecases, gateway, t3 }: T3Cloud) {
   const socket = socketRoute(gateway, t3);
-  const handleT3 = webHandler((request) => t3.handle(request, new URL(request.url).pathname));
+  const t3Handler = (limit?: number) => webHandler((request) => t3.handle(request, new URL(request.url).pathname), limit);
+  const handleT3 = t3Handler();
   const handleAuth = webHandler((request, address) => {
     const client = (config.clientIpHeader && request.headers.get(config.clientIpHeader)) || address;
     request.headers.delete(CLIENT_IP_HEADER);
@@ -32,18 +35,23 @@ export function httpRoutes({ config, services, auth, usecases, gateway, t3 }: T3
     ...apiRoutes(services, auth, usecases),
     HttpRouter.route("*", "/ws", (request) => request.method === "GET" ? socket : handleT3),
     HttpRouter.route("*", "/api", handleT3),
+    HttpRouter.route("*", `${UPLOAD_PREFIX}*`, t3Handler(MAX_UPLOAD_BYTES)),
     HttpRouter.route("*", "/api/*", handleT3),
     HttpRouter.route("*", "/oauth/*", handleT3),
+    HttpRouter.route("*", "/mcp", t3Handler(MAX_LINK_CALL_BYTES)),
     HttpRouter.route("*", "/.well-known/*", handleT3),
     HttpRouter.route("*", "/*", webHandler((request) => serveWeb(config.webRoot, request))),
   ];
   return HttpRouter.addAll(routes);
 }
 
-function webHandler(handle: (request: Request, address: string | undefined) => Response | Promise<Response>) {
+function webHandler(handle: (request: Request, address: string | undefined) => Response | Promise<Response>, limit?: number) {
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const response = yield* Effect.promise(async () => handle(request.source as Request, Option.getOrUndefined(request.remoteAddress)));
+    const response = yield* Effect.promise(async () => {
+      const bounded = await withinBodyLimit(request.source as Request, limit);
+      return bounded ? handle(bounded, Option.getOrUndefined(request.remoteAddress)) : new Response(null, { status: 413 });
+    });
     return HttpServerResponse.fromWeb(response);
   });
 }

@@ -8,12 +8,14 @@ import { Empty, ErrorState, Loading } from "../components/ui/states.tsx";
 import { Status } from "../components/ui/status.tsx";
 import { useOp } from "../lib/api.ts";
 import { buildState, isBuilding } from "../lib/build.ts";
+import { hasPairedApp } from "../lib/connections.ts";
 import { isFirstEnvironment } from "../lib/onboarding.ts";
 import { ago, exactTime } from "../lib/time.ts";
 
 export function EnvironmentsPage() {
   const navigate = useNavigate();
   const connections = useOp(connectionsList, {});
+  const paired = connections.data && hasPairedApp(connections.data);
   const environments = useOp(environmentsList, {}, {
     refetchInterval: (query) => (query.state.data?.some((environment) => isBuilding(environment.build)) ? 3_000 : 15_000),
   });
@@ -25,9 +27,9 @@ export function EnvironmentsPage() {
         description="Choose an environment to configure its sandboxes and manage threads."
         action={
           <>
-            {connections.data?.length === 0 && environments.data && isFirstEnvironment(environments.data)
+            {paired === false && environments.data && isFirstEnvironment(environments.data)
               ? <Button onClick={() => navigate({ to: "/onboarding" })}>Resume setup</Button>
-              : !connections.data?.length && <ConnectButton />}
+              : !paired && <ConnectButton />}
             <Button variant="primary" onClick={() => navigate({ to: "/environments/new" })}>
               <Plus />
               New environment

@@ -35,7 +35,11 @@ variables, network, providers). This file is a map. Why it is this way is in
 - `bun run test` or `cd apps/server && bun test test/<file>`: tests need the compose
   Postgres on 5433; each run makes and drops its own database.
 - `T3CLOUD_LIVE_E2B=1 bun test test/e2b.live.test.ts` from `apps/server`, with `E2B_API_KEY`
-  set: the live test against E2B. It costs E2B credits.
+  set: the live test against E2B. It costs E2B credits. `test/e2b-link.live.test.ts` moves a
+  thread from another machine to E2B the same way.
+- `T3CLOUD_LIVE_GITHUB_REPOSITORY=<owner/name>` and `T3CLOUD_LIVE_GITHUB_TOKEN` with
+  `bun test test/github-writes.live.test.ts`: opens, reviews, merges and closes real pull
+  requests and issues there. Use a throwaway repository.
 - `T3CLOUD_LIVE_SANDBOX=<provider> bun test test/sandbox.live.test.ts` from `apps/server`, with
   that provider's variables set: a whole thread on the real service. It costs its credits.
 - `bun run t3cloud <command>`: the CLI from source.

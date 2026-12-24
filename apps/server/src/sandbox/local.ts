@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -30,15 +30,17 @@ const freePort = () =>
 
 export function localSandboxes(options: { base: string; binPath: string }): GateEntry {
   const sandboxes = new Map<string, LocalSandbox>();
-  const snapshots = join(options.base, "snapshots");
+  mkdirSync(options.base, { recursive: true });
+  const base = realpathSync(options.base);
+  const snapshots = join(base, "snapshots");
   mkdirSync(snapshots, { recursive: true });
   mkdirSync(T3_DOWNLOADS, { recursive: true });
-  const rootOf = (ref: string) => join(options.base, "sandboxes", ref);
+  const rootOf = (ref: string) => join(base, "sandboxes", ref);
   const restore = async (ref: string) => {
     const known = sandboxes.get(ref);
     if (known) return known;
     if (!/^local-[a-f0-9-]{12}$/.test(ref) || !existsSync(rootOf(ref))) return null;
-    spawnSync("pkill", ["-9", "-f", `--base-dir ${rootOf(ref)}/home`]);
+    spawnSync("pkill", ["-9", "-f", `/sandboxes/${ref}/home`]);
     const restored: LocalSandbox = { ref, port: await freePort(), metadata: {}, state: "paused", processes: new Set() };
     sandboxes.set(ref, restored);
     return restored;
@@ -56,6 +58,7 @@ export function localSandboxes(options: { base: string; binPath: string }): Gate
     T3CLOUD_T3_PORT: String(sandbox.port),
     T3CLOUD_T3_HOST: "127.0.0.1",
     GIT_TERMINAL_PROMPT: "0",
+    GIT_CONFIG_NOSYSTEM: "1",
   });
   const stopAll = async (sandbox: LocalSandbox) => {
     for (const child of sandbox.processes) {
@@ -64,7 +67,7 @@ export function localSandboxes(options: { base: string; binPath: string }): Gate
       } catch {}
     }
     sandbox.processes.clear();
-    const pattern = `--base-dir ${rootOf(sandbox.ref)}/home`;
+    const pattern = `/sandboxes/${sandbox.ref}/home`;
     spawnSync("pkill", ["-9", "-f", pattern]);
     for (let attempt = 0; attempt < 50; attempt++) {
       if (spawnSync("pgrep", ["-f", pattern]).status !== 0) return;

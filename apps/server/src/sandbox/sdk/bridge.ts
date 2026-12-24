@@ -279,9 +279,10 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
       },
       async writeFile(id, path, content) {
         const target = shellQuote(path);
-        const [first = "", ...rest] = content.match(WRITE_CHUNK) ?? [];
-        await capture(sandboxes, id, asSandboxUser(`mkdir -p "$(dirname ${target})" && cat >${target}`), QUICK_COMMAND_MS, first);
-        for (const chunk of rest) await capture(sandboxes, id, asSandboxUser(`cat >>${target}`), QUICK_COMMAND_MS, chunk);
+        const [text, read] = typeof content === "string" ? [content, "cat"] : [Buffer.from(content).toString("base64"), "base64 -d"];
+        const [first = "", ...rest] = text.match(WRITE_CHUNK) ?? [];
+        await capture(sandboxes, id, asSandboxUser(`mkdir -p "$(dirname ${target})" && ${read} >${target}`), QUICK_COMMAND_MS, first);
+        for (const chunk of rest) await capture(sandboxes, id, asSandboxUser(`${read} >>${target}`), QUICK_COMMAND_MS, chunk);
       },
       snapshot: (id) => snapshot(sandboxes, id),
       deleteSnapshot,

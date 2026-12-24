@@ -32,7 +32,8 @@ GitHub sign-in, updates, forks and plan limits.
    no project use the `default` environment.
 
 If Desktop doesn’t open, click **Copy pairing link** and paste it into T3 Code when
-adding a remote environment. To pair another device, open **Settings → T3 Code connections**.
+adding a remote environment. To connect a phone, scan the QR code in the same dialog. It
+needs t3cloud at an address the phone can reach, not localhost. To pair another device, open **Settings → T3 Code connections**.
 
 To work on a repository, open **Configure environment**, [add it from GitHub](docs/environments.md#github-access)
 and click **Save and rebuild**. New threads will include it.
@@ -55,6 +56,8 @@ Anthropic API key by default. Threads still run at your sandbox provider.
 
 - [Sandbox providers](docs/sandbox-providers.md)
 - [Environments and sandbox sizes](docs/environments.md)
+- [Clone, pull requests and issues in T3 Code](docs/environments.md#work-with-it-from-t3-code)
+- [Link another machine](docs/environments.md#link-another-machine)
 - [MCP servers in threads](docs/environments.md#mcp-servers)
 - [Server configuration and Docker](docs/configuration.md)
 - [Personal provider accounts](docs/provider-sign-in.md)

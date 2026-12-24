@@ -50,7 +50,7 @@ export interface SandboxAdapter {
   create(input: CreateSandboxInput): Promise<string>;
   run(id: string, input: CommandInput): Promise<number>;
   start(id: string, command: string): Promise<void>;
-  writeFile(id: string, path: string, content: string): Promise<void>;
+  writeFile(id: string, path: string, content: string | Uint8Array<ArrayBuffer>): Promise<void>;
   snapshot(id: string): Promise<string>;
   deleteSnapshot(snapshotId: string): Promise<void>;
   pause(id: string): Promise<void>;

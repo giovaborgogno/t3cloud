@@ -1,4 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   fixedSizes, initialResources, networkProblem, offeredSize, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, sizeProblem, type SandboxProviderId,
 } from "@t3cloud/contract";
@@ -180,6 +183,28 @@ describe("the bridge to the SDK", () => {
   const prepare = (gate: ReturnType<typeof sandboxGate>, base = "base-1", builders: string[] = []) =>
     gate.prepare(account, base, "0.1.0", size, () => undefined, async (ref) => builders.push(ref));
   const refusal = (work: Promise<unknown>) => work.then(() => { throw new Error("it worked"); }, (error: unknown) => error as SandboxError);
+
+  const machine = mkdtempSync(join(tmpdir(), "t3cloud-bridge-"));
+  afterAll(() => rmSync(machine, { recursive: true, force: true }));
+
+  test("text and binary files arrive byte for byte, however large", async () => {
+    const { fake, gate } = start();
+    const ref = await gate.create(account, template(await prepare(gate)));
+    writeFileSync(join(machine, "id"), "#!/bin/sh\necho 501\n", { mode: 0o755 });
+    writeFileSync(join(machine, "sudo"), '#!/bin/sh\nshift 4\nexec "$@"\n', { mode: 0o755 });
+    fake.exec = (command, stdin = "") => {
+      const { exitCode, stderr } = Bun.spawnSync(["bash", "-c", command], { stdin: Buffer.from(stdin), env: { ...process.env, PATH: `${machine}:${process.env.PATH}` } });
+      return { exitCode, output: String(stderr) };
+    };
+    const text = "ñ😀\n".repeat(30_000);
+    const bytes = Uint8Array.from({ length: 150_001 }, (_, index) => (index * 31) % 256);
+    await gate.writeFile(account, ref, join(machine, "a b", "text"), text);
+    await gate.writeFile(account, ref, join(machine, "a b", "bytes"), bytes);
+    await gate.writeFile(account, ref, join(machine, "a b", "empty"), new Uint8Array());
+    expect(readFileSync(join(machine, "a b", "text"), "utf8")).toBe(text);
+    expect(readFileSync(join(machine, "a b", "bytes")).equals(bytes)).toBe(true);
+    expect(readFileSync(join(machine, "a b", "empty"))).toHaveLength(0);
+  });
 
   test("an image is built once, kept across restarts, and its builder is removed", async () => {
     const { fake, gate, open } = start();

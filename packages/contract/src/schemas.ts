@@ -37,6 +37,11 @@ export function folderFromUrl(url: string) {
   return name.replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[._-]+/, "").slice(0, 64) || "repo";
 }
 
+export function isLoopback(url: string) {
+  const host = new URL(url).hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
+}
+
 export function hostedPairingUrl(host: string, token: string) {
   return `https://app.t3.codes/pair?host=${encodeURIComponent(host)}&label=t3cloud#token=${encodeURIComponent(token)}`;
 }
@@ -177,6 +182,7 @@ export const Credential = Schema.Struct({
 
 export const Connection = Schema.Struct({
   id: Id,
+  kind: Schema.Literals(["app", "machine"]),
   clientLabel: Schema.NullOr(Schema.String),
   clientDeviceType: Schema.NullOr(Schema.String),
   createdAt: Timestamp,

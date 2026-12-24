@@ -29,6 +29,7 @@ import { Empty, ErrorState, Loading } from "../components/ui/states.tsx";
 import { Badge, Status } from "../components/ui/status.tsx";
 import { call, errorMessage, opKey, useOp, useOpMutation } from "../lib/api.ts";
 import { buildState, isBuilding, sandboxState } from "../lib/build.ts";
+import { hasPairedApp } from "../lib/connections.ts";
 import { draftFrom, updateInput } from "../lib/draft.ts";
 import { isDefaultEnvironment } from "../lib/onboarding.ts";
 import { ago, exactTime } from "../lib/time.ts";
@@ -168,7 +169,7 @@ function EnvironmentView({ environment }: { readonly environment: EnvironmentVal
               {rebuild.isPending ? null : <RotateCw />}
               Rebuild
             </Button>
-            {connections.data?.length === 0 && <ConnectButton variant="primary" />}
+            {connections.data && !hasPairedApp(connections.data) && <ConnectButton variant="primary" />}
           </>
         }
       />

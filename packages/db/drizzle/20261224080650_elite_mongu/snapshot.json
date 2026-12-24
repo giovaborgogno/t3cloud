@@ -1,0 +1,124 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "2d693185-5ef8-49dd-80ed-cba992138b60",
+  "prevIds": [
+    "1ea0dbf3-e78c-4310-bc51-fc50fe79dce3"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "connection",
+        "link_access"
+      ],
+      "writes": [
+        "s|col|public.connection.link_access",
+        "n|col|public.connection.link_access",
+        "e|col|public.connection.link_access"
+      ],
+      "reads": [
+        "n|tbl|public.connection",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "thread",
+        "link_id"
+      ],
+      "writes": [
+        "s|col|public.thread.link_id",
+        "n|col|public.thread.link_id",
+        "e|col|public.thread.link_id"
+      ],
+      "reads": [
+        "n|tbl|public.thread",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "thread"
+      ],
+      "writes": [
+        "s|fk|public.thread.thread_link_id_connection_id_fkey",
+        "n|fk|public.thread.thread_link_id_connection_id_fkey",
+        "e|fk|public.thread.thread_link_id_connection_id_fkey",
+        "n|con|public.thread.thread_link_id_connection_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.thread",
+        "n|sch|public",
+        "n|tbl|public.connection",
+        "n|sch|public",
+        "n|col|public.thread.link_id",
+        "n|col|public.connection.id",
+        "e|uniqueness|public.connection.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "connection",
+        "name": "link_access",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "thread",
+        "name": "link_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "thread",
+        "name": "thread_link_id_connection_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "link_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "connection",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    }
+  ]
+}

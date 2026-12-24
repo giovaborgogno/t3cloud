@@ -17,6 +17,7 @@ import { ErrorState, Loading } from "../components/ui/states.tsx";
 import { useOp, useOpMutation } from "../lib/api.ts";
 import { buildState, isBuilding } from "../lib/build.ts";
 import { cn } from "../lib/cn.ts";
+import { hasPairedApp } from "../lib/connections.ts";
 import { providerLabels } from "../lib/draft.ts";
 import { apiKeys, isFirstEnvironment, setupStage, type Agent } from "../lib/onboarding.ts";
 
@@ -44,7 +45,7 @@ export function FirstVisit({ userId, children }: { userId: string; children: Rea
   const candidate = check && environments.data && isFirstEnvironment(environments.data);
   const connections = useOp(connectionsList, {}, { enabled: Boolean(candidate) });
   if ((check && environments.isPending) || (candidate && connections.isPending)) return <Loading className="h-dvh justify-center" />;
-  if (candidate && connections.data?.length === 0) return <Navigate to="/onboarding" replace />;
+  if (candidate && connections.data && !hasPairedApp(connections.data)) return <Navigate to="/onboarding" replace />;
   return children;
 }
 
@@ -140,7 +141,7 @@ export function OnboardingPage() {
   }
 
   const env = environment.data;
-  const paired = connections.data.length > 0;
+  const paired = hasPairedApp(connections.data);
   const githubPreference = account.data.user.id + ".github";
   const stage = setupStage(account.data.sandboxAccount.configured, env, accounts.data, credentials.data, github.data && {
     login: github.data.login,

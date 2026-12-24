@@ -5,9 +5,11 @@ import * as Stream from "effect/Stream";
 import { and, eq } from "drizzle-orm";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
+import { SourceControlRepositoryError } from "@t3tools/contracts/sourceControl";
 import { errorText } from "@t3cloud/contract";
 import * as schema from "@t3cloud/db/schema";
 import { isMember } from "../auth/actor.ts";
+import { repositoryFailure, type ProjectClones, type StartInput } from "../core/clones.ts";
 import { threadIdFromPath, threadWorkspace, type Fleet, type ProviderStatus } from "../core/fleet.ts";
 import { assetThread, wrapAssetUrl } from "./assets.ts";
 import { defaultEnvironmentRoot, projectIdFromPath, projectsOf, resolveProject } from "../core/projects.ts";
@@ -21,6 +23,7 @@ import { t3cloudOwned } from "../core/t3settings.ts";
 import { fromJson, toJson } from "../core/t3codec.ts";
 import inventory from "./inventory.json" with { type: "json" };
 import { descriptor } from "./descriptor.ts";
+import type { Forge } from "./forge.ts";
 
 export interface MethodPolicy {
   readonly key: "thread" | "project" | "path" | "global";
@@ -84,6 +87,8 @@ function beforeThreadAnswer(method: string, payload: Record<string, unknown>) {
           truncated: false,
         },
       };
+    case "filesystem.browse":
+      return { answer: { parentPath: "/t3cloud/p", entries: [] } };
     case "review.getDiffPreview":
       return { answer: { cwd: String(payload.cwd ?? "/"), generatedAt: new Date().toISOString(), sources: [] } };
     default:
@@ -130,7 +135,9 @@ const MAX_REMEMBERED_PER_THREAD = 32;
 const MAX_REMEMBERED_PATH = 1024;
 const MEMBERSHIP_TTL_MS = 15_000;
 
-type ThreadOwnership = { organizationId: string; ownerUserId: string; environmentId: string; projectId: string; root: string | null };
+type ThreadOwnership = {
+  organizationId: string; ownerUserId: string; environmentId: string; projectId: string; linkId: string | null; root: string | null;
+};
 
 export function normalizedPath(path: string) {
   const collapsed = path.replace(/\/{2,}/g, "/");
@@ -199,6 +206,8 @@ export class Gateway {
   constructor(
     private readonly svc: Services,
     private readonly fleet: Fleet,
+    private readonly clones: ProjectClones,
+    readonly forge: Forge,
   ) {
     this.mcp = new McpServers(fleet);
     fleet.onThreadGone((threadId) => this.forgetThread(threadId));
@@ -212,7 +221,7 @@ export class Gateway {
     return new Set<string>(row?.providers.enabled ?? []);
   }
 
-  private async providerRefusal(environmentId: string, payload: unknown) {
+  async providerRefusal(environmentId: string, payload: unknown) {
     const asked = modelProviders(payload);
     if (!asked.size) return null;
     const allowed = await this.allowedProviders(environmentId);
@@ -230,6 +239,7 @@ export class Gateway {
         ownerUserId: schema.thread.ownerUserId,
         environmentId: schema.thread.environmentId,
         projectId: schema.thread.projectId,
+        linkId: schema.thread.linkId,
         root: schema.sandbox.root,
       })
       .from(schema.thread)
@@ -393,7 +403,7 @@ export class Gateway {
             Stream.concat(
               (client[method]!(payload) as Stream.Stream<unknown, unknown>).pipe(
                 Stream.tap((value) => Effect.andThen(Effect.sync(() => fleet.touch(threadId)), keep(value))),
-                Stream.catch((error) => (fleet.isAwake(threadId) ? Stream.fail(error) : Stream.empty)),
+                Stream.catchCause((cause) => (fleet.isAwake(threadId) ? Stream.failCause(cause) : Stream.empty)),
               ),
               Stream.unwrap(
                 Effect.suspend(() =>
@@ -422,9 +432,8 @@ export class Gateway {
     return stream ? Stream.fail(denied(message)) : Effect.fail(denied(message));
   }
 
-  private async launch(session: GatewaySession, payload: Record<string, unknown>) {
+  async begin(session: GatewaySession, threadId: string, payload: Record<string, unknown>, linkId?: string) {
     if (!(await this.stillMember(session))) throw denied("t3cloud: you are no longer a member of this organization.");
-    const threadId = typeof payload.threadId === "string" ? payload.threadId : crypto.randomUUID();
     const projectId = String(payload.projectId ?? "");
     const project = await resolveProject(this.svc, session.organizationId, projectId);
     if (!project) throw denied("t3cloud: that project is not one of your environments.");
@@ -432,18 +441,23 @@ export class Gateway {
     if (refusal) throw denied(refusal);
     const existing = await this.svc.db.select({ id: schema.thread.id }).from(schema.thread).where(eq(schema.thread.id, threadId));
     if (existing.length) throw denied("t3cloud: that thread id is taken.");
-    const started = await this.fleet
+    return this.fleet
       .startThread({
         organizationId: session.organizationId,
         userId: session.userId,
         environmentId: project.environmentId,
         projectId,
         threadId,
+        linkId,
       })
       .catch((error) => {
         throw toDenied(error);
       });
-    return this.fleet.launchThread(started, threadId, payload);
+  }
+
+  private async launch(session: GatewaySession, payload: Record<string, unknown>) {
+    const threadId = typeof payload.threadId === "string" ? payload.threadId : crypto.randomUUID();
+    return this.fleet.launchThread(await this.begin(session, threadId, payload), threadId, payload);
   }
 
   private native(session: GatewaySession, method: string, payload: Record<string, unknown>): unknown {
@@ -487,6 +501,24 @@ export class Gateway {
           return Effect.fail(denied(`t3cloud: agents and their accounts belong to the environment. Change them at ${this.svc.config.publicUrl}.`));
         return Effect.tryPromise({ try: () => this.fleet.updateSettings(session, patch), catch: toDenied });
       }
+      case "projectClone.start":
+        return Effect.tryPromise({ try: () => this.clones.start(session, payload as StartInput), catch: toRepositoryFailure("cloneRepository") });
+      case "projectClone.cancel":
+        return Effect.promise(async () => ({ applied: await this.clones.cancel(session, String(payload.projectId)) }));
+      case "projectClone.retry":
+        return Effect.tryPromise({
+          try: async () => ({ applied: await this.clones.retry(session, String(payload.projectId)) }),
+          catch: toRepositoryFailure("cloneRepository"),
+        });
+      case "subscribeProjectClones":
+        return this.clones.subscribe(session);
+      case "sourceControl.lookupRepository":
+        return Effect.tryPromise({
+          try: () => this.clones.lookup(session, String(payload.provider), String(payload.repository)),
+          catch: toRepositoryFailure("lookupRepository"),
+        });
+      case "server.discoverSourceControl":
+        return Effect.promise(() => this.sourceControl(session));
       case "mcpGateway.servers":
         return Effect.promise(() => this.mcp.list(session, payload.projectId as string | undefined));
       case "mcpGateway.signIn.start":
@@ -530,8 +562,30 @@ export class Gateway {
             error instanceof Error && !("_tag" in error) ? toDenied(error) : error,
         });
       default:
-        return Effect.fail(denied(`t3cloud does not answer ${method}.`));
+        return this.forge.answer(session, method, payload) ?? Effect.fail(denied(`t3cloud does not answer ${method}.`));
     }
+  }
+
+  private async sourceControl(session: GatewaySession) {
+    const [status, readable] = await Promise.all([this.fleet.github.status(session).catch(() => null), this.fleet.github.tokenFor(session).then(Boolean, () => false)]);
+    const none = { _tag: "None" };
+    return {
+      versionControlSystems: [],
+      sourceControlProviders: [{
+        kind: "github",
+        label: "GitHub",
+        status: "available",
+        version: none,
+        installHint: `Connect GitHub at ${this.svc.config.publicUrl}/credentials.`,
+        detail: none,
+        auth: {
+          status: readable ? "authenticated" : "unauthenticated",
+          account: status?.login ? { _tag: "Some", value: status.login } : none,
+          host: { _tag: "Some", value: "github.com" },
+          detail: none,
+        },
+      }],
+    };
   }
 
   private signIn(payload: Record<string, unknown>, run: (target: { server: string; projectId?: string; callbackUrl: string }) => Promise<unknown>) {
@@ -569,6 +623,7 @@ export class Gateway {
         return this.refreshThreadProviders(session, threadId, payload.cwd, payload);
       }
     }
+    if (method === "sourceControl.lookupRepository" && payload.cwd === undefined) return this.native(session, method, payload);
     if (method === "assets.createUrl") return this.assetUrl(session, method, payload);
     switch (policy.policy) {
       case "static":
@@ -702,6 +757,10 @@ export class Gateway {
     });
     return keepsOrder(method) ? this.lane(session, threadId).withPermits(1)(call) : call;
   }
+}
+
+function toRepositoryFailure(operation: string) {
+  return (error: unknown) => (error instanceof SourceControlRepositoryError ? error : repositoryFailure(operation, errorText(error)));
 }
 
 function toDenied(error: unknown) {

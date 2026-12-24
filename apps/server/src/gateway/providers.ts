@@ -5,7 +5,7 @@ import type { Services } from "../core/services.ts";
 import type { Fleet } from "../core/fleet.ts";
 import type { GatewaySession } from "./rpc.ts";
 
-type Snapshot = Record<string, unknown> & {
+export type CatalogProvider = Record<string, unknown> & {
   instanceId: string;
   auth: { status: string };
   models: readonly unknown[];
@@ -44,10 +44,10 @@ export async function providerCatalog(svc: Services, fleet: Fleet, session: Gate
     fleet.providers.catalogs(session),
   ]);
   builds.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  const catalog = new Map<string, Snapshot>();
+  const catalog = new Map<string, CatalogProvider>();
   const live = fleet.liveProviders(session);
   for (const build of builds) {
-    const manifest = build.manifest as { providers?: Snapshot[] } | null;
+    const manifest = build.manifest as { providers?: CatalogProvider[] } | null;
     for (const entry of manifest?.providers ?? []) {
       const id = entry.instanceId;
       if (!build.providers.enabled.includes(id)) continue;

@@ -225,7 +225,7 @@ function Connections() {
   const revoke = useOpMutation(connectionsRevoke, { invalidates: [connectionsList] });
   return (
     <Card>
-      <CardHeader title="T3 Code connections" description="The T3 Code apps you paired with t3cloud." action={<ConnectButton />} />
+      <CardHeader title="T3 Code connections" description="The T3 Code apps you paired with t3cloud, and the machines you linked to it." action={<ConnectButton />} />
       {connections.isPending ? (
         <Loading />
       ) : connections.isError ? (
@@ -242,7 +242,7 @@ function Connections() {
                   <div className="truncate text-[13px] font-medium">{connection.clientLabel ?? (pending ? "Pairing link, not used yet" : "T3 Code")}</div>
                   <div className="text-xs text-muted-foreground">
                     {[
-                      connection.clientDeviceType,
+                      connection.kind === "machine" ? "linked machine" : connection.clientDeviceType,
                       `created ${ago(connection.createdAt)}`,
                       connection.lastSeenAt ? `last seen ${ago(connection.lastSeenAt)}` : null,
                       `expires ${ago(connection.expiresAt)}`,
@@ -263,7 +263,7 @@ function Connections() {
         open={revoking !== null}
         onOpenChange={(open) => !open && setRevoking(null)}
         title="Revoke this connection?"
-        description="The app loses access to t3cloud at once. Pair it again to get it back."
+        description="It loses access to t3cloud at once. Connect it again to get it back."
         confirmLabel="Revoke"
         onConfirm={() => revoke.mutateAsync({ id: revoking! })}
       />

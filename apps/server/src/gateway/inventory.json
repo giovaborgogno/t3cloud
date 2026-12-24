@@ -101,7 +101,8 @@
   "filesystem.browse": {
     "key": "path",
     "policy": "path",
-    "stream": false
+    "stream": false,
+    "beforeThread": true
   },
   "filesystem.getMetadata": {
     "key": "global",
@@ -151,27 +152,27 @@
   },
   "issues.candidates": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issues.comment": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issues.comments": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issues.create": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issues.detail": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issues.linkedThreads": {
@@ -184,32 +185,32 @@
   },
   "issues.list": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issues.react": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issues.setState": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issues.summaries": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issues.templates": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issues.update": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "issueTrackers.bindProject": {
@@ -498,17 +499,17 @@
   },
   "projectClone.cancel": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "projectClone.retry": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "projectClone.start": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "projects.createFromThread": {
@@ -656,7 +657,7 @@
   },
   "pullRequests.activity": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.artifacts": {
@@ -665,38 +666,39 @@
     "policy": "deny"
   },
   "pullRequests.changeBreakdown": {
+    "answer": null,
     "key": "project",
-    "policy": "deny",
+    "policy": "static",
     "stream": false
   },
   "pullRequests.checks": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.comment": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.detail": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.diffFileContents": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.filesViewed": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.filterOptions": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.generateReviewGuide": {
@@ -705,42 +707,41 @@
     "stream": false
   },
   "pullRequests.invalidate": {
-    "answer": null,
     "key": "global",
-    "policy": "static",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.labelCandidates": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.linkedThreads": {
+    "answer": {
+      "threads": []
+    },
     "key": "project",
-    "policy": "deny",
+    "policy": "static",
     "stream": false
   },
   "pullRequests.list": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.listStats": {
-    "answer": {
-      "stats": []
-    },
     "key": "global",
-    "policy": "static",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.preview": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.replyToThread": {
     "key": "thread",
-    "policy": "thread",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.reportState": {
@@ -751,12 +752,12 @@
   },
   "pullRequests.requestReviewers": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.reviewerCandidates": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.reviewGuide": {
@@ -766,47 +767,48 @@
   },
   "pullRequests.routing": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.routingIdentity": {
     "key": "global",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.runAction": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.setFilesViewed": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.setLabels": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.setReaction": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.setThreadResolution": {
     "key": "thread",
-    "policy": "thread",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.stack": {
+    "answer": null,
     "key": "project",
-    "policy": "deny",
+    "policy": "static",
     "stream": false
   },
   "pullRequests.submitReview": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.subscribeLinkedThreadRefreshes": {
@@ -817,30 +819,28 @@
     "stream": true
   },
   "pullRequests.subscribeRefreshes": {
-    "items": [],
     "key": "global",
-    "open": true,
-    "policy": "static",
+    "policy": "native",
     "stream": true
   },
   "pullRequests.summary": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.threadComments": {
     "key": "thread",
-    "policy": "thread",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.update": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "pullRequests.updateComment": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "review.getBranchCommits": {
@@ -949,12 +949,8 @@
     "stream": false
   },
   "server.discoverSourceControl": {
-    "answer": {
-      "sourceControlProviders": [],
-      "versionControlSystems": []
-    },
     "key": "global",
-    "policy": "static",
+    "policy": "native",
     "stream": false
   },
   "server.getConfig": {
@@ -1186,7 +1182,8 @@
   "sourceControl.lookupRepository": {
     "key": "path",
     "policy": "path",
-    "stream": false
+    "stream": false,
+    "beforeThread": true
   },
   "sourceControl.publishHost": {
     "key": "path",
@@ -1272,12 +1269,8 @@
     "stream": true
   },
   "subscribeProjectClones": {
-    "items": [
-      []
-    ],
     "key": "global",
-    "open": true,
-    "policy": "static",
+    "policy": "native",
     "stream": true
   },
   "subscribeResourceTelemetry": {

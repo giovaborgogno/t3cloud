@@ -46,6 +46,7 @@ const steps: readonly Step[] = [
   ["exec that loses its stream", (p) => p.exec(account, "sbx1", "drop")],
   ["writeFile", (p) => p.writeFile(account, "sbx1", "/t3cloud/a b/ñ.sh", "héllo\n")],
   ["writeFile empty", (p) => p.writeFile(account, "sbx1", "/t3cloud/empty", "")],
+  ["writeFile binary", (p) => p.writeFile(account, "sbx1", "/t3cloud/handoff.bundle", new Uint8Array([0, 255, 128, 10, 13]))],
   ["snapshot", (p) => p.snapshot(account, "sbx1")],
   ["deleteSnapshot", (p) => p.deleteSnapshot(account, "snap-sbx1")],
   ["pause", (p) => p.pause(account, "sbx1")],

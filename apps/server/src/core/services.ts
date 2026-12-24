@@ -11,6 +11,10 @@ export interface Actor {
   readonly via: "session" | "api-key" | "bearer" | "t3";
 }
 
+export type Owner = Pick<Actor, "organizationId" | "userId">;
+
+export const ownerKey = (owner: Owner) => `${owner.organizationId}\u0000${owner.userId}`;
+
 export interface Services {
   readonly config: Config;
   readonly db: Database;

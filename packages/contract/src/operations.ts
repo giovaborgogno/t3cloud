@@ -333,8 +333,8 @@ export const connectionsCreate = operation({
 
 export const connectionsList = operation({
   id: "connections.list",
-  summary: "List connected T3 Code apps",
-  description: "Lists the T3 Code apps you connected that have not been revoked.",
+  summary: "List connected T3 Code apps and machines",
+  description: "Lists the T3 Code apps you paired and the machines you linked that have not been revoked.",
   method: "GET",
   path: "/connections",
   input: Schema.Struct({}),
