@@ -11,6 +11,10 @@ import { storableShell } from "../src/core/shell.ts";
 import { modelProviders, normalizedPath, safePath } from "../src/gateway/rpc.ts";
 import { createBerth, isLoopback } from "../src/server.ts";
 import { readConfig } from "../src/config.ts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { patchSettings, readSparseSettings, sandboxSettings } from "../src/core/t3settings.ts";
+import { descriptor } from "../src/gateway/descriptor.ts";
+import { forBerth } from "../src/gateway/providers.ts";
 import { MasterKeyMissing, Vault } from "../src/vault/vault.ts";
 
 describe("vault", () => {
@@ -232,5 +236,43 @@ describe("contract", () => {
       for (const arg of op.cli.args ?? []) expect(typeof arg).toBe("string");
       for (const param of pathParams(op.path)) expect(op.path).toContain(`{${param}}`);
     }
+  });
+});
+
+describe("T3 Code settings", () => {
+  test("a setting a newer T3 Code dropped does not take the rest with it", () => {
+    const read = readSparseSettings({ branchNamePrefix: "gio", branchNamingMode: "retired", snoozeLimitedThreads: true });
+    expect(read).toMatchObject({ branchNamePrefix: "gio", branchNamingMode: "static", snoozeLimitedThreads: true });
+  });
+
+  test("a sandbox gets its project's choice, and only models its environment offers", () => {
+    const settings = patchSettings(DEFAULT_SERVER_SETTINGS, {
+      branchNamePrefix: "everywhere",
+      textGenerationModelSelection: { instanceId: "claudeAgent", model: "claude-haiku-4-5" },
+      projectSettingsOverrides: { one: { branchNamePrefix: "here", pullRequestMergeMethod: null } },
+    } as never);
+    expect(sandboxSettings(settings, "one", ["claudeAgent"])).toMatchObject({
+      branchNamePrefix: "here", pullRequestMergeMethod: null, textGenerationModelSelection: { instanceId: "claudeAgent" },
+    });
+    expect(sandboxSettings(settings, "two", ["codex"])).toMatchObject({
+      branchNamePrefix: "everywhere", textGenerationModelSelection: { instanceId: "codex" },
+    });
+    expect(sandboxSettings(settings, "one", [])).not.toHaveProperty("providerInstances");
+  });
+
+  test("an agent without an account points to berth, not to T3 Code's own settings", () => {
+    const signedOut = {
+      instanceId: "codex", displayName: "Codex", installed: true, status: "error", auth: { status: "unauthenticated" },
+      message: "Sign in from Codex's provider settings", setup: { canAuthenticate: true, canInstall: true },
+    };
+    const shown = forBerth(readConfig({ BERTH_URL: "https://berth.example" }), signedOut);
+    expect(shown).toMatchObject({ status: "warning", message: "Codex has no account in berth yet. Connect one at https://berth.example/credentials." });
+    expect(shown).not.toHaveProperty("setup");
+    const ready = { ...signedOut, status: "ready", auth: { status: "authenticated" }, message: undefined };
+    expect(forBerth(readConfig({}), ready)).toMatchObject({ status: "ready", message: undefined });
+  });
+
+  test("berth names a T3 release, so a nightly client does not ask to update it every day", () => {
+    expect(descriptor(readConfig({})).serverVersion).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });

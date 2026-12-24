@@ -58,10 +58,14 @@ export function storableShell(shell: Record<string, unknown>) {
 }
 
 export class ShellHub {
-  readonly configuration = Effect.runSync(PubSub.unbounded<{ organizationId: string; userId?: string }>());
+  readonly configuration = Effect.runSync(PubSub.unbounded<{ organizationId: string; userId?: string; settings?: true }>());
 
   configChanged(organizationId: string, userId?: string) {
     Effect.runSync(PubSub.publish(this.configuration, { organizationId, userId }));
+  }
+
+  settingsChanged(organizationId: string, userId: string) {
+    Effect.runSync(PubSub.publish(this.configuration, { organizationId, userId, settings: true }));
   }
 
   private readonly start = Date.now();

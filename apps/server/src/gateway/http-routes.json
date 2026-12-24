@@ -40,8 +40,6 @@
   "POST /api/preview/open": "deny",
   "POST /api/projects/mutate": "deny",
   "POST /api/pull-requests/diff": "deny",
-  "POST /api/t3-connect/health": "deny",
-  "POST /api/t3-connect/mint-credential": "deny",
   "POST /api/voice/acceleration": "deny",
   "POST /api/voice/cloud/:provider/key": "deny",
   "POST /api/voice/cloud/:provider/transcribe": "deny",

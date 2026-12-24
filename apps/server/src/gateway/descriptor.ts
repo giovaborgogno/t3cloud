@@ -5,12 +5,12 @@ export function environmentId(config: Config) {
   return `berth-${createHash("sha256").update(config.publicUrl).digest("hex").slice(0, 16)}`;
 }
 
-export function descriptor(config: Config) {
+export function descriptor(config: Config, name = "") {
   return {
     environmentId: environmentId(config),
-    label: "berth",
+    label: name || "berth",
     platform: { os: "linux", arch: "x64" },
-    serverVersion: config.t3Version,
+    serverVersion: config.t3Version.split("-")[0]!,
     orchestrationProtocolVersion: 2,
     capabilities: { repositoryIdentity: false },
   };

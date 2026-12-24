@@ -243,6 +243,18 @@ export const thread = pgTable(
   (table) => [index("thread_environment_idx").on(table.organizationId, table.environmentId)],
 );
 
+export const t3Settings = pgTable(
+  "t3_settings",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    settings: text("settings"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("t3_settings_owner_uidx").on(table.organizationId, table.userId)],
+);
+
 export type SandboxState = "starting" | "awake" | "asleep" | "deleting" | "gone" | "failed";
 
 export const sandbox = pgTable(

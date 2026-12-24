@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
-import { ProviderKinds } from "@berth/contract";
 import * as schema from "@berth/db/schema";
+import type { Config } from "../config.ts";
 import type { Services } from "../core/services.ts";
 import type { Fleet } from "../core/fleet.ts";
 import type { GatewaySession } from "./rpc.ts";
@@ -17,21 +17,16 @@ function clearNotice(provider: Record<string, unknown>) {
   delete provider.availability;
 }
 
-export async function projectProviderSettings(svc: Services, organizationId: string) {
-  const rows = await svc.db.select({
-    environmentId: schema.environment.id,
-    providers: schema.environment.providers,
-    repositoryId: schema.environmentRepository.id,
-  }).from(schema.environment)
-    .leftJoin(schema.environmentRepository, eq(schema.environment.id, schema.environmentRepository.environmentId))
-    .where(eq(schema.environment.organizationId, organizationId));
-  const enabled = new Set(rows.flatMap((row) => row.providers.enabled));
-  return {
-    providerInstances: Object.fromEntries(ProviderKinds.map((id) => [id, { driver: id, enabled: enabled.has(id) }])),
-    projectSettingsOverrides: Object.fromEntries(rows.map((row) => [row.repositoryId ?? row.environmentId, {
-      providerInstances: Object.fromEntries(ProviderKinds.map((id) => [id, { enabled: row.providers.enabled.includes(id) }])),
-    }])),
-  };
+export function forBerth<Provider extends object>(config: Config, provider: Provider): Provider {
+  const shown = { ...provider } as Record<string, unknown> & { auth: { status: string }; installed: boolean; displayName?: string; instanceId: string };
+  delete shown.setup;
+  delete shown.versionAdvisory;
+  if ((shown.usageLimits as { unavailable?: unknown } | undefined)?.unavailable) delete shown.usageLimits;
+  if (shown.installed && shown.auth.status === "unauthenticated") {
+    shown.status = "warning";
+    shown.message = `${shown.displayName ?? shown.instanceId} has no account in berth yet. Connect one at ${config.publicUrl}/credentials.`;
+  }
+  return shown as Provider;
 }
 
 export async function providerCatalog(svc: Services, fleet: Fleet, session: GatewaySession, environmentId?: string) {
@@ -87,5 +82,5 @@ export async function providerCatalog(svc: Services, fleet: Fleet, session: Gate
         catalog.set(id, provider);
     }
   }
-  return [...catalog.values()];
+  return [...catalog.values()].map((provider) => forBerth(svc.config, provider));
 }

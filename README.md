@@ -14,8 +14,8 @@ Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.
 
 ## How it works
 
-- **One server, no T3 on it.** berth speaks T3's protocol itself. Every one of T3's 279
-  methods and 74 routes has a policy: answered by berth, forwarded to the sandbox of a
+- **One server, no T3 on it.** berth speaks T3's protocol itself. Every one of T3's 283
+  methods and 72 routes has a policy: answered by berth, forwarded to the sandbox of a
   thread you own, or refused. Anything new in T3 is refused until someone classifies it.
 - **A sandbox per thread** on [E2B](https://e2b.dev), started from the environment's latest
   good build. No public traffic reaches it; berth talks to it with E2B's traffic token.
@@ -28,7 +28,7 @@ Unofficial. Not affiliated with or endorsed by T3 Tools, Inc.
   `/berth/v1` are the same operations ([catalog](docs/reference/operations.json),
   [OpenAPI](docs/reference/openapi.json)).
 
-The design, with its reasons, is in [docs/design](docs/design/README.md).
+The decisions behind it are in [docs/decisions](docs/decisions).
 
 ## Deploy on Railway
 

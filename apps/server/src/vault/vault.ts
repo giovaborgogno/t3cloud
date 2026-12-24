@@ -23,6 +23,7 @@ export const purpose = {
   variable: (environmentId: string, name: string) => `variable:${environmentId}:${name}`,
   threadTitle: (threadId: string) => `thread-title:${threadId}`,
   sandboxToken: (sandboxId: string) => `sandbox-token:${sandboxId}`,
+  t3Settings: (owner: AccountOwner) => JSON.stringify(["t3-settings", owner.organizationId, owner.userId]),
   githubAccount: (owner: AccountOwner) => JSON.stringify(["github", owner.organizationId, owner.userId]),
   providerAccount: (owner: AccountOwner, provider: string) => JSON.stringify([owner.organizationId, owner.userId, provider]),
 };

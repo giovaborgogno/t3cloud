@@ -2,7 +2,7 @@
 
 berth gives T3 Code cloud environments: every T3 thread runs in its own E2B sandbox, built
 from an environment (repositories, setup script, variables, network, providers). This file
-is a map. The design, and why it is this way, is in `docs/design/` (start at its README).
+is a map. Why it is this way is in `docs/decisions/`.
 
 ## Layout
 

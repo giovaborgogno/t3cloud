@@ -5,6 +5,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { BerthError } from "@berth/contract";
 import * as schema from "@berth/db/schema";
 import type { BuildSettings } from "@berth/db/schema";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { execOk, installScripts, launcherProfile, replaceSecretFile } from "../sandbox/commands.ts";
 import type { SandboxAccount, SandboxEndpoint } from "../sandbox/provider.ts";
 import { SandboxCommandFailed } from "../sandbox/provider.ts";
@@ -18,6 +19,7 @@ import { environmentFolders, publishProjects } from "./projects.ts";
 import { toJson } from "./t3codec.ts";
 import type { Services } from "./services.ts";
 import { storableShell, type ShellHub } from "./shell.ts";
+import { T3Settings, sandboxSettings } from "./t3settings.ts";
 
 export const MISSING_SANDBOX_KEY = "This organization has no E2B API key. Set one in Settings (or with `berth account set-sandbox-key`).";
 
@@ -153,11 +155,13 @@ export class Fleet {
 
   readonly providers: PersonalProviders;
   readonly github: GitHub;
+  readonly settings: T3Settings;
 
   constructor(
     private readonly svc: Services,
     readonly shells: ShellHub,
   ) {
+    this.settings = new T3Settings(svc);
     this.github = new GitHub(svc, (owner) => this.refreshGitHub(owner));
     this.providers = new PersonalProviders(svc, (org) => this.account(org), async (owner, accountsChanged) => {
       shells.configChanged(owner.organizationId, owner.userId);
@@ -613,31 +617,36 @@ export class Fleet {
     return result.stdout.split("\n").filter((name): name is keyof typeof LAUNCHER_INSTANCES => name in LAUNCHER_INSTANCES);
   }
 
-  private async configureLaunchers(upstream: Upstream, root: string, launchers: readonly (keyof typeof LAUNCHER_INSTANCES)[]) {
-    if (!launchers.length) return;
+  private async configureProviders(upstream: Upstream, root: string, launchers: readonly (keyof typeof LAUNCHER_INSTANCES)[], enabled: readonly string[]) {
     try {
       const settings = await Effect.runPromise(
         (upstream.client["server.getSettings"]!({}) as Effect.Effect<{
-          providerInstances: Record<string, { config?: { binaryPath?: string } } | undefined>;
+          providerInstances: Record<string, { enabled?: boolean; config?: { binaryPath?: string } } | undefined>;
         }>).pipe(Effect.timeout("10 seconds")),
       );
-      for (const launcher of launchers) {
-        const instanceId = LAUNCHER_INSTANCES[launcher];
-        const binaryPath = root + "/agents/" + launcher;
+      const binaries = new Map<string, string>(launchers.map((launcher) => [LAUNCHER_INSTANCES[launcher], root + "/agents/" + launcher]));
+      for (const instanceId of new Set([...enabled, ...binaries.keys()])) {
+        const binaryPath = binaries.get(instanceId);
         const current = settings.providerInstances[instanceId];
-        if (current?.config?.binaryPath === binaryPath) continue;
+        const turnOn = enabled.includes(instanceId) && current?.enabled !== true;
+        if (!turnOn && (!binaryPath || current?.config?.binaryPath === binaryPath)) continue;
         await Effect.runPromise((upstream.client["server.updateSettings"]!({
           patch: {},
           providerInstanceMutation: {
             operation: "upsert",
             instanceId,
-            instance: { ...current, driver: instanceId, config: { ...current?.config, binaryPath } },
+            instance: {
+              ...current,
+              driver: instanceId,
+              ...(turnOn ? { enabled: true } : {}),
+              ...(binaryPath ? { config: { ...current?.config, binaryPath } } : {}),
+            },
           },
         }) as Effect.Effect<unknown>).pipe(Effect.timeout("15 seconds")));
       }
     } catch {
       await upstream.close().catch(() => undefined);
-      throw new BerthError("provider_error", "Could not configure the agent launchers in this thread.");
+      throw new BerthError("provider_error", "Could not set up the agents in this thread.");
     }
   }
 
@@ -664,6 +673,7 @@ export class Fleet {
     const token = await this.issueT3Token(account, ref, root);
     const upstream = await connectUpstream(endpoint, token);
     try {
+      await this.configureProviders(upstream, root, [], settings.providers.enabled);
       const checked = await Effect.runPromise(
         (upstream.client["server.refreshProviders"]!({ cwd: workspace, fresh: true }) as Effect.Effect<unknown>).pipe(
           Effect.timeout("90 seconds"),
@@ -734,11 +744,39 @@ export class Fleet {
     if (awake) await awake.upstream.close().catch(() => undefined);
   }
 
-  private async connect(account: SandboxAccount, ref: string, endpoint: SandboxEndpoint, token: string, root: string) {
+  private async connect(account: SandboxAccount, ref: string, endpoint: SandboxEndpoint, token: string, root: string, thread: ThreadOwner) {
     const launchers = await this.installedLaunchers(account, ref, root);
     const upstream = await connectUpstream(endpoint, token);
-    await this.configureLaunchers(upstream, root, launchers);
+    const [environment] = await this.svc.db.select({ providers: schema.environment.providers }).from(schema.environment).where(and(
+      eq(schema.environment.id, thread.environmentId), eq(schema.environment.organizationId, thread.organizationId),
+    ));
+    await this.configureProviders(upstream, root, launchers, environment?.providers.enabled ?? []);
+    await this.applySettings(upstream, thread);
     return upstream;
+  }
+
+  private async applySettings(upstream: Upstream, thread: ThreadOwner) {
+    try {
+      const [settings, [environment]] = await Promise.all([
+        this.settings.read({ organizationId: thread.organizationId, userId: thread.ownerUserId }),
+        this.svc.db.select({ providers: schema.environment.providers }).from(schema.environment).where(and(
+          eq(schema.environment.id, thread.environmentId), eq(schema.environment.organizationId, thread.organizationId),
+        )),
+      ]);
+      const patch = sandboxSettings(settings, thread.projectId, environment?.providers.enabled ?? []);
+      await Effect.runPromise((upstream.client["server.updateSettings"]!({ patch }) as Effect.Effect<unknown>).pipe(Effect.timeout("15 seconds")));
+    } catch (error) {
+      console.error("[berth] could not apply T3 Code settings to a thread", error);
+    }
+  }
+
+  async updateSettings(owner: Owner, patch: ServerSettingsPatch) {
+    await this.settings.update(owner, patch);
+    this.shells.settingsChanged(owner.organizationId, owner.userId);
+    void Promise.allSettled(this.ownedBy(owner).map((awake) => this.serialize(awake.threadId, async () => {
+      if (this.awake.get(awake.threadId) === awake) await this.applySettings(awake.upstream, awake.thread);
+    })));
+    return this.settings.forClient(owner);
   }
 
   private async markAwake(sandboxId: string) {
@@ -828,7 +866,7 @@ export class Fleet {
           .update(schema.sandbox)
           .set({ t3Token: cipher.seal(token, purpose.sandboxToken(row!.id)), codexAccountId: codex?.id, githubBinding: binding })
           .where(eq(schema.sandbox.id, row!.id));
-        const upstream = await this.connect(account, ref, endpoint, token, root);
+        const upstream = await this.connect(account, ref, endpoint, token, root, inserted[0]!);
         const folders = environmentFolders(input.environmentId, build.settings.repositories);
         for (const { id, folder } of folders) {
           await Effect.runPromise(
@@ -1052,7 +1090,7 @@ export class Fleet {
         if (!alive) await this.startT3(account, ref, row.root, threadWorkspace(row.root, threadId));
         const cipher = await this.svc.keys.cipher(row.organizationId);
         const token = cipher.open(row.t3Token, purpose.sandboxToken(row.id));
-        const upstream = await this.connect(account, ref, endpoint, token, row.root);
+        const upstream = await this.connect(account, ref, endpoint, token, row.root, thread);
         this.attach({ threadId, sandboxId: row.id, ref, thread, upstream, endpoint, token, codex, github });
         await this.markAwake(row.id);
       } catch (error) {

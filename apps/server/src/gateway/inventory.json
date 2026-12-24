@@ -659,6 +659,11 @@
     "policy": "deny",
     "stream": false
   },
+  "pullRequests.artifacts": {
+    "key": "project",
+    "stream": false,
+    "policy": "deny"
+  },
   "pullRequests.changeBreakdown": {
     "key": "project",
     "policy": "deny",
@@ -908,6 +913,11 @@
     "policy": "thread",
     "stream": false
   },
+  "secrets.storePasted": {
+    "key": "thread",
+    "stream": false,
+    "policy": "deny"
+  },
   "server.acceptAcpRegistryUrlAuth": {
     "key": "global",
     "policy": "deny",
@@ -1085,6 +1095,12 @@
     "policy": "static",
     "stream": false
   },
+  "server.reportClientError": {
+    "key": "global",
+    "stream": false,
+    "policy": "static",
+    "answer": false
+  },
   "server.retryResourceTelemetry": {
     "key": "global",
     "policy": "deny",
@@ -1107,6 +1123,11 @@
     "key": "project",
     "policy": "deny",
     "stream": false
+  },
+  "server.setTelemetryTier": {
+    "key": "global",
+    "stream": false,
+    "policy": "deny"
   },
   "server.signalProcess": {
     "key": "global",

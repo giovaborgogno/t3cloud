@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import { WsRpcGroup } from "@t3tools/contracts/rpc";
@@ -113,6 +114,8 @@ describe("T3 auth", () => {
     const body = (await signedIn.json()) as { authenticated: boolean; permissions: string[] };
     expect(body.authenticated).toBe(true);
     expect(body.permissions).toContain("orchestration:operate");
+    expect(body.permissions).toContain("settings:write");
+    expect(body.permissions).not.toContain("providers:manage");
     expect(body.permissions).not.toContain("access:write");
   });
 
@@ -254,9 +257,66 @@ describe("RPC policies", () => {
     }
   });
 
-  test("T3 cannot change provider settings", async () => {
-    const reply = await rpc.call("server.updateSettings", fixtures["server.updateSettings"]);
-    expect(failureTag(reply)).toBe("EnvironmentAuthorizationError");
+  test("T3 cannot change what belongs to the environment", async () => {
+    for (const payload of [
+      { patch: { providerInstances: {} } },
+      { patch: { mcpServers: {} } },
+      { patch: { enablePreviewTunnel: false } },
+      { patch: {}, providerInstanceMutation: { operation: "remove", instanceId: "codex" } },
+      { patch: { branchNamePrefix: "nope", secretProviders: {} } },
+    ]) {
+      const reply = await rpc.call("server.updateSettings", payload);
+      expect({ payload, failure: failureTag(reply) }).toEqual({ payload, failure: "EnvironmentAuthorizationError" });
+    }
+    expect((await rpc.call("server.getSettings", {})).exit!.value).toMatchObject({ branchNamePrefix: "t3" });
+  });
+
+  test("T3 saves its own settings, and every window of the same person hears of it", async () => {
+    const watcher = await openRpc(harness, token);
+    const listening = watcher.call("subscribeServerConfig", {}, 2, 10_000);
+    await Bun.sleep(300);
+    const saved = await rpc.call("server.updateSettings", {
+      patch: {
+        branchNamePrefix: "gio",
+        environmentName: "Cloud",
+        automaticGitFetchInterval: 60_000,
+        cloudSpeechCredentials: { openai: "sk-not-for-berth" },
+        projectSettingsOverrides: { elsewhere: { branchNamePrefix: "other", providerInstances: { codex: { enabled: true } } } },
+      },
+    });
+    expect(saved.exit?._tag).toBe("Success");
+    decodes("server.updateSettings", saved.exit!.value);
+    const events = (await listening).chunks as Array<{ type: string }>;
+    for (const event of events) decodes("subscribeServerConfig", event);
+    expect(events[1]).toMatchObject({ type: "settingsUpdated", payload: { settings: { branchNamePrefix: "gio" } } });
+    watcher.close();
+    const read = (await rpc.call("server.getSettings", {})).exit!.value as Record<string, unknown>;
+    expect(read).toMatchObject({
+      branchNamePrefix: "gio",
+      automaticGitFetchInterval: 60_000,
+      promptSuggestionsEnabled: true,
+      projectSettingsOverrides: { elsewhere: { branchNamePrefix: "other" } },
+    });
+    expect(JSON.stringify(read)).not.toContain("sk-not-for-berth");
+    expect((read.projectSettingsOverrides as Record<string, object>).elsewhere).not.toHaveProperty("providerInstances");
+    const config = await rpc.call("server.getConfig", {});
+    expect(config.exit!.value).toMatchObject({ environment: { label: "Cloud" }, settings: { branchNamePrefix: "gio" } });
+    const rows = await harness.berth.services.db.$client`select settings from t3_settings`;
+    expect(rows).toHaveLength(1);
+    expect(rows[0].settings).not.toContain("gio");
+    await rpc.call("server.updateSettings", { patch: { environmentName: "", branchNamePrefix: "t3" } });
+    expect((await rpc.call("server.getSettings", {})).exit!.value).toMatchObject({ branchNamePrefix: "t3", environmentName: "" });
+  });
+
+  test("two settings saved at once are both kept", async () => {
+    await Promise.all([
+      rpc.call("server.updateSettings", { patch: { threadTitleInstructions: "Short titles" } }),
+      rpc.call("server.updateSettings", { patch: { branchNameInstructions: "Name the ticket" } }),
+      rpc.call("server.updateSettings", { patch: { removeAgentCreditsOnMerge: true } }),
+    ]);
+    expect((await rpc.call("server.getSettings", {})).exit!.value).toMatchObject({
+      threadTitleInstructions: "Short titles", branchNameInstructions: "Name the ticket", removeAgentCreditsOnMerge: true,
+    });
   });
 
   test("the project screen answers before a thread exists, without a sandbox", async () => {
@@ -296,6 +356,18 @@ describe("threads", () => {
     decodes("orchestration.launchThread", launched.exit!.value);
     const worktree = (launched.exit!.value as { projection: { thread: { worktreePath: string } } }).projection.thread.worktreePath;
     expect(worktree).toContain(`/t/${threadId}/workspace/workspace`);
+
+    const inSandbox = async () => {
+      const client = await harness.berth.fleet.clientFor(threadId);
+      return Effect.runPromise(client["server.getSettings"]!({}) as Effect.Effect<Record<string, unknown>>);
+    };
+    expect(await inSandbox()).toMatchObject({ threadTitleInstructions: "Short titles", branchNamePrefix: "t3", providerInstances: { codex: { enabled: true } } });
+    await rpc.call("server.updateSettings", { patch: {
+      branchNamePrefix: "everywhere", projectSettingsOverrides: { [project.id]: { branchNamePrefix: "here" } },
+      textGenerationModelSelection: { instanceId: "claudeAgent", model: "claude-haiku-4-5" },
+    } });
+    for (let attempt = 0; attempt < 50 && (await inSandbox()).branchNamePrefix !== "here"; attempt++) await Bun.sleep(100);
+    expect(await inSandbox()).toMatchObject({ branchNamePrefix: "here", textGenerationModelSelection: { instanceId: "codex" } });
 
     const refresh = await rpc.call("server.refreshProviders", { cwd: worktree }, 1, 60_000);
     expect(refresh.exit?._tag).toBe("Success");

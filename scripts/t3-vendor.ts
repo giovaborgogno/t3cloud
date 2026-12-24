@@ -11,6 +11,12 @@ const runtimeFiles: Record<string, string> = {
   "socketFrameParts.ts": "packages/shared/src/socketFrameParts.ts",
   "socketHeartbeat.ts": "apps/server/src/socketHeartbeat.ts",
   "OutputProtocol.ts": "apps/server/src/terminal/OutputProtocol.ts",
+  "serverSettings.ts": "packages/shared/src/serverSettings.ts",
+  "backgroundActivitySettings.ts": "packages/shared/src/backgroundActivitySettings.ts",
+  "model.ts": "packages/shared/src/model.ts",
+  "schemaJson.ts": "packages/shared/src/schemaJson.ts",
+  "Struct.ts": "packages/shared/src/Struct.ts",
+  "Array.ts": "packages/shared/src/Array.ts",
 };
 
 function recordedPin() {

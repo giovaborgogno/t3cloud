@@ -541,6 +541,12 @@
   "projectId": "x",
   "repository": "x"
  },
+ "pullRequests.artifacts": {
+  "number": 1,
+  "projectId": "x",
+  "repository": "x",
+  "page": 1
+ },
  "pullRequests.changeBreakdown": {
   "number": 1,
   "projectId": "x",
@@ -788,6 +794,10 @@
   "threadId": "x",
   "turnItemId": "x"
  },
+ "secrets.storePasted": {
+  "threadId": "x",
+  "value": "x"
+ },
  "server.acceptAcpRegistryUrlAuth": {
   "elicitationId": "x",
   "instanceId": "x"
@@ -885,6 +895,11 @@
   "scopes": [],
   "visible": false
  },
+ "server.reportClientError": {
+  "runtime": "web",
+  "source": "window.error",
+  "errorTag": "TypeError"
+ },
  "server.retryResourceTelemetry": {},
  "server.runStorageCleanup": {},
  "server.searchAcpRegistry": {
@@ -896,6 +911,9 @@
   "instanceId": "x",
   "projectId": "x",
   "providerId": "x"
+ },
+ "server.setTelemetryTier": {
+  "tier": "off"
  },
  "server.signalProcess": {
   "pid": 1,

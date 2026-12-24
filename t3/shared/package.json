@@ -5,7 +5,8 @@
   "exports": {
     "./socketFrameParts": "./src/socketFrameParts.ts",
     "./socketHeartbeat": "./src/socketHeartbeat.ts",
-    "./OutputProtocol": "./src/OutputProtocol.ts"
+    "./OutputProtocol": "./src/OutputProtocol.ts",
+    "./serverSettings": "./src/serverSettings.ts"
   },
   "dependencies": {
     "@t3tools/contracts": "workspace:*",

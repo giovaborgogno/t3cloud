@@ -2,6 +2,8 @@ import { existsSync } from "node:fs";
 
 const BUILT_WEB = new URL("../../web/dist", import.meta.url).pathname;
 
+export const T3_VERSION = "0.1.18-nightly.20261223.6701";
+
 export interface Config {
   readonly port: number;
   readonly publicUrl: string;
@@ -56,9 +58,9 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     sandboxProvider: env.BERTH_SANDBOX === "local" ? "local" : "e2b",
     personalProviders: env.BERTH_PERSONAL_PROVIDERS === "1",
     deploymentE2bKey: env.E2B_API_KEY || null,
-    e2bTemplate: env.BERTH_E2B_TEMPLATE ?? "berth-t3-0-1-16",
+    e2bTemplate: env.BERTH_E2B_TEMPLATE ?? `berth-t3-${T3_VERSION.replace(/[^a-z0-9]+/g, "-")}`,
     localSandboxBase: env.BERTH_LOCAL_SANDBOX_DIR ?? "/tmp/berth-local-sandboxes",
-    t3Version: "0.1.16",
+    t3Version: T3_VERSION,
     webRoot: env.BERTH_WEB_ROOT ?? (existsSync(BUILT_WEB) ? BUILT_WEB : null),
   };
 }

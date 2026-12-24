@@ -4,6 +4,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { and, eq } from "drizzle-orm";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { errorText } from "@berth/contract";
 import * as schema from "@berth/db/schema";
 import { isMember } from "../auth/actor.ts";
@@ -14,7 +15,8 @@ import type { Services } from "../core/services.ts";
 import type { ShellItem } from "../core/shell.ts";
 import { purpose } from "../vault/vault.ts";
 import { T3_AUTH } from "./http.ts";
-import { projectProviderSettings, providerCatalog } from "./providers.ts";
+import { forBerth, providerCatalog } from "./providers.ts";
+import { berthOwned } from "../core/t3settings.ts";
 import { fromJson, toJson } from "../core/t3codec.ts";
 import inventory from "./inventory.json" with { type: "json" };
 import { descriptor } from "./descriptor.ts";
@@ -253,7 +255,12 @@ export class Gateway {
       const changes = Stream.fromSubscription(subscription).pipe(
         Stream.filter((event) => event.organizationId === session.organizationId && (!event.userId || event.userId === session.userId)),
         Stream.filterEffect(() => Effect.promise(() => gateway.stillMember(session))),
-        Stream.mapEffect((event): Effect.Effect<unknown> => event.userId
+        Stream.mapEffect((event): Effect.Effect<unknown> => event.settings
+          ? Effect.promise(async () => ({
+              version: 1, type: "settingsUpdated",
+              payload: { settings: await gateway.fleet.settings.forClient(session) },
+            }))
+          : event.userId
           ? Effect.promise(async () => ({
               version: 1, type: "providerStatuses",
               payload: { providers: await providerCatalog(gateway.svc, gateway.fleet, session) },
@@ -268,11 +275,11 @@ export class Gateway {
     const [fallback, providers, settings] = await Promise.all([
       defaultEnvironmentRoot(this.svc, session.organizationId),
       providerCatalog(this.svc, this.fleet, session),
-      projectProviderSettings(this.svc, session.organizationId),
+      this.fleet.settings.forClient(session),
     ]);
     return {
       ...(fallback ? { scratchWorkspaceRoot: fallback } : {}),
-      environment: descriptor(this.svc.config),
+      environment: descriptor(this.svc.config, settings.environmentName),
       auth: T3_AUTH,
       cwd: "/berth",
       keybindingsConfigPath: "/berth/keybindings.json",
@@ -458,21 +465,24 @@ export class Gateway {
       case "subscribeServerConfig":
         return this.configStream(session);
       case "subscribeServerLifecycle": {
-        const environment = descriptor(this.svc.config);
-        return Stream.concat(
-          Stream.fromIterable([
+        const started = Effect.promise(async () => {
+          const { environmentName } = await this.fleet.settings.read(session);
+          const environment = descriptor(this.svc.config, environmentName);
+          return Stream.fromIterable([
             { version: 1, sequence: 0, type: "welcome", payload: { environment, cwd: "/berth", projectName: "berth" } },
             { version: 1, sequence: 1, type: "ready", payload: { at: new Date().toISOString(), environment } },
-          ]),
-          Stream.never,
-        );
+          ]);
+        });
+        return Stream.concat(Stream.unwrap(started), Stream.never);
       }
       case "server.getSettings":
-        return Effect.promise(() => projectProviderSettings(this.svc, session.organizationId));
-      case "server.updateSettings":
-        return Effect.fail(
-          denied("berth: provider settings belong to the environment. Change them in berth, not in T3 Code."),
-        );
+        return Effect.promise(() => this.fleet.settings.forClient(session));
+      case "server.updateSettings": {
+        const patch = (payload.patch ?? {}) as ServerSettingsPatch;
+        if (payload.providerInstanceMutation !== undefined || berthOwned(patch))
+          return Effect.fail(denied(`berth: agents and their accounts belong to the environment. Change them at ${this.svc.config.publicUrl}.`));
+        return Effect.tryPromise({ try: () => this.fleet.updateSettings(session, patch), catch: toDenied });
+      }
       case "server.refreshProviders":
         return Effect.gen({ self: this }, function* () {
           const cwd = typeof payload.cwd === "string" ? payload.cwd : undefined;
@@ -560,7 +570,7 @@ export class Gateway {
       const visible = { providers: answer.providers.filter((provider) => enabled.has(provider.instanceId)) };
       if (payload.fresh === true && !payload.workspaceSnapshotsOnDemand)
         this.fleet.recordProviders(threadId, (toJson("server.refreshProviders", visible) as { providers: ProviderStatus[] }).providers);
-      return visible;
+      return { providers: visible.providers.map((provider) => forBerth(this.svc.config, provider)) };
     });
   }
 

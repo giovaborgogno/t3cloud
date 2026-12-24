@@ -197,6 +197,17 @@ describe("T3 keeps organizations apart", () => {
     expect(failureTag(catalog)).toBe("EnvironmentAuthorizationError");
   });
 
+  test("Bob does not see or change Alice's T3 Code settings", async () => {
+    await aliceRpc.call("server.updateSettings", { patch: { branchNamePrefix: "alice-only" } });
+    expect(JSON.stringify((await bobRpc.call("server.getSettings", {})).exit?.value)).not.toContain("alice-only");
+    await bobRpc.call("server.updateSettings", {
+      patch: { branchNamePrefix: "bob-only", projectSettingsOverrides: { [aliceProject]: { branchNamePrefix: "bob-only" } } },
+    });
+    const kept = (await aliceRpc.call("server.getSettings", {})).exit?.value;
+    expect(kept).toMatchObject({ branchNamePrefix: "alice-only" });
+    expect(JSON.stringify(kept)).not.toContain("bob-only");
+  });
+
   test("Bob cannot reach Alice's workspace by path", async () => {
     for (const tag of ["server.refreshProviders", "projects.listEntries", "projects.readFile", "projects.writeFile", "vcs.listRefs", "subscribeVcsStatus", "review.getDiffPreview", "vcs.refreshBranch"]) {
       const fixture = (fixtures[tag] ?? {}) as Record<string, unknown>;
