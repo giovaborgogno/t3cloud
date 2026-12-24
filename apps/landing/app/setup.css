@@ -10,12 +10,12 @@
   transition: transform .46s var(--ease), opacity .25s;
 }
 [data-step^="setup-"] .setup { opacity: 1; transform: none }
-.setup-harbor { width: 48cqw; margin: 3cqw auto 0; display: block }
-.setup-sail { transform: translateX(101px); transition: transform .52s var(--ease) }
-[data-step="setup-github"] .setup-sail { transform: translateX(148px) }
-[data-step="setup-pair"] .setup-sail { transform: translateX(177px) }
-[data-step="setup-ready"] .setup-sail { transform: translateX(207px) }
-[data-step="setup-ready"] .setup-flag { color: #198260 }
+.setup-progress { width: 48cqw; margin: 3cqw auto 0; display: block }
+.setup-packet { transform: translateX(88px); transition: transform .52s var(--ease) }
+[data-step="setup-github"] .setup-packet { transform: translateX(128px) }
+[data-step="setup-pair"] .setup-packet { transform: translateX(168px) }
+[data-step="setup-ready"] .setup-packet { transform: translateX(208px) }
+[data-step="setup-ready"] .setup-prompt { color: #198260 }
 .setup-panel {
   position: absolute;
   inset: 17cqw 6cqw auto;

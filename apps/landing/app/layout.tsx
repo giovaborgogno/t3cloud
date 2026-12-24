@@ -8,7 +8,7 @@ const card = {
   url: "/t3cloud-card.png",
   width: 1200,
   height: 630,
-  alt: "t3cloud — Cloud environments for T3 Code. A sailboat crosses the harbor at sunset.",
+  alt: "t3cloud — Cloud environments for T3 Code. Three computers, each running its own terminal, sit on clouds at sunset.",
 };
 
 export const metadata: Metadata = {

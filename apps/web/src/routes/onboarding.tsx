@@ -48,21 +48,16 @@ export function FirstVisit({ userId, children }: { userId: string; children: Rea
   return children;
 }
 
-function Harbor({ step }: { step: ReturnType<typeof setupStage>["step"] }) {
-  const position = step === "cloud" ? 48 : step === "agent" ? 101 : step === "github" ? 148 : step === "ready" ? 207 : 177;
+function Progress({ step }: { step: ReturnType<typeof setupStage>["step"] }) {
+  const position = step === "cloud" ? 88 : step === "agent" ? 118 : step === "github" ? 148 : step === "ready" ? 208 : 178;
   return (
     <svg viewBox="0 0 300 76" className="mx-auto mb-5 w-full max-w-[300px]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <g className="text-muted-foreground" opacity=".45">
-        <path d="M9 55h16m8 0h234m9 0h15M42 62h37m14 5h14m51-6h29m46 4h17M113 60h12m79 10h11" />
-        <path d="M7 29h24m-23 0a6 6 0 0 1 6-6 9 9 0 0 1 17 6M121 29h33m-30 0a6 6 0 0 1 6-6 10 10 0 0 1 19 6" />
-        <path d="M65 14q4 0 6 4 2-4 6-4m7-6q3 0 5 3 1-3 5-3" />
-      </g>
-      <path d="M235 55v-9h40m-33 0v9m23-9v9m-15-9V16" strokeWidth="1.6" />
-      <path d="M250 16l17 5-17 5Z" fill="currentColor" className={step === "ready" ? "text-success" : "text-muted-foreground"} />
-      <g style={{ transform: `translateX(${position}px)` }} className="motion-safe:transition-transform motion-safe:duration-700 motion-safe:ease-out">
-        <path d="M-17 47h35l-6 8h-23Z" className="fill-background" strokeWidth="2" />
-        <path d="M-2 47V13l17 28H-2m-5-15-10 15h10Z" strokeWidth="2" className="fill-background" />
-      </g>
+      <path d="M22 28h42v27H22Zm-7 27h56l-4 6H19Z" strokeWidth="2" />
+      <path d="M86 47h126" strokeWidth="1.6" strokeDasharray="1 7" className="text-muted-foreground" />
+      <path d="M233 62a13 13 0 0 1-2-26 19 19 0 0 1 36-2 14 14 0 0 1 7 28Z" strokeWidth="2" />
+      <path d="m241 41 6 6-6 6m10 0h9" strokeWidth="2.4" className={step === "ready" ? "text-success" : undefined} />
+      <rect x="-5" y="42" width="10" height="10" rx="2.5" fill="currentColor" stroke="none" style={{ transform: `translateX(${position}px)` }}
+        className="motion-safe:transition-transform motion-safe:duration-700 motion-safe:ease-out" />
     </svg>
   );
 }
@@ -202,7 +197,7 @@ export function OnboardingPage() {
   );
   return (
     <main className="mx-auto w-full max-w-[456px] px-6 pt-[clamp(12px,8vh,100px)] pb-12 text-center">
-      <Harbor step={stage.step} />
+      <Progress step={stage.step} />
       <div aria-live="polite" aria-atomic="true" className="mb-7 grid gap-2">
         <h1 className="text-[25px] leading-tight font-semibold tracking-[-0.035em]">{heading}</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>

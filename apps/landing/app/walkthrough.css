@@ -38,9 +38,9 @@ article p { font-size: clamp(16px, 1.36vw, 19px) }
   letter-spacing: -.03em;
   font-weight: 530;
 }
-.sunset, .moonlight { position: absolute; inset: 0; image-rendering: pixelated; transition: opacity .7s }
-.sunset { background: url(/harbor.png) center bottom / 141% 66% no-repeat; mask-image: linear-gradient(transparent 33%, black 52%) }
-.moonlight { background: #101b35 url(/moonlight.png) center bottom / 135% auto no-repeat; opacity: 0 }
+.sunset, .night { position: absolute; inset: 0; image-rendering: pixelated; transition: opacity .7s }
+.sunset { background: url(/clouds.png) center bottom / 141% auto no-repeat; mask-image: linear-gradient(transparent 33%, black 52%) }
+.night { background: #0a1229 url(/desk.png) -34cqw bottom / 135% auto no-repeat; opacity: 0 }
 .laptop { position: absolute; inset: 12% 13% 14%; transition: transform .55s var(--ease), opacity .32s }
 .lid {
   position: absolute;
@@ -89,7 +89,7 @@ article p { font-size: clamp(16px, 1.36vw, 19px) }
 .walkthrough:is([data-step="parallel"], [data-step="phone"]) .lid { transform: perspective(155cqw) rotateX(-90deg) }
 .walkthrough:is([data-step="parallel"], [data-step="phone"]) .lid::after { opacity: 1 }
 [data-step^="setup-"] :is(.laptop, .thread) { opacity: 0; transform: translateY(9cqw) scale(.94) }
-[data-step="phone"] .moonlight { opacity: 1 }
+[data-step="phone"] .night { opacity: 1 }
 [data-step="phone"] .laptop { opacity: 0; transform: translateY(10cqw) }
 [data-step="phone"] .thread { opacity: 0; transform: translateY(-27cqw) scale(.93) }
 .phone {
@@ -98,7 +98,7 @@ article p { font-size: clamp(16px, 1.36vw, 19px) }
   border-radius: 6cqw;
   border: 1.1cqw solid #14233b;
   box-shadow: 0 0 0 .3cqw #8190a5, 0 2cqw 5cqw #111c3950;
-  inset: 5cqw 26.5% auto;
+  inset: 5cqw 7% auto 46%;
   height: 83cqw;
   text-align: center;
   padding: 1.7cqw 3cqw;

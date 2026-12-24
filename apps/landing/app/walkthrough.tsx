@@ -110,7 +110,7 @@ function Scene() {
       <div className="frame">
         <div className="scene">
           <div className="sunset" />
-          <div className="moonlight" />
+          <div className="night" />
           <Setup />
           <div className="laptop">
             <div className="lid">

@@ -30,7 +30,7 @@ function Brand() {
   return (
     <div className="brand">
       <svg viewBox="0 0 100 100" width="32" height="32" fill="currentColor" aria-hidden="true">
-        <path d="M45 0v67H1zm9 15v52h41zM0 76h100L81 96H19z" />
+        <path fillRule="evenodd" d="M24 86A23 23 0 0 1 20 40A31 31 0 0 1 81 43A22 22 0 0 1 77 86ZM23 44L38 57 23 69 32 77 55 57 32 36ZM55 66H77V76H55Z" />
       </svg>
       t3cloud
     </div>
@@ -46,8 +46,8 @@ export default function Home() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <main>
         <section className="hero" id="access">
-          <div className="harbor" aria-hidden="true">
-            <img src="/harbor.png" width="640" height="260" fetchPriority="high" alt="" />
+          <div className="sky" aria-hidden="true">
+            <img src="/clouds.png" width="640" height="260" fetchPriority="high" alt="" />
             <div />
           </div>
           <Brand />

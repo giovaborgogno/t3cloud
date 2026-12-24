@@ -1,19 +1,13 @@
 import "./setup.css";
 
-function Harbor() {
+function Progress() {
   return (
-    <svg viewBox="0 0 300 76" className="setup-harbor" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <g opacity=".45">
-        <path d="M9 55h16m8 0h234m9 0h15M42 62h37m14 5h14m51-6h29m46 4h17M113 60h12m79 10h11" />
-        <path d="M7 29h24m-23 0a6 6 0 0 1 6-6 9 9 0 0 1 17 6M121 29h33m-30 0a6 6 0 0 1 6-6 10 10 0 0 1 19 6" />
-        <path d="M65 14q4 0 6 4 2-4 6-4m7-6q3 0 5 3 1-3 5-3" />
-      </g>
-      <path d="M235 55v-9h40m-33 0v9m23-9v9m-15-9V16" strokeWidth="1.6" />
-      <path d="M250 16l17 5-17 5Z" fill="currentColor" className="setup-flag" />
-      <g className="setup-sail">
-        <path d="M-17 47h35l-6 8h-23Z" fill="white" strokeWidth="2" />
-        <path d="M-2 47V13l17 28H-2m-5-15-10 15h10Z" strokeWidth="2" fill="white" />
-      </g>
+    <svg viewBox="0 0 300 76" className="setup-progress" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M22 28h42v27H22Zm-7 27h56l-4 6H19Z" strokeWidth="2" fill="white" />
+      <path d="M86 47h126" strokeWidth="1.6" strokeDasharray="1 7" opacity=".5" />
+      <path d="M233 62a13 13 0 0 1-2-26 19 19 0 0 1 36-2 14 14 0 0 1 7 28Z" strokeWidth="2" fill="white" />
+      <path d="m241 41 6 6-6 6m10 0h9" strokeWidth="2.4" className="setup-prompt" />
+      <rect x="-5" y="42" width="10" height="10" rx="2.5" fill="currentColor" stroke="none" className="setup-packet" />
     </svg>
   );
 }
@@ -29,7 +23,7 @@ function GitHubIcon() {
 export function Setup() {
   return (
     <div className="setup">
-      <Harbor />
+      <Progress />
       <div className="setup-panel choose">
         <strong>Choose your first agent</strong>
         <small>Sign in once for all your new T3 Code threads.</small>
