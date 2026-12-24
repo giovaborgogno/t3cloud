@@ -1,5 +1,5 @@
 import {
-  accountGet, accountSetSandboxKey, buildsStart, connectionsList, credentialsList,
+  accountGet, accountSandboxProviders, buildsStart, connectionsList, credentialsList,
   environmentsGet, environmentsList, githubStatus, providersList,
 } from "@t3cloud/contract";
 import { Link, Navigate } from "@tanstack/react-router";
@@ -9,9 +9,9 @@ import { GitHubIcon } from "../components/github-icon.tsx";
 import { startGitHub } from "../lib/github.ts";
 import { ConnectButton } from "../components/connect.tsx";
 import { CredentialDialog } from "../components/credential-dialog.tsx";
+import { SandboxProviderForm } from "../components/sandbox-provider.tsx";
 import { SignInDialog } from "../components/provider-sign-in.tsx";
 import { Button, buttonVariants } from "../components/ui/button.tsx";
-import { Input } from "../components/ui/input.tsx";
 import { Spinner } from "../components/ui/spinner.tsx";
 import { ErrorState, Loading } from "../components/ui/states.tsx";
 import { useOp, useOpMutation } from "../lib/api.ts";
@@ -63,28 +63,9 @@ function Progress({ step }: { step: ReturnType<typeof setupStage>["step"] }) {
 }
 
 function CloudKey() {
-  const [key, setKey] = useState("");
-  const save = useOpMutation(accountSetSandboxKey, { invalidates: [accountGet, environmentsGet, environmentsList] });
-  return (
-    <form className="grid gap-3 text-left" onSubmit={(event) => {
-      event.preventDefault();
-      if (!save.isPending && key.trim().length >= 8) save.mutate({ apiKey: key.trim() });
-    }}>
-      <div className="flex items-center justify-between text-[13px]">
-        <label htmlFor="e2b-key" className="font-medium">E2B API key</label>
-        <a className="inline-flex items-center gap-1 text-info hover:underline" href="https://e2b.dev/dashboard?tab=keys" target="_blank" rel="noreferrer">
-          Get a key <ArrowUpRight className="size-3.5" />
-        </a>
-      </div>
-      <Input id="e2b-key" type="password" autoComplete="off" placeholder="e2b_…" className="h-11 rounded-lg font-mono"
-        maxLength={512} value={key} disabled={save.isPending} aria-invalid={Boolean(save.error)}
-        onChange={(event) => { setKey(event.target.value); if (save.error) save.reset(); }} />
-      {save.error && <ErrorState error={save.error} />}
-      <Button type="submit" variant="primary" className="h-11 rounded-lg" disabled={key.trim().length < 8} pending={save.isPending}>
-        {save.isPending ? "Checking key" : <>Connect E2B <ArrowRight /></>}
-      </Button>
-    </form>
-  );
+  const providers = useOp(accountSandboxProviders, {}, { staleTime: 60_000 });
+  if (providers.isError) return <ErrorState error={providers.error} onRetry={() => providers.refetch()} />;
+  return providers.data ? <SandboxProviderForm providers={providers.data} /> : <Loading className="justify-center" />;
 }
 
 function AgentChoice({ available, personal }: { available: Agent[]; personal: boolean }) {
@@ -170,7 +151,7 @@ export function OnboardingPage() {
   const canChoose = stage.step === "agent" && stage.available.length > 0;
   const agent = stage.provider && providerLabels[stage.provider].name;
   const heading = {
-    cloud: "Connect your E2B account",
+    cloud: "Choose where threads run",
     agent: canChoose ? "Choose your first agent" : "Enable an agent",
     github: "Connect GitHub",
     building: "Preparing your environment",
@@ -178,7 +159,7 @@ export function OnboardingPage() {
     ready: paired ? "You’re all set" : "Your environment is ready",
   }[stage.step];
   const description = {
-    cloud: "E2B runs each thread in its own sandbox. New accounts get $100 in free credits.",
+    cloud: "Each thread gets its own sandbox at the provider you pick. You can change it later in Settings.",
     agent: !canChoose ? "Enable Codex or Claude Code in your environment, then come back to finish setup."
       : personal ? "Sign in once for all your new T3 Code threads."
       : "Choose an agent and add its API key.",

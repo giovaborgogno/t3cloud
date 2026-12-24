@@ -8,12 +8,15 @@ import {
   diskChoices,
   environmentsCreate,
   environmentsUpdate,
-  FALLBACK_LIMITS,
+  describeSize,
+  fixedSizes,
   folderFromUrl,
   githubName,
   memoryChoices,
+  networkProblem,
   ProviderKinds,
   repositoriesAvailable,
+  SANDBOX_PROVIDERS,
   sizeProblem,
 } from "@t3cloud/contract";
 import { BookMarked, Bot, ChevronRight, Cpu, Globe, Lock, Plus, SquareTerminal, Variable, X, type LucideIcon } from "lucide-react";
@@ -40,7 +43,7 @@ import { Button } from "./ui/button.tsx";
 import { ConfirmDialog } from "./ui/confirm.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
 import { Field, FieldError } from "./ui/field.tsx";
-import { Input, Textarea } from "./ui/input.tsx";
+import { Input, Select, Textarea } from "./ui/input.tsx";
 import { Segmented } from "./ui/segmented.tsx";
 import { ErrorState } from "./ui/states.tsx";
 import { Switch } from "./ui/switch.tsx";
@@ -393,6 +396,10 @@ function NetworkPanel({ draft, error, onChange }: { readonly draft: Draft; reado
     { mode: "full" as const, title: "Full internet", detail: "Sandboxes can reach any host." },
     { mode: "limited" as const, title: "Limited", detail: "Allow listed hosts, agent APIs and repository hosts." },
   ];
+  const account = useOp(accountGet, {}, { staleTime: 60_000 });
+  const provider = account.data?.sandboxAccount.provider ?? "e2b";
+  const refusal = networkProblem(provider, { mode: draft.network.mode, hosts: draft.network.hosts.split(/[\s,]+/) });
+  const support = SANDBOX_PROVIDERS[provider].network;
   return (
     <div className="grid gap-4">
       <div role="radiogroup" aria-label="Network access" className="grid gap-2 sm:grid-cols-2">
@@ -402,9 +409,10 @@ function NetworkPanel({ draft, error, onChange }: { readonly draft: Draft; reado
             type="button"
             role="radio"
             aria-checked={draft.network.mode === option.mode}
+            disabled={option.mode === "limited" && support === "open" && draft.network.mode === "full"}
             onClick={() => onChange({ ...draft.network, mode: option.mode })}
             className={cn(
-              "grid gap-0.5 rounded-lg px-3 py-2.5 text-left shadow-[inset_0_0_0_1px_var(--border)] outline-none transition-[box-shadow,background-color] duration-150 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/60",
+              "grid gap-0.5 rounded-lg px-3 py-2.5 text-left shadow-[inset_0_0_0_1px_var(--border)] outline-none transition-[box-shadow,background-color] duration-150 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-60",
               draft.network.mode === option.mode && "bg-muted/40 shadow-[inset_0_0_0_1.5px_var(--foreground)]",
             )}
           >
@@ -413,14 +421,18 @@ function NetworkPanel({ draft, error, onChange }: { readonly draft: Draft; reado
           </button>
         ))}
       </div>
+      {support === "open" && draft.network.mode === "full" ? (
+        <p className="text-xs text-muted-foreground">{SANDBOX_PROVIDERS[provider].name} cannot limit which hosts a sandbox reaches.</p>
+      ) : null}
+      {refusal ? <FieldError>{refusal}</FieldError> : null}
       {draft.network.mode === "limited" ? (
         <>
-          <Field label="Allowed hosts" htmlFor="network-hosts" error={error} hint="One per line. *.example.com allows its subdomains.">
+          <Field label="Allowed hosts" htmlFor="network-hosts" error={error} hint={support === "wildcards" ? "One per line. *.example.com allows its subdomains." : "One exact name per line."}>
             <Textarea
               id="network-hosts"
               value={draft.network.hosts}
               spellCheck={false}
-              placeholder={"api.example.com\n*.internal.example.com"}
+              placeholder={support === "wildcards" ? "api.example.com\n*.internal.example.com" : "api.example.com\nregistry.example.com"}
               aria-invalid={Boolean(error) || undefined}
               className="min-h-24 font-mono text-[12.5px]"
               onChange={(event) => onChange({ ...draft.network, hosts: event.target.value })}
@@ -630,7 +642,8 @@ function ProvidersPanel({
 function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly onChange: (resources: Draft["resources"]) => void }) {
   const account = useOp(accountGet, {}, { staleTime: 60_000 });
   const known = account.data?.sandboxAccount.limits ?? null;
-  const limits = known ?? FALLBACK_LIMITS;
+  const provider = account.data?.sandboxAccount.provider ?? "e2b";
+  const limits = known ?? SANDBOX_PROVIDERS[provider].limits;
   const { cpus, memoryGb, diskGb } = draft.resources;
   const withCurrent = (choices: readonly number[], current: number) =>
     choices.includes(current) ? choices : [...choices, current].sort((a, b) => a - b);
@@ -641,7 +654,31 @@ function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly o
       : fitting.reduce((best, option) => (Math.abs(option - memoryGb) < Math.abs(best - memoryGb) ? option : best));
     onChange({ ...draft.resources, cpus: next, memoryGb: memory });
   };
-  const refusal = sizeProblem(limits, draft.resources);
+  const refusal = sizeProblem(limits, draft.resources, provider);
+  const providerName = SANDBOX_PROVIDERS[provider].name;
+  const fixed = fixedSizes(provider, limits);
+  const explanation = refusal ? (
+    <FieldError>{refusal}</FieldError>
+  ) : (
+    <p className="text-xs text-muted-foreground">
+      {known ? `Each new thread gets this size. Larger sandboxes cost more on ${providerName}.`
+        : `The limits of your account are unavailable. Confirm that your ${providerName} plan allows this size.`}
+    </p>
+  );
+  if (fixed) {
+    const current = fixed.findIndex((size) => size.cpus === cpus && size.memoryGb === memoryGb && size.diskGb === diskGb);
+    return (
+      <div className="grid gap-4">
+        <Field label="Size" htmlFor="sandbox-size">
+          <Select id="sandbox-size" className="max-w-sm" value={current} onChange={(event) => onChange({ ...fixed[Number(event.target.value)]! })}>
+            {current < 0 ? <option value={-1} disabled>{describeSize(draft.resources)}</option> : null}
+            {fixed.map((size, index) => <option key={index} value={index}>{describeSize(size)}</option>)}
+          </Select>
+        </Field>
+        {explanation}
+      </div>
+    );
+  }
   return (
     <div className="grid gap-4">
       <Field label="vCPUs">
@@ -668,14 +705,7 @@ function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly o
           onChange={(value) => onChange({ ...draft.resources, diskGb: value })}
         />
       </Field>
-      {refusal ? (
-        <FieldError>{refusal}</FieldError>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          {known ? "Each new thread gets this size. Larger sandboxes use more E2B credits."
-            : "Team limits are unavailable. Confirm this size is supported by your E2B plan."}
-        </p>
-      )}
+      {explanation}
     </div>
   );
 }

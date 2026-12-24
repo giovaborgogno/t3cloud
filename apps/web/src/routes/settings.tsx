@@ -1,8 +1,7 @@
 import {
   accountGet,
-  accountSetSandboxKey,
-  environmentsGet,
-  environmentsList,
+  accountSandboxProviders,
+  accountUseSandboxProvider,
   apiKeysCreate,
   apiKeysDelete,
   apiKeysList,
@@ -13,6 +12,7 @@ import {
 import { Plus, TriangleAlert } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ConnectButton } from "../components/connect.tsx";
+import { accountQueries, SandboxProviderForm } from "../components/sandbox-provider.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Card, CardHeader, PageHeader } from "../components/ui/card.tsx";
 import { ConfirmDialog } from "../components/ui/confirm.tsx";
@@ -23,6 +23,7 @@ import { Input } from "../components/ui/input.tsx";
 import { Empty, ErrorState, Loading } from "../components/ui/states.tsx";
 import { Badge, Status } from "../components/ui/status.tsx";
 import { useOp, useOpMutation } from "../lib/api.ts";
+import { largestOf, type Provider } from "../lib/sandbox-provider.ts";
 import { ago, exactTime } from "../lib/time.ts";
 import { problem } from "../lib/validate.ts";
 
@@ -41,28 +42,18 @@ export function SettingsPage() {
 
 function SandboxAccount() {
   const account = useOp(accountGet, {}, { staleTime: 60_000 });
-  const [apiKey, setApiKey] = useState("");
-  const [saved, setSaved] = useState(false);
-  const save = useOpMutation(accountSetSandboxKey, {
-    invalidates: [accountGet, environmentsList, environmentsGet],
-    onSuccess: () => {
-      setApiKey("");
-      setSaved(true);
-    },
-  });
-  const keyProblem = apiKey.length < 8 ? "is at least 8 characters" : apiKey.length > 512 ? "is at most 512 characters" : null;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (keyProblem) return;
-    setSaved(false);
-    save.mutate({ apiKey });
-  };
+  const providers = useOp(accountSandboxProviders, {}, { staleTime: 60_000 });
+  const [switching, setSwitching] = useState<Provider | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const change = useOpMutation(accountUseSandboxProvider, { invalidates: accountQueries, onSuccess: () => setSaved(switching?.name ?? null) });
   const sandbox = account.data?.sandboxAccount;
+  const failed = [account, providers].find((query) => query.isError);
+  const ready = providers.data?.filter((provider) => provider.configured) ?? [];
   return (
     <Card>
       <CardHeader
-        title="Sandbox account"
-        description="The E2B account your builds and threads run on. The key is checked with E2B, stored encrypted and never shown again."
+        title="Sandbox provider"
+        description="Where your builds and threads run. A key is checked with its provider, stored encrypted and never shown again."
         action={
           sandbox ? (
             sandbox.configured ? (
@@ -73,54 +64,49 @@ function SandboxAccount() {
           ) : null
         }
       />
-      {account.isPending ? (
+      {failed ? (
+        <ErrorState className="m-3" error={failed.error} onRetry={() => failed.refetch()} />
+      ) : !sandbox || !providers.data ? (
         <Loading />
-      ) : account.isError ? (
-        <ErrorState className="m-3" error={account.error} onRetry={() => account.refetch()} />
       ) : (
-        <form onSubmit={submit} noValidate className="grid gap-3 px-4 py-4">
-          {sandbox?.fromDeployment ? (
-            <p className="text-[13px] text-muted-foreground">
-              This t3cloud runs sandboxes on an account its operator set up, so you don't need a key. Setting your own makes your
-              sandboxes run on it instead.
-            </p>
+        <>
+          {ready.length > 0 ? (
+            <ul className="divide-y border-b">
+              {ready.map((provider) => (
+                <li key={provider.id} className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
+                  <span className="font-medium">{provider.name}</span>
+                  {provider.tested ? null : <Badge>experimental</Badge>}
+                  <span className="mr-auto text-muted-foreground">{largestOf(provider)}</span>
+                  {provider.active ? (
+                    <Status tone="success">In use</Status>
+                  ) : (
+                    <Button size="sm" onClick={() => { setSaved(null); setSwitching(provider); }}>Use</Button>
+                  )}
+                </li>
+              ))}
+            </ul>
           ) : null}
-          <Field
-            label={sandbox?.configured && !sandbox.fromDeployment ? "Replace E2B API key" : "E2B API key"}
-            htmlFor="e2b-key"
-            hint={
-              <>
-                Find it at{" "}
-                <a href="https://e2b.dev/dashboard?tab=keys" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">
-                  e2b.dev/dashboard
-                </a>
-                .
-              </>
-            }
-          >
-            <div className="flex max-w-md gap-2">
-              <Input
-                id="e2b-key"
-                type="password"
-                autoComplete="off"
-                spellCheck={false}
-                value={apiKey}
-                placeholder={sandbox?.configured && !sandbox.fromDeployment ? "••••••••••••  set" : "e2b_…"}
-                className="font-mono"
-                onChange={(event) => {
-                  setApiKey(event.target.value);
-                  setSaved(false);
-                }}
-              />
-              <Button type="submit" variant="primary" pending={save.isPending} disabled={Boolean(keyProblem)}>
-                {sandbox?.configured && !sandbox.fromDeployment ? "Replace" : "Save"}
-              </Button>
-            </div>
-          </Field>
-          {save.error ? <ErrorState error={save.error} /> : null}
-          {saved ? <Status tone="success">Saved. New builds and threads use this account.</Status> : null}
-        </form>
+          <div className="grid max-w-md gap-3 px-4 py-4">
+            {sandbox.fromDeployment ? (
+              <p className="text-[13px] text-muted-foreground">
+                This t3cloud runs sandboxes on an account its operator set up, so you don't need a key. Setting your own makes your
+                sandboxes run on it instead.
+              </p>
+            ) : null}
+            <SandboxProviderForm providers={providers.data} onSaved={(provider) => setSaved(provider.name)} />
+            {saved ? <Status tone="success">Saved. New builds and threads run on {saved}.</Status> : null}
+          </div>
+        </>
       )}
+      <ConfirmDialog
+        open={switching !== null}
+        onOpenChange={(open) => { if (!open) setSwitching(null); }}
+        title={`Run new threads on ${switching?.name}?`}
+        description="Every environment is built again there. Threads you already have stay where they are."
+        confirmLabel="Switch"
+        confirmVariant="primary"
+        onConfirm={async () => switching && change.mutateAsync({ provider: switching.id })}
+      />
     </Card>
   );
 }

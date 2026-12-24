@@ -9,7 +9,7 @@ import { createInput, emptyDraft } from "../lib/draft.ts";
 export function NewEnvironmentPage() {
   const navigate = useNavigate();
   const account = useOp(accountGet, {}, { staleTime: 60_000 });
-  const [initial] = useState(() => emptyDraft(account.data?.sandboxAccount.limits));
+  const [initial] = useState(() => emptyDraft(account.data?.sandboxAccount.limits, account.data?.sandboxAccount.provider));
   const create = useOpMutation(environmentsCreate, {
     invalidates: [environmentsList],
     onSuccess: (environment) => navigate({ to: "/environments/$environmentId", params: { environmentId: environment.id }, ignoreBlocker: true }),

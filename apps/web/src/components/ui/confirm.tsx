@@ -10,6 +10,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  confirmVariant = "danger",
   onConfirm,
 }: {
   readonly open: boolean;
@@ -17,6 +18,7 @@ export function ConfirmDialog({
   readonly title: ReactNode;
   readonly description: ReactNode;
   readonly confirmLabel: string;
+  readonly confirmVariant?: "danger" | "primary";
   readonly onConfirm: () => Promise<unknown>;
 }) {
   const [pending, setPending] = useState(false);
@@ -45,7 +47,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button variant="danger" pending={pending} onClick={confirm}>
+          <Button variant={confirmVariant} pending={pending} onClick={confirm}>
             {confirmLabel}
           </Button>
         </>

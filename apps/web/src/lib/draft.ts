@@ -1,6 +1,7 @@
 import {
   initialResources,
   type SandboxLimitsValue,
+  type SandboxProviderId,
   environmentsCreate,
   environmentsUpdate,
   Folder,
@@ -53,7 +54,7 @@ export interface Draft {
 let counter = 0;
 export const newKey = () => `row-${++counter}`;
 
-export function emptyDraft(limits: SandboxLimitsValue | null = null): Draft {
+export function emptyDraft(limits: SandboxLimitsValue | null = null, provider?: SandboxProviderId): Draft {
   return {
     name: "",
     repositories: [],
@@ -61,7 +62,7 @@ export function emptyDraft(limits: SandboxLimitsValue | null = null): Draft {
     network: { mode: "full", hosts: "", packageManagers: true },
     variables: [],
     providers: ["claudeAgent", "codex"],
-    resources: initialResources(limits),
+    resources: initialResources(limits, provider),
   };
 }
 
