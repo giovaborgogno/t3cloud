@@ -1,7 +1,7 @@
 import { daytona as provider } from "@opencoredev/sandbox-sdk/daytona";
 import { SANDBOX_PROVIDERS } from "@t3cloud/contract";
 import type { SandboxResources } from "./adapter.ts";
-import type { SdkDefinition } from "./bridge.ts";
+import type { OpenSdk } from "./bridge.ts";
 
 interface RegionUsage {
   readonly sandboxClass: string;
@@ -28,34 +28,30 @@ export function daytonaLimits(regions: readonly RegionUsage[]): SandboxResources
   };
 }
 
-export const daytona: SdkDefinition = {
-  label: SANDBOX_PROVIDERS.daytona.name,
-  open({ apiKey }, pauseAfterMs) {
-    const options = { apiKey: apiKey!, createTimeoutMs: CREATE_MS, snapshotTimeoutMs: SNAPSHOT_MS };
-    const sandboxes = provider(options);
-    const bases = provider({ ...options, image: BASE_DOCKERFILE });
-    const { api } = sandboxes;
-    return {
-      sandboxes,
-      base: () => bases,
-      hosts: "names",
-      lifetime: { idleTimeoutMs: pauseAfterMs },
-      previewHeaders: { "X-Daytona-Skip-Preview-Warning": "true" },
-      async limits() {
-        const { organizationId } = await api.request<{ organizationId: string }>("GET", "/api-keys/current");
-        const usage = await api
-          .request<{ regionUsage: readonly RegionUsage[] }>("GET", "/organizations/{organizationId}/usage", { params: { organizationId } })
-          .catch(() => ({ regionUsage: [] }));
-        return daytonaLimits(usage.regionUsage);
-      },
-      pause: (sandboxId) => settle(api, sandboxId, "stop", "stopped"),
-      resume: (sandboxId) => settle(api, sandboxId, "start", "started"),
-      deleteSnapshot: async (name) => {
-        const { id } = await api.request<{ id: string }>("GET", "/snapshots/{name}", { params: { name } });
-        await api.request("DELETE", "/snapshots/{id}", { params: { id } });
-      },
-    };
-  },
+export const daytona: OpenSdk = ({ apiKey }, pauseAfterMs) => {
+  const options = { apiKey: apiKey!, createTimeoutMs: CREATE_MS, snapshotTimeoutMs: SNAPSHOT_MS };
+  const sandboxes = provider(options);
+  const bases = provider({ ...options, image: BASE_DOCKERFILE });
+  const { api } = sandboxes;
+  return {
+    sandboxes,
+    base: () => bases,
+    lifetime: { idleTimeoutMs: pauseAfterMs },
+    previewHeaders: { "X-Daytona-Skip-Preview-Warning": "true" },
+    async limits() {
+      const { organizationId } = await api.request<{ organizationId: string }>("GET", "/api-keys/current");
+      const usage = await api
+        .request<{ regionUsage: readonly RegionUsage[] }>("GET", "/organizations/{organizationId}/usage", { params: { organizationId } })
+        .catch(() => ({ regionUsage: [] }));
+      return daytonaLimits(usage.regionUsage);
+    },
+    pause: (sandboxId) => settle(api, sandboxId, "stop", "stopped"),
+    resume: (sandboxId) => settle(api, sandboxId, "start", "started"),
+    deleteSnapshot: async (name) => {
+      const { id } = await api.request<{ id: string }>("GET", "/snapshots/{name}", { params: { name } });
+      await api.request("DELETE", "/snapshots/{id}", { params: { id } });
+    },
+  };
 };
 
 const SETTLE_MS = 5 * 60_000;

@@ -1,0 +1,177 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import * as Ops from "@t3cloud/contract";
+import { Fleet } from "../src/core/fleet.ts";
+import type { Services } from "../src/core/services.ts";
+import { ShellHub } from "../src/core/shell.ts";
+import { UseCases } from "../src/core/usecases.ts";
+import { accountFingerprint, type SandboxAccount } from "../src/sandbox/provider.ts";
+import { startHarness, until, type Harness, type Member } from "./harness.ts";
+
+const E2B: SandboxAccount = { provider: "e2b", credentials: { apiKey: "e2b-key-of-the-server" } };
+const DAYTONA: SandboxAccount = { provider: "daytona", credentials: { apiKey: "daytona-key-of-the-server" } };
+
+const RACERS = ["racer-1", "racer-2", "racer-3", "racer-4", "racer-5"];
+
+let harness: Harness;
+let alice: Member;
+const prepared: SandboxAccount[] = [];
+const killed: { account: SandboxAccount; ref: string }[] = [];
+const paused: string[] = [];
+let refusePause = false;
+let refuseKill = false;
+let builder: string | null = null;
+
+beforeAll(async () => {
+  harness = await startHarness({
+    T3CLOUD_SANDBOX: "e2b",
+    E2B_API_KEY: E2B.credentials.apiKey!,
+    T3CLOUD_ALLOWED_EMAILS: ["alice", ...RACERS].map((name) => `${name}@example.com`).join(","),
+  });
+  Object.assign(harness.t3cloud.services.provider, {
+    list: async () => [],
+    limits: async () => ({ cpus: 8, memoryGb: 16, diskGb: 30 }),
+    prepare: async (account: SandboxAccount, ...[, , , , onBuilder]: [unknown, unknown, unknown, unknown, (ref: string) => Promise<unknown>]) => {
+      prepared.push(account);
+      if (builder) await onBuilder(builder);
+      throw new Error("Stop the test before creating a sandbox");
+    },
+    pause: async (_: SandboxAccount, ref: string) => {
+      if (refusePause) throw new Error("the provider is down");
+      paused.push(ref);
+    },
+    kill: async (account: SandboxAccount, ref: string) => {
+      if (refuseKill) throw new Error("the provider is down");
+      killed.push({ account, ref });
+    },
+  });
+  alice = await harness.signUp("alice@example.com");
+}, 30_000);
+
+afterAll(() => harness?.close());
+
+const sql = () => harness.t3cloud.services.db.$client;
+const builds = () => alice.client.call(Ops.buildsList, { environmentId: "default" });
+const finished = (count: number) => until(builds, (all) => all.length === count && all.every(({ status }) => status === "failed"));
+
+async function restarted<T>(config: Partial<Services["config"]>, use: (fleet: Fleet, usecases: UseCases) => Promise<T>) {
+  const services = { ...harness.t3cloud.services, config: { ...harness.config, ...config } };
+  const fleet = new Fleet(services, new ShellHub());
+  await fleet.boot();
+  try {
+    return await use(fleet, new UseCases(services, fleet));
+  } finally {
+    await fleet.stop();
+  }
+}
+
+test("a server that changes its own provider builds again there once, and still reaches the old one", async () => {
+  await finished(1);
+  await sql()`insert into thread (id, organization_id, environment_id, project_id, owner_user_id)
+    select 'older', organization_id, id, 'project', ${alice.userId} from environment`;
+  await sql()`insert into sandbox (id, organization_id, thread_id, sandbox_provider, provider_ref, root, state)
+    select 'older-box', organization_id, 'older', 'e2b', 'e2b-ref', '/t3cloud', 'asleep' from thread where id = 'older'`;
+  const moved = { sandboxProvider: "daytona", deploymentCredentials: { e2b: E2B.credentials, daytona: DAYTONA.credentials } } as const;
+  await restarted(moved, async (fleet, usecases) => {
+    await usecases.buildAfterRestart();
+    await finished(2);
+    await usecases.buildAfterRestart();
+    expect(await builds()).toHaveLength(2);
+    await fleet.deleteThread("older");
+  });
+  expect(prepared).toEqual([E2B, DAYTONA]);
+  expect(killed).toEqual([{ account: E2B, ref: "e2b-ref" }]);
+});
+
+async function running(threadId: string, fingerprint: string | null = null) {
+  await sql()`insert into thread (id, organization_id, environment_id, project_id, owner_user_id)
+    select ${threadId}, organization_id, id, 'project', ${alice.userId} from environment where created_by = ${alice.userId}`;
+  await sql()`insert into sandbox (id, organization_id, thread_id, sandbox_provider, provider_ref, root, state, t3_token, account_fingerprint)
+    select ${threadId}, organization_id, id, 'e2b', ${`${threadId}-ref`}, '/t3cloud', 'awake', 'sealed', ${fingerprint} from thread where id = ${threadId}`;
+}
+const passTime = (id: string) => sql()`update sandbox set last_activity_at = now() - interval '2 hours' where id = ${id}`;
+const stateOf = async (id: string) => (await sql()`select state from sandbox where id = ${id}`)[0].state as string;
+
+test("a sandbox left running is paused even after two quick restarts and a failed pause", async () => {
+  await running("left");
+  paused.length = 0;
+  await restarted({}, async () => undefined);
+  await restarted({}, async (fleet) => {
+    await fleet["finishLeftovers"]();
+    expect(paused).toEqual([]);
+    await passTime("left");
+    refusePause = true;
+    await fleet["finishLeftovers"]();
+    expect(await stateOf("left")).toBe("awake");
+    refusePause = false;
+    await fleet["finishLeftovers"]();
+    expect(await stateOf("left")).toBe("awake");
+    await passTime("left");
+    await fleet["finishLeftovers"]();
+  });
+  expect(await stateOf("left")).toBe("asleep");
+  expect(paused).toEqual(["left-ref"]);
+});
+
+test("a sandbox that could not be removed is removed later, and its thread is gone at once", async () => {
+  await running("doomed");
+  killed.length = 0;
+  refuseKill = true;
+  await restarted({}, async (fleet) => {
+    await fleet.deleteThread("doomed");
+    expect(await sql()`select id from thread where id = 'doomed'`).toHaveLength(0);
+    expect(await stateOf("doomed")).toBe("deleting");
+    refuseKill = false;
+    await passTime("doomed");
+    await fleet["finishLeftovers"]();
+  });
+  expect(await stateOf("doomed")).toBe("gone");
+  expect(killed).toEqual([{ account: E2B, ref: "doomed-ref" }]);
+});
+
+test("a restart removes the image builder and the build sandbox it interrupted", async () => {
+  killed.length = 0;
+  await sql()`insert into sandbox (id, organization_id, build_id, provider_ref, root, state)
+    select 'builder', organization_id, id, 'builder-ref', '/t3cloud', 'awake' from build where number = 1`;
+  await restarted({}, () => until(() => stateOf("builder"), (state) => state === "gone"));
+  expect(killed).toEqual([{ account: E2B, ref: "builder-ref" }]);
+});
+
+test("an image builder is recorded while it runs and removed after its build", async () => {
+  killed.length = 0;
+  builder = "live-builder";
+  await alice.client.call(Ops.buildsStart, { environmentId: "default" });
+  await finished(3);
+  builder = null;
+  const [row] = await sql()`select state, account_fingerprint, thread_id from sandbox where provider_ref = 'live-builder'`;
+  expect(row).toEqual({ state: "gone", account_fingerprint: accountFingerprint(E2B), thread_id: null });
+  expect(killed).toEqual([{ account: E2B, ref: "live-builder" }]);
+});
+
+test("a build that nothing is running any more does not block the next one", async () => {
+  await sql()`update build set status = 'running' where number = 3`;
+  await alice.client.call(Ops.buildsStart, { environmentId: "default" });
+  await finished(4);
+});
+
+test("an organization's own key leaves the sandboxes of the server's account within reach", async () => {
+  await running("made-before-fingerprints");
+  await running("made-with-the-servers-key", accountFingerprint(E2B));
+  killed.length = 0;
+  await alice.client.call(Ops.accountSetSandboxKey, { apiKey: "e2b-key-of-alice" });
+  const { fleet } = harness.t3cloud;
+  for (const id of ["made-before-fingerprints", "made-with-the-servers-key"]) await fleet.deleteThread(id);
+  expect(killed.map(({ account }) => account)).toEqual([E2B, E2B]);
+});
+
+test("two keys saved at the same time leave exactly one provider in use", async () => {
+  for (const racer of RACERS) {
+    const member = await harness.signUp(`${racer}@example.com`);
+    await Promise.all([
+      member.client.call(Ops.accountSetSandboxKey, { apiKey: "e2b-key-of-racer" }),
+      member.client.call(Ops.accountSetSandboxKey, { provider: "daytona", apiKey: "daytona-key-of-racer" }),
+    ]);
+    const listed = await member.client.call(Ops.accountSandboxProviders, {});
+    expect(listed.filter(({ active }) => active)).toHaveLength(1);
+    expect(listed.filter(({ configured }) => configured)).toHaveLength(2);
+  }
+}, 30_000);

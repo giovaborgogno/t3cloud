@@ -85,7 +85,18 @@ export class UseCases {
     return organizationId;
   }
 
-  private async buildPendingEnvironments(organizationId: string, userId: string) {
+  async buildAfterRestart() {
+    const organizations = await this.svc.db.selectDistinct({ id: schema.build.organizationId }).from(schema.build);
+    for (const { id } of organizations)
+      await this.buildPendingEnvironments(id).catch((error) => console.error("[t3cloud] could not check an organization's builds after a restart", error));
+  }
+
+  private async buildPendingEnvironments(organizationId: string, userId: string | null = null) {
+    const host = await this.fleet.account(organizationId).then(({ provider }) => provider, (error: unknown) => {
+      if (error instanceof T3CloudError && error.code === "sandbox_account_missing") return null;
+      throw error;
+    });
+    if (!host) return;
     const environments = await this.svc.db
       .select({ id: schema.environment.id, isDefault: schema.environment.isDefault })
       .from(schema.environment)
@@ -93,11 +104,11 @@ export class UseCases {
     const latest = environments.length ? await this.latestBuilds(environments.map(({ id }) => id), false) : [];
     for (const environment of environments) {
       const built = latest.find((build) => build.environmentId === environment.id);
-      if (built && !(built.status === "failed" && failedForMissingKey(built.error))) continue;
+      if (built && built.host === host && !(built.status === "failed" && failedForMissingKey(built.error))) continue;
       if (!built && environment.isDefault) {
-        const [limits, { active }] = await Promise.all([this.fleet.sandboxLimits(organizationId), this.fleet.sandboxAccounts(organizationId)]);
+        const { limits, provider } = await this.sandboxOffer(organizationId);
         if (limits) {
-          await this.svc.db.update(schema.environment).set({ resources: initialResources(limits, active ?? undefined) }).where(and(
+          await this.svc.db.update(schema.environment).set({ resources: initialResources(limits, provider) }).where(and(
             eq(schema.environment.organizationId, organizationId),
             eq(schema.environment.id, environment.id),
             eq(schema.environment.createdAt, schema.environment.updatedAt),
@@ -105,7 +116,7 @@ export class UseCases {
           ));
         }
       }
-      await this.fleet.startBuildIfPossible(organizationId, environment.id, userId);
+      await this.fleet.startBuildIfPossible(organizationId, environment.id, userId ?? built?.startedBy ?? null);
     }
   }
 
@@ -126,18 +137,23 @@ export class UseCases {
     return byName;
   }
 
+  private async sandboxOffer(organizationId: string) {
+    const [limits, { active, source }] = await Promise.all([this.fleet.sandboxLimits(organizationId), this.fleet.sandboxAccounts(organizationId)]);
+    const { sandboxProvider } = this.svc.config;
+    return { limits, source, provider: active ?? (sandboxProvider === "local" ? "e2b" : sandboxProvider) };
+  }
+
   async account(actor: Actor) {
-    const [[user], [organization], { active, source }, limits] = await Promise.all([
+    const [[user], [organization], { provider, source, limits }] = await Promise.all([
       this.svc.db.select().from(schema.user).where(eq(schema.user.id, actor.userId)),
       this.svc.db.select().from(schema.organization).where(eq(schema.organization.id, actor.organizationId)),
-      this.fleet.sandboxAccounts(actor.organizationId),
-      this.fleet.sandboxLimits(actor.organizationId),
+      this.sandboxOffer(actor.organizationId),
     ]);
     return {
       user: { id: user!.id, email: user!.email, name: user!.name },
       organization: { id: organization!.id, name: organization!.name },
       sandboxAccount: {
-        provider: active ?? ("e2b" as const),
+        provider,
         configured: source !== null,
         fromDeployment: source === "deployment",
         limits,
@@ -147,8 +163,7 @@ export class UseCases {
 
   private async checkSize(organizationId: string, resources: { cpus: number; memoryGb: number; diskGb: number } | undefined) {
     if (!resources) return;
-    const [limits, { active }] = await Promise.all([this.fleet.sandboxLimits(organizationId), this.fleet.sandboxAccounts(organizationId)]);
-    const provider = active ?? "e2b";
+    const { limits, provider } = await this.sandboxOffer(organizationId);
     const refusal = sizeProblem(limits ?? SANDBOX_PROVIDERS[provider].limits, resources, provider);
     if (refusal) throw new T3CloudError("invalid_input", refusal);
   }
@@ -160,14 +175,14 @@ export class UseCases {
   }
 
   private async initialResources(organizationId: string) {
-    const [limits, { active }] = await Promise.all([this.fleet.sandboxLimits(organizationId), this.fleet.sandboxAccounts(organizationId)]);
-    return initialResources(limits, active ?? undefined);
+    const { limits, provider } = await this.sandboxOffer(organizationId);
+    return initialResources(limits, provider);
   }
 
   async sandboxProviders(actor: Actor) {
     const { active, configured } = await this.fleet.sandboxAccounts(actor.organizationId);
     return SANDBOX_PROVIDER_IDS
-      .filter((id) => id !== "docker" || this.svc.config.sandboxProvider === "docker")
+      .filter((id) => !SANDBOX_PROVIDERS[id].operatorOnly || this.svc.config.sandboxProvider === id)
       .map((id) => {
         const { name, website, keyUrl, credentials, tested, limits, sizes, network, preview, sleep, notes } = SANDBOX_PROVIDERS[id];
         return {
@@ -222,8 +237,14 @@ export class UseCases {
   private async useSandboxAccount(actor: Actor, provider: (typeof SANDBOX_PROVIDER_IDS)[number], sealed?: string) {
     const { organizationId, userId } = actor;
     const { sandboxAccount } = schema;
-    const before = await this.fleet.sandboxAccounts(organizationId);
+    const replaced = sealed ? await this.fleet.currentFingerprint(organizationId, provider) : null;
     await this.svc.db.transaction(async (tx) => {
+      await tx.select({ id: schema.organization.id }).from(schema.organization).where(eq(schema.organization.id, organizationId)).for("no key update");
+      if (replaced)
+        for (const table of [schema.sandbox, schema.build])
+          await tx.update(table).set({ accountFingerprint: replaced }).where(and(
+            eq(table.organizationId, organizationId), eq(table.sandboxProvider, provider), isNull(table.accountFingerprint),
+          ));
       await tx.update(sandboxAccount).set({ active: false }).where(eq(sandboxAccount.organizationId, organizationId));
       if (sealed)
         await tx.insert(sandboxAccount).values({ organizationId, provider, credentials: sealed, active: true }).onConflictDoUpdate({
@@ -235,16 +256,7 @@ export class UseCases {
           eq(sandboxAccount.organizationId, organizationId), eq(sandboxAccount.provider, provider),
         ));
     });
-    if (before.active && before.active !== provider) await this.rebuildEnvironments(organizationId, userId);
-    else await this.buildPendingEnvironments(organizationId, userId);
-  }
-
-  private async rebuildEnvironments(organizationId: string, userId: string) {
-    const environments = await this.svc.db
-      .select({ id: schema.environment.id })
-      .from(schema.environment)
-      .where(eq(schema.environment.organizationId, organizationId));
-    for (const { id } of environments) await this.fleet.startBuildIfPossible(organizationId, id, userId);
+    await this.buildPendingEnvironments(organizationId, userId);
   }
 
   async credentialsList(actor: Actor) {
@@ -296,6 +308,8 @@ export class UseCases {
         environmentId: build.environmentId,
         id: build.id,
         number: build.number,
+        host: build.sandboxProvider,
+        startedBy: build.startedBy,
         status: build.status,
         error: build.error,
         createdAt: build.createdAt,

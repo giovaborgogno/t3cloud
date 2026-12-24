@@ -12,7 +12,7 @@ import type {
 } from "../../src/sandbox/provider.ts";
 
 const SANDBOX_TIMEOUT_MS = 10 * 60 * 1000;
-const COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
+const COMMAND_TIMEOUT_MS = 9 * 60 * 1000;
 const MAX_OUTPUT_CHARS = 16 * 1024 * 1024;
 const TRAFFIC_HEADER = "e2b-traffic-access-token";
 

@@ -12,6 +12,15 @@ several providers and use one at a time.
 When you switch, t3cloud builds every environment again at the new provider. Existing
 threads stay where they started, so keep the old account and key while you need them.
 
+You can replace a key with a newer one of the same account at any time. With a key of another
+account at the same provider, older threads can't open until you set a key of their account
+again, and the first new thread makes t3cloud build its environment again there. Delete the
+threads you don't need before you change accounts, because t3cloud can't remove sandboxes
+from an account it has no key for.
+
+When a provider fails to pause or remove a sandbox, t3cloud tries again later, also after a
+restart, so a sandbox nobody uses doesn't keep running.
+
 From the command line:
 
 ```sh
@@ -41,6 +50,9 @@ With closed sign-up, the server can bring its own account. Set `T3CLOUD_SANDBOX`
 provider’s ID and set the variables in the [comparison](reference/sandbox-providers.md).
 Organizations with their own key use that key instead. With open sign-up each person
 supplies a key.
+
+If you change `T3CLOUD_SANDBOX` later, t3cloud builds the environments again at the new
+provider when it restarts. Keep the old provider's variables set while threads still run there.
 
 ## Docker
 

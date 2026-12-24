@@ -1,9 +1,9 @@
-import { SANDBOX_PROVIDERS, type SandboxProviderId } from "@t3cloud/contract";
+import { SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, type SandboxProviderId } from "@t3cloud/contract";
 import type { GateEntry } from "./gate.ts";
 import { SANDBOX_ROOT } from "./image.ts";
 import { agent37 } from "./sdk/agent37.ts";
 import { boxd } from "./sdk/boxd.ts";
-import { bridge, type SdkDefinition } from "./sdk/bridge.ts";
+import { bridge, type OpenSdk } from "./sdk/bridge.ts";
 import { buddy } from "./sdk/buddy.ts";
 import { daytona } from "./sdk/daytona.ts";
 import { docker } from "./sdk/docker.ts";
@@ -17,29 +17,12 @@ import { tenki } from "./sdk/tenki.ts";
 import { upstash } from "./sdk/upstash.ts";
 import { vercel } from "./sdk/vercel.ts";
 
-const root = () => SANDBOX_ROOT;
-
-export const SDK_DEFINITIONS: Readonly<Record<Exclude<SandboxProviderId, "e2b">, SdkDefinition>> = {
+export const SDK_PROVIDERS: Readonly<Record<Exclude<SandboxProviderId, "e2b">, OpenSdk>> = {
   daytona, freestyle, upstash, vercel, superserve, tenki, boxd, agent37, styne, maritime, instabox, buddy, docker,
 };
 
-const bridged = (id: keyof typeof SDK_DEFINITIONS): GateEntry => ({
-  label: SDK_DEFINITIONS[id].label, root, open: bridge(SDK_DEFINITIONS[id]),
+const entry = (id: SandboxProviderId): GateEntry => ({
+  label: SANDBOX_PROVIDERS[id].name, root: () => SANDBOX_ROOT, open: id === "e2b" ? e2b : bridge(id, SDK_PROVIDERS[id]),
 });
 
-export const SANDBOX_ENTRIES: Readonly<Record<SandboxProviderId, GateEntry>> = {
-  e2b: { label: SANDBOX_PROVIDERS.e2b.name, root, open: e2b },
-  daytona: bridged("daytona"),
-  freestyle: bridged("freestyle"),
-  upstash: bridged("upstash"),
-  vercel: bridged("vercel"),
-  superserve: bridged("superserve"),
-  tenki: bridged("tenki"),
-  boxd: bridged("boxd"),
-  agent37: bridged("agent37"),
-  styne: bridged("styne"),
-  maritime: bridged("maritime"),
-  instabox: bridged("instabox"),
-  buddy: bridged("buddy"),
-  docker: bridged("docker"),
-};
+export const SANDBOX_ENTRIES = Object.fromEntries(SANDBOX_PROVIDER_IDS.map((id) => [id, entry(id)])) as Record<SandboxProviderId, GateEntry>;

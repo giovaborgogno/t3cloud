@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, write
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { FALLBACK_LIMITS } from "@t3cloud/contract";
+import { SANDBOX_PROVIDERS } from "@t3cloud/contract";
 import type { GateEntry } from "./gate.ts";
 import type { SandboxAdapter, SandboxState } from "./sdk/adapter.ts";
 
@@ -74,7 +74,7 @@ export function localSandboxes(options: { base: string; binPath: string }): Gate
 
   const adapter: SandboxAdapter = {
     async limits() {
-      return FALLBACK_LIMITS;
+      return SANDBOX_PROVIDERS.e2b.limits;
     },
     async hasImage() {
       return true;

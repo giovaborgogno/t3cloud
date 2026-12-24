@@ -72,7 +72,7 @@ export function SandboxProviderForm({ providers, onSaved }: {
             type={field.name === "apiKey" ? "password" : "text"}
             autoComplete="off"
             spellCheck={false}
-            maxLength={field.name === "apiKey" ? 512 : 200}
+            maxLength={field.name === "apiKey" ? 512 : 128}
             value={values[field.name] ?? ""}
             disabled={save.isPending}
             aria-invalid={Boolean(save.error) || undefined}

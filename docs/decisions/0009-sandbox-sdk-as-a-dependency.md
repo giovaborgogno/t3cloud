@@ -42,6 +42,13 @@ sandbox records its provider, so existing threads stay where they started.
 - Providers without templates keep the T3 image as a snapshot. `sandbox_image` records it for
   each key, so a new key builds the image again and leaves the old one at the provider.
 - Snapshots don't move between providers. Switching builds every environment again.
+- A provider doesn't say whether two keys belong to the same account. Each sandbox records which
+  key made it, so a sandbox that a new key can't find is kept as unreachable, not as deleted.
+- Image builders, build sandboxes and threads are all rows of `sandbox`. A row leaves `awake` or
+  `deleting` only once the provider confirmed it, and the sweep retries the rest, so a restart or
+  a failed call can't leave a sandbox running unnoticed.
+- Providers that end a sandbox on their own get a limit t3cloud keeps moving while it watches
+  the sandbox. Maritime deletes the disk of an idle sandbox, so there only t3cloud pauses it.
 - With public sandbox URLs, only T3's own sign-in protects a sandbox. The provider list says
   which ones those are.
 - Docker runs threads on the machine that runs t3cloud, so only the operator can choose it,

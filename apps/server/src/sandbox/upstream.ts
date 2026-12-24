@@ -9,6 +9,8 @@ import { WsRpcGroup } from "@t3tools/contracts/rpc";
 import { endpointUrl, socketUrl } from "./endpoint.ts";
 import type { SandboxEndpoint } from "./provider.ts";
 
+const T3_ANSWER_MS = 10_000;
+
 export type T3Client = Record<string, (payload: unknown) => unknown>;
 
 export interface Upstream {
@@ -72,7 +74,7 @@ export async function askSandbox(url: string, init: RequestInit = {}) {
 }
 
 export const askT3 = (endpoint: SandboxEndpoint) =>
-  askSandbox(endpointUrl(endpoint, "/.well-known/t3/environment"), { headers: endpoint.headers });
+  askSandbox(endpointUrl(endpoint, "/.well-known/t3/environment"), { headers: endpoint.headers, signal: AbortSignal.timeout(T3_ANSWER_MS) });
 
 export async function untilT3Answers(endpoint: SandboxEndpoint, timeoutMs = 120_000) {
   const deadline = Date.now() + timeoutMs;

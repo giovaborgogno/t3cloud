@@ -1,7 +1,8 @@
 import { stripVTControlCharacters } from "node:util";
-import type { AdapterOptions, SandboxAdapter, SandboxImage, SandboxPreview, SandboxResources } from "./adapter.ts";
+import type { AdapterOptions, CommandInput, SandboxAdapter, SandboxImage, SandboxPreview, SandboxResources } from "./adapter.ts";
 import { connectEnvelope, connectFrames, ConnectStreamBroken, type ConnectFrame } from "./connect.ts";
-import { isNotFound, SandboxError, type SandboxErrorCode } from "./errors.ts";
+import { whileActive } from "./activity.ts";
+import { ignoreMissing, isNotFound, SandboxError, type SandboxErrorCode } from "./errors.ts";
 import { createHttp } from "./http.ts";
 import { isJsonObject, stringRecord, text, type JsonObject, type JsonValue } from "./json.ts";
 
@@ -162,6 +163,61 @@ export function e2b(options: AdapterOptions): SandboxAdapter {
     throw new Error("E2B accepted a template larger than any plan allows.");
   }
 
+  const keepRunning = async (id: string) => {
+    await http.request({
+      plane: "api", method: "POST", path: "/sandboxes/{id}/timeout", params: { id }, sandboxId: id,
+      body: { timeout: seconds(options.pauseAfterMs) },
+    });
+  };
+
+  const follow = async (id: string, input: CommandInput) => {
+    await connect(id);
+    const controller = new AbortController();
+    const tooLong = () => broken(`The command took longer than ${seconds(input.timeoutMs)} s.`, "timeout", id);
+    const frames = await withStartDeadline(id, controller, () =>
+      opened(id, { command: input.command, user: input.root ? "root" : "user", timeoutMs: input.timeoutMs }, controller.signal));
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      controller.abort();
+    }, input.timeoutMs + TIMEOUT_GRACE_MS);
+    const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
+    let exitCode: number | null = null;
+    try {
+      for await (const frame of frames) {
+        if (frame.kind === "end") {
+          if (frame.error === "deadline_exceeded") throw tooLong();
+          if (frame.error) throw broken(`E2B stopped following the command (${frame.error}).`, RPC_CODES[frame.error] ?? "provider", id);
+          continue;
+        }
+        const { data, end } = eventOf(frame);
+        if (isJsonObject(end)) {
+          exitCode = typeof end.exitCode === "number" ? end.exitCode : 0;
+          continue;
+        }
+        if (!isJsonObject(data)) continue;
+        for (const stream of ["stdout", "stderr"] as const) {
+          const encoded = text(data[stream]);
+          const chunk = encoded && decoders[stream].decode(Buffer.from(encoded, "base64"), { stream: true });
+          if (chunk) input.onOutput(stream, chunk);
+        }
+      }
+    } catch (error) {
+      if (late) throw tooLong();
+      if (error instanceof SandboxError) throw error;
+      const reason = error instanceof ConnectStreamBroken ? error.message : "the connection dropped";
+      throw broken(`E2B lost track of the command: ${reason}. It may still be running.`, "outcome_unknown", id);
+    } finally {
+      clearTimeout(timer);
+    }
+    for (const stream of ["stdout", "stderr"] as const) {
+      const rest = decoders[stream].decode();
+      if (rest) input.onOutput(stream, rest);
+    }
+    if (exitCode === null) throw broken("E2B ended the command without its result.", "outcome_unknown", id);
+    return exitCode;
+  };
+
   return {
     async limits(): Promise<SandboxResources> {
       const [cpu, memory, disk] = await Promise.all([
@@ -245,53 +301,7 @@ export function e2b(options: AdapterOptions): SandboxAdapter {
       });
       return remember(json);
     },
-    async run(id, input) {
-      await connect(id);
-      const controller = new AbortController();
-      const tooLong = () => broken(`The command took longer than ${seconds(input.timeoutMs)} s.`, "timeout", id);
-      const frames = await withStartDeadline(id, controller, () =>
-        opened(id, { command: input.command, user: input.root ? "root" : "user", timeoutMs: input.timeoutMs }, controller.signal));
-      let late = false;
-      const timer = setTimeout(() => {
-        late = true;
-        controller.abort();
-      }, input.timeoutMs + TIMEOUT_GRACE_MS);
-      const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
-      let exitCode: number | null = null;
-      try {
-        for await (const frame of frames) {
-          if (frame.kind === "end") {
-            if (frame.error === "deadline_exceeded") throw tooLong();
-            if (frame.error) throw broken(`E2B stopped following the command (${frame.error}).`, RPC_CODES[frame.error] ?? "provider", id);
-            continue;
-          }
-          const { data, end } = eventOf(frame);
-          if (isJsonObject(end)) {
-            exitCode = typeof end.exitCode === "number" ? end.exitCode : 0;
-            continue;
-          }
-          if (!isJsonObject(data)) continue;
-          for (const stream of ["stdout", "stderr"] as const) {
-            const encoded = text(data[stream]);
-            const chunk = encoded && decoders[stream].decode(Buffer.from(encoded, "base64"), { stream: true });
-            if (chunk) input.onOutput(stream, chunk);
-          }
-        }
-      } catch (error) {
-        if (late) throw tooLong();
-        if (error instanceof SandboxError) throw error;
-        const reason = error instanceof ConnectStreamBroken ? error.message : "the connection dropped";
-        throw broken(`E2B lost track of the command: ${reason}. It may still be running.`, "outcome_unknown", id);
-      } finally {
-        clearTimeout(timer);
-      }
-      for (const stream of ["stdout", "stderr"] as const) {
-        const rest = decoders[stream].decode();
-        if (rest) input.onOutput(stream, rest);
-      }
-      if (exitCode === null) throw broken("E2B ended the command without its result.", "outcome_unknown", id);
-      return exitCode;
-    },
+    run: (id, input) => whileActive(() => keepRunning(id), () => follow(id, input)),
     async start(id, command) {
       await connect(id);
       const controller = new AbortController();
@@ -315,11 +325,7 @@ export function e2b(options: AdapterOptions): SandboxAdapter {
       return snapshot;
     },
     async deleteSnapshot(snapshot) {
-      try {
-        await http.request({ plane: "api", method: "DELETE", path: "/templates/{snapshot}", params: { snapshot } });
-      } catch (error) {
-        if (!isNotFound(error)) throw error;
-      }
+      await http.request({ plane: "api", method: "DELETE", path: "/templates/{snapshot}", params: { snapshot } }).catch(ignoreMissing);
     },
     async pause(id) {
       try {
@@ -329,18 +335,9 @@ export function e2b(options: AdapterOptions): SandboxAdapter {
       }
     },
     resume: connect,
-    async keepRunning(id) {
-      await http.request({
-        plane: "api", method: "POST", path: "/sandboxes/{id}/timeout", params: { id }, sandboxId: id,
-        body: { timeout: seconds(options.pauseAfterMs) },
-      });
-    },
+    keepRunning,
     async destroy(id) {
-      try {
-        await http.request({ plane: "api", method: "DELETE", path: "/sandboxes/{id}", params: { id }, sandboxId: id });
-      } catch (error) {
-        if (!isNotFound(error)) throw error;
-      }
+      await http.request({ plane: "api", method: "DELETE", path: "/sandboxes/{id}", params: { id }, sandboxId: id }).catch(ignoreMissing);
       connections.delete(id);
     },
     async state(id) {

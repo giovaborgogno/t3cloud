@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "52524061-073e-4393-be6c-0580ed75167a",
+  "prevIds": [
+    "5d1c0380-4355-457a-a2a0-b4bd75ab43d5"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "build",
+        "account_fingerprint"
+      ],
+      "writes": [
+        "s|col|public.build.account_fingerprint",
+        "n|col|public.build.account_fingerprint",
+        "e|col|public.build.account_fingerprint"
+      ],
+      "reads": [
+        "n|tbl|public.build",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "sandbox",
+        "account_fingerprint"
+      ],
+      "writes": [
+        "s|col|public.sandbox.account_fingerprint",
+        "n|col|public.sandbox.account_fingerprint",
+        "e|col|public.sandbox.account_fingerprint"
+      ],
+      "reads": [
+        "n|tbl|public.sandbox",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "build",
+        "name": "account_fingerprint",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "sandbox",
+        "name": "account_fingerprint",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

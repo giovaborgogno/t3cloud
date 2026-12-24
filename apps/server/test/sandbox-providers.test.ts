@@ -7,7 +7,7 @@ import { endpointUrl, socketUrl } from "../src/sandbox/endpoint.ts";
 import { sandboxGate } from "../src/sandbox/gate.ts";
 import { memoryImages } from "../src/sandbox/image-store.ts";
 import type { SandboxAccount } from "../src/sandbox/provider.ts";
-import { SANDBOX_ENTRIES, SDK_DEFINITIONS } from "../src/sandbox/providers.ts";
+import { SANDBOX_ENTRIES, SDK_PROVIDERS } from "../src/sandbox/providers.ts";
 import { bridge, type SdkBinding } from "../src/sandbox/sdk/bridge.ts";
 import { SandboxError } from "../src/sandbox/sdk/errors.ts";
 import { createT3Cloud } from "../src/server.ts";
@@ -23,12 +23,35 @@ describe("the provider registry", () => {
   });
 
   test.each(sdkIds)("%s declares what its adapter really supports", (id) => {
-    const binding = SDK_DEFINITIONS[id].open(dummy, 600_000);
-    expect(binding.hosts ?? "open").toBe(SANDBOX_PROVIDERS[id].network);
+    const binding = SDK_PROVIDERS[id](dummy, 600_000);
     expect(Boolean(binding.pause ?? binding.sandboxes.pause)).toBe(true);
     expect(Boolean(binding.resume ?? binding.sandboxes.resume)).toBe(true);
     expect(Boolean(binding.sandboxes.snapshot)).toBe(true);
     expect(Boolean(binding.deleteSnapshot ?? binding.sandboxes.deleteSnapshot)).toBe(true);
+  });
+
+  test("Maritime never ends an idle sandbox, because that deletes its disk", async () => {
+    const real = globalThis.fetch;
+    const sent: { method: string; path: string; body: unknown }[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      sent.push({ method: request.method, path: new URL(request.url).pathname, body: await request.json() });
+      return Response.json({});
+    }) as typeof fetch;
+    try {
+      const { lifetime, afterCreate } = SDK_PROVIDERS.maritime(dummy, 600_000);
+      expect(lifetime).toEqual({ timeoutMs: 24 * 60 * 60_000 });
+      await afterCreate!("sbx-1", { cpus: 2, memoryGb: 4, diskGb: 10 });
+      expect(sent).toEqual([{ method: "PATCH", path: "/v1/sandboxes/sbx-1", body: { keepAwake: true } }]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
+  test("Luxor sandboxes last an hour past the last time t3cloud looked", () => {
+    const { lifetime, extendLife } = SDK_PROVIDERS.tenki(dummy, 600_000);
+    expect(lifetime).toEqual({ timeoutMs: 60 * 60_000 });
+    expect(extendLife).toBeFunction();
   });
 
   test.each([...SANDBOX_PROVIDER_IDS])("%s starts a new environment at a size it offers", (id) => {
@@ -86,13 +109,13 @@ test("a sandbox URL keeps its own query next to T3's", () => {
 
 describe("the deployment's provider", () => {
   test("E2B is the default and each provider reads its own variables", () => {
-    expect(readConfig({ E2B_API_KEY: "e2b_key" })).toMatchObject({ sandboxProvider: "e2b", deploymentCredentials: { apiKey: "e2b_key" } });
-    expect(readConfig({ T3CLOUD_SANDBOX: "daytona", E2B_API_KEY: "e2b_key" }).deploymentCredentials).toBeNull();
-    expect(readConfig({ T3CLOUD_SANDBOX: "daytona", DAYTONA_API_KEY: "dtn" }).deploymentCredentials).toEqual({ apiKey: "dtn" });
-    expect(readConfig({ T3CLOUD_SANDBOX: "vercel", VERCEL_TOKEN: "t", VERCEL_TEAM_ID: "team" }).deploymentCredentials).toBeNull();
-    expect(readConfig({ T3CLOUD_SANDBOX: "vercel", VERCEL_TOKEN: "t", VERCEL_TEAM_ID: "team", VERCEL_PROJECT_ID: "prj" }).deploymentCredentials)
+    expect(readConfig({ E2B_API_KEY: "e2b_key" })).toMatchObject({ sandboxProvider: "e2b", deploymentCredentials: { e2b: { apiKey: "e2b_key" } } });
+    expect(readConfig({ T3CLOUD_SANDBOX: "daytona", E2B_API_KEY: "e2b_key" }).deploymentCredentials).toEqual({ e2b: { apiKey: "e2b_key" }, docker: {} });
+    expect(readConfig({ T3CLOUD_SANDBOX: "daytona", DAYTONA_API_KEY: "dtn" }).deploymentCredentials.daytona).toEqual({ apiKey: "dtn" });
+    expect(readConfig({ T3CLOUD_SANDBOX: "vercel", VERCEL_TOKEN: "t", VERCEL_TEAM_ID: "team" }).deploymentCredentials.vercel).toBeUndefined();
+    expect(readConfig({ T3CLOUD_SANDBOX: "vercel", VERCEL_TOKEN: "t", VERCEL_TEAM_ID: "team", VERCEL_PROJECT_ID: "prj" }).deploymentCredentials.vercel)
       .toEqual({ apiKey: "t", teamId: "team", projectId: "prj" });
-    expect(readConfig({ T3CLOUD_SANDBOX: "docker" }).deploymentCredentials).toEqual({});
+    expect(readConfig({ T3CLOUD_SANDBOX: "docker" }).deploymentCredentials.docker).toEqual({});
   });
 
   test("an unknown provider stops the server with the list of valid ones", () => {
@@ -110,24 +133,27 @@ describe("the bridge to the SDK", () => {
   const size = { cpus: 2, memoryGb: 4, diskGb: 10 };
   const template = (name: string, allowOut: string[] | null = null) =>
     ({ source: { kind: "template" as const, name }, metadata: { t3cloud: "build" }, network: { allowOut }, resources: size });
-  const start = (extra: Partial<SdkBinding> = {}) => {
+  const start = (extra: Partial<SdkBinding> = {}, rules: "daytona" | "freestyle" = "daytona") => {
     const fake = fakeSdkProvider();
     const images = memoryImages();
     const open = () => sandboxGate({
       daytona: {
         label: "Fake",
         root: () => "/t3cloud",
-        open: bridge({ label: "Fake", open: () => ({ sandboxes: fake.provider, hosts: "names", limits: async () => size, ...extra }) }),
+        open: bridge(rules, () => ({ sandboxes: fake.provider, ...extra })),
       },
     }, images);
     return { fake, gate: open(), open };
   };
-  const prepare = (gate: ReturnType<typeof sandboxGate>) => gate.prepare(account, "base", "0.1.0", size, () => undefined);
+  const prepare = (gate: ReturnType<typeof sandboxGate>, base = "base-1", builders: string[] = []) =>
+    gate.prepare(account, base, "0.1.0", size, () => undefined, async (ref) => builders.push(ref));
   const refusal = (work: Promise<unknown>) => work.then(() => { throw new Error("it worked"); }, (error: unknown) => error as SandboxError);
 
   test("an image is built once, kept across restarts, and its builder is removed", async () => {
     const { fake, gate, open } = start();
-    const name = await prepare(gate);
+    const builders: string[] = [];
+    const name = await prepare(gate, undefined, builders);
+    expect(builders).toEqual(["box-1"]);
     expect(fake.sandboxes.size).toBe(0);
     expect(fake.snapshots.size).toBe(1);
     expect(await prepare(open())).toBe(name);
@@ -153,6 +179,17 @@ describe("the bridge to the SDK", () => {
     await prepare(gate);
     expect(fake.snapshots.size).toBe(1);
     await gate.create(account, template(name));
+  });
+
+  test("a replaced image is remembered until its snapshot is really deleted", async () => {
+    let refused = true;
+    const deleted: string[] = [];
+    const { gate } = start({ deleteSnapshot: async (id) => { if (refused) throw new Error("busy"); deleted.push(id); } });
+    await prepare(gate, "base-1");
+    await prepare(gate, "base-2");
+    refused = false;
+    await prepare(gate, "base-3");
+    expect(deleted).toHaveLength(2);
   });
 
   test("a sandbox that fails to finish starting is removed", async () => {
@@ -184,7 +221,7 @@ describe("the bridge to the SDK", () => {
     await names.gate.create(account, template(name, ["github.com"]));
     expect(names.fake.created.at(-1)).toMatchObject({ network: { allow: ["github.com"] } });
     expect(names.fake.created).toHaveLength(before + 1);
-    const open = start({ hosts: undefined });
+    const open = start({}, "freestyle");
     await prepare(open.gate);
     const created = open.fake.created.length;
     expect((await refusal(open.gate.create(account, template(name, [])))).message).toContain("cannot limit");
@@ -210,7 +247,7 @@ describe("the bridge to the SDK", () => {
     const { fake, gate } = start();
     fake.fail = Object.assign(new Error("bad key secret-key-123456"), { status: 401 });
     const error = await refusal(gate.list(account));
-    expect(error).toMatchObject({ code: "auth", provider: "Fake" });
-    expect(error.message).toBe("Fake: bad key [redacted]");
+    expect(error).toMatchObject({ code: "auth", provider: "Daytona" });
+    expect(error.message).toBe("Daytona: bad key [redacted]");
   });
 });

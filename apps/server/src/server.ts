@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as HttpRouter from "effect/http/HttpRouter";
 import { strictConfig } from "effect/http/FindMyWay";
 import { makeAuth, type Auth } from "./auth/auth.ts";
+import { SANDBOX_PROVIDERS } from "@t3cloud/contract";
 import type { Config } from "./config.ts";
 import { migrateDatabase, openDatabase } from "@t3cloud/db";
 import { Fleet } from "./core/fleet.ts";
@@ -56,9 +57,9 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
     throw new Error(
       "T3CLOUD_SANDBOX=local runs every setup script and terminal on this machine, so it only starts when T3CLOUD_URL is localhost.",
     );
-  if (config.sandboxProvider === "docker" && config.signup === "open")
+  if (config.sandboxProvider !== "local" && SANDBOX_PROVIDERS[config.sandboxProvider].operatorOnly && config.signup === "open")
     throw new Error(
-      "T3CLOUD_SANDBOX=docker runs every thread in a container on this machine, so it needs T3CLOUD_SIGNUP=closed.",
+      `T3CLOUD_SANDBOX=${config.sandboxProvider} runs every thread in a container on this machine, so it needs T3CLOUD_SIGNUP=closed.`,
     );
   if (config.devLogin && !isLoopback(config.publicUrl))
     throw new Error(
@@ -82,6 +83,7 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
   const t3 = new T3Http(services, fleet, gateway);
   usecases.onConnectionRevoked = (id) => t3.closeConnection(id);
   await fleet.boot();
+  void usecases.buildAfterRestart().catch((error) => console.error("[t3cloud] could not check the builds after a restart", error));
 
   return {
     config,

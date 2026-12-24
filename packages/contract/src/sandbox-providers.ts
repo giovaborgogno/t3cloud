@@ -33,23 +33,16 @@ export interface SandboxProviderInfo {
   readonly preview: "private" | "public";
   readonly sleep: "memory" | "disk";
   readonly tested: boolean;
+  readonly operatorOnly?: true;
   readonly notes: readonly string[];
 }
 
 const key = (label: string, env: string): CredentialField => ({ name: "apiKey", label, env });
 
-const sizes = (...list: readonly (readonly [cpus: number, memoryGb: number, diskGb: number])[]) =>
-  list.map(([cpus, memoryGb, diskGb]) => ({ cpus, memoryGb, diskGb }));
-
-const largest = (list: readonly SandboxSize[]) => list.at(-1)!;
-
-const FREESTYLE = sizes([2, 4, 16], [4, 8, 32], [8, 16, 64], [16, 32, 128], [32, 64, 128]);
-const UPSTASH = sizes([2, 4, 10], [4, 8, 20], [8, 16, 30]);
-const VERCEL = sizes([2, 4, 64], [4, 8, 64], [8, 16, 64], [16, 32, 64], [32, 64, 64]);
-const BOXD = sizes([1, 4, 100], [2, 8, 100], [4, 16, 100], [8, 32, 100]);
-const AGENT37 = sizes([2, 4, 12], [4, 8, 20], [4, 16, 40], [4, 32, 80]);
-const STYNE = sizes([2, 4, 51], [4, 8, 51], [8, 16, 111], [16, 32, 251]);
-const BUDDY = sizes([2, 4, 50], [4, 8, 50], [8, 16, 50], [12, 24, 50]);
+const fixed = (...list: readonly (readonly [cpus: number, memoryGb: number, diskGb: number])[]) => {
+  const sizes = list.map(([cpus, memoryGb, diskGb]) => ({ cpus, memoryGb, diskGb }));
+  return { sizes, limits: sizes.at(-1)! };
+};
 
 export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProviderInfo>> = {
   e2b: {
@@ -86,8 +79,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     website: "https://www.freestyle.sh",
     keyUrl: "https://dash.freestyle.sh",
     credentials: [key("API key", "FREESTYLE_API_KEY")],
-    limits: largest(FREESTYLE),
-    sizes: FREESTYLE,
+    ...fixed([2, 4, 16], [4, 8, 32], [8, 16, 64], [16, 32, 128], [32, 64, 128]),
     network: "open",
     preview: "public",
     sleep: "memory",
@@ -99,8 +91,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     website: "https://upstash.com/box",
     keyUrl: "https://console.upstash.com/box?tab=settings&section=api-keys",
     credentials: [key("Box API key", "UPSTASH_BOX_API_KEY")],
-    limits: largest(UPSTASH),
-    sizes: UPSTASH,
+    ...fixed([2, 4, 10], [4, 8, 20], [8, 16, 30]),
     network: "names",
     preview: "public",
     sleep: "disk",
@@ -116,8 +107,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
       { name: "teamId", label: "Team ID", env: "VERCEL_TEAM_ID" },
       { name: "projectId", label: "Project ID", env: "VERCEL_PROJECT_ID" },
     ],
-    limits: largest(VERCEL),
-    sizes: VERCEL,
+    ...fixed([2, 4, 64], [4, 8, 64], [8, 16, 64], [16, 32, 64], [32, 64, 64]),
     network: "wildcards",
     preview: "public",
     sleep: "disk",
@@ -149,15 +139,14 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "public",
     sleep: "memory",
     tested: false,
-    notes: ["Luxor was called Tenki before."],
+    notes: ["Luxor was called Tenki before.", "Luxor pauses a sandbox an hour after t3cloud stops looking after it, and deletes a paused one when your workspace's pause retention ends."],
   },
   boxd: {
     name: "boxd",
     website: "https://boxd.sh",
     keyUrl: "https://boxd.sh",
     credentials: [key("API key", "BOXD_API_KEY")],
-    limits: largest(BOXD),
-    sizes: BOXD,
+    ...fixed([1, 4, 100], [2, 8, 100], [4, 16, 100], [8, 32, 100]),
     network: "wildcards",
     preview: "public",
     sleep: "memory",
@@ -169,8 +158,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     website: "https://www.agent37.com",
     keyUrl: "https://www.agent37.com/dashboard/cloud/api-keys",
     credentials: [key("API key", "AGENT37_API_KEY")],
-    limits: largest(AGENT37),
-    sizes: AGENT37,
+    ...fixed([2, 4, 12], [4, 8, 20], [4, 16, 40], [4, 32, 80]),
     network: "open",
     preview: "private",
     sleep: "memory",
@@ -182,8 +170,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     website: "https://styne.ai",
     keyUrl: "https://app.styne.ai/keys",
     credentials: [key("API key", "STYNE_API_KEY")],
-    limits: largest(STYNE),
-    sizes: STYNE,
+    ...fixed([2, 4, 51], [4, 8, 51], [8, 16, 111], [16, 32, 251]),
     network: "open",
     preview: "private",
     sleep: "memory",
@@ -208,8 +195,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     website: "https://instabox.sh",
     keyUrl: "https://dashboard.instabox.sh/api-keys",
     credentials: [key("API key", "INSTABOX_API_KEY")],
-    limits: { cpus: 32, memoryGb: 64, diskGb: 20 },
-    sizes: sizes([2, 4, 20], [4, 8, 20], [8, 16, 20], [16, 32, 20], [32, 64, 20]),
+    ...fixed([2, 4, 20], [4, 8, 20], [8, 16, 20], [16, 32, 20], [32, 64, 20]),
     network: "open",
     preview: "public",
     sleep: "memory",
@@ -224,8 +210,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
       key("Access token", "BUDDY_TOKEN"),
       { name: "workspace", label: "Workspace domain", env: "BUDDY_WORKSPACE" },
     ],
-    limits: largest(BUDDY),
-    sizes: BUDDY,
+    ...fixed([2, 4, 50], [4, 8, 50], [8, 16, 50], [12, 24, 50]),
     network: "open",
     preview: "public",
     sleep: "disk",
@@ -243,6 +228,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "private",
     sleep: "memory",
     tested: true,
+    operatorOnly: true,
     notes: ["Sandboxes run on the machine that runs t3cloud and share its disk."],
   },
 };

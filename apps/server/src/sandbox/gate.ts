@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
+import { describeSize } from "@t3cloud/contract";
 import { imageName, sandboxImage } from "./image.ts";
 import { memoryImages, type ImageStores } from "./image-store.ts";
-import type { ExecResult, SandboxAccount, SandboxProvider, SandboxResources } from "./provider.ts";
+import { accountFingerprint, type ExecResult, type SandboxAccount, type SandboxProvider, type SandboxResources } from "./provider.ts";
 import type { AdapterOptions, SandboxAdapter } from "./sdk/adapter.ts";
 import { isNotFound } from "./sdk/errors.ts";
 
@@ -21,12 +21,9 @@ interface Opened {
 }
 
 const PAUSE_AFTER_MS = 10 * 60_000;
-const COMMAND_TIMEOUT_MS = 10 * 60_000;
+const COMMAND_TIMEOUT_MS = 9 * 60_000;
 const LIMITS_TTL_MS = 10 * 60_000;
 const MAX_OUTPUT_CHARS = 16 * 1024 * 1024;
-
-const fingerprint = ({ provider, credentials }: SandboxAccount) =>
-  `${provider}:${createHash("sha256").update(JSON.stringify(Object.entries(credentials).sort(([a], [b]) => (a < b ? -1 : 1)))).digest("hex")}`;
 
 export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryImages()): SandboxProvider {
   const accounts = new Map<string, Opened>();
@@ -38,7 +35,7 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
   };
 
   const opened = (account: SandboxAccount) => {
-    const key = fingerprint(account);
+    const key = accountFingerprint(account);
     const known = accounts.get(key);
     if (known) return known;
     const { label, open } = entryFor(account);
@@ -65,7 +62,7 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
       });
       return reading.value;
     },
-    async prepare(account, base, t3Version, resources, log) {
+    async prepare(account, base, t3Version, resources, log, onBuilder) {
       const { adapter, images, label } = opened(account);
       const name = imageName(base, resources);
       const known = images.get(name);
@@ -73,9 +70,9 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
       const ensure = (async () => {
         if (await adapter.hasImage(name)) return name;
         log(
-          `Building the ${label} template ${name} (${resources.cpus} vCPUs, ${resources.memoryGb} GB memory, ${resources.diskGb} GB free disk) in this ${label} account. This happens once per size.`,
+          `Building the ${label} template ${name} (${describeSize(resources)}) in this ${label} account. This happens once per size.`,
         );
-        await adapter.buildImage(sandboxImage(base, t3Version, resources), log);
+        await adapter.buildImage(sandboxImage(base, t3Version, resources), log, onBuilder);
         log(`${label} template ${name} is ready`);
         return name;
       })();

@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import * as Ops from "@t3cloud/contract";
 import { sandboxGate } from "../src/sandbox/gate.ts";
 import { localSandboxes } from "../src/sandbox/local.ts";
-import { LOCAL_ACCOUNT, type SandboxAccount, type SandboxProvider } from "../src/sandbox/provider.ts";
+import { accountFingerprint, LOCAL_ACCOUNT, type SandboxAccount, type SandboxProvider } from "../src/sandbox/provider.ts";
 import { SandboxError } from "../src/sandbox/sdk/errors.ts";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
 import { failureTag, type RawRpc } from "./rpc.ts";
@@ -16,6 +16,7 @@ const base = mkdtempSync(join(tmpdir(), "t3cloud-switch-"));
 const bin = join(dirname(Bun.resolveSync("t3/package.json", import.meta.dir)), "..", ".bin");
 const E2B_KEY = "e2b-key-of-alice";
 const DAYTONA_KEY = "daytona-key-of-alice";
+const ROTATED = "#rotated";
 
 let harness: Harness;
 let alice: Member;
@@ -28,16 +29,22 @@ const strays: string[] = [];
 function behindTwoProviders(): SandboxProvider {
   const here = sandboxGate({ local: localSandboxes({ base, binPath: bin }) });
   machine = here;
-  const owned = (account: SandboxAccount, ref: string) => {
+  const ownerOf = ({ credentials }: SandboxAccount) => credentials.apiKey!.replace(ROTATED, "");
+  const reaches = (account: SandboxAccount, ref: string) => {
     const home = homes.get(ref);
-    if (home && JSON.stringify(home) !== JSON.stringify(account)) strays.push(`${ref} is ${home.provider}'s, asked with ${account.provider}'s key`);
+    if (home && home.provider !== account.provider) strays.push(`${ref} is ${home.provider}'s, asked with ${account.provider}'s key`);
+    return !home || ownerOf(home) === ownerOf(account);
+  };
+  const owned = (account: SandboxAccount, ref: string) => {
+    if (!reaches(account, ref)) throw new SandboxError("no such sandbox", { code: "not_found", provider: account.provider });
     return LOCAL_ACCOUNT;
   };
   return {
-    root: (account, ref) => here.root(owned(account, ref), ref),
+    root: (_, ref) => here.root(LOCAL_ACCOUNT, ref),
     limits: async () => ({ cpus: 8, memoryGb: 16, diskGb: 30 }),
     prepare: async () => "template",
     async create(account, spec) {
+      if (spec.source.kind === "snapshot") owned(account, spec.source.id);
       const ref = await here.create(LOCAL_ACCOUNT, spec);
       homes.set(ref, account);
       return ref;
@@ -47,16 +54,16 @@ function behindTwoProviders(): SandboxProvider {
       homes.set(id, account);
       return id;
     },
-    deleteSnapshot: (account, id) => here.deleteSnapshot(owned(account, id), id),
-    exec: (account, ref, ...rest) => here.exec(owned(account, ref), ref, ...rest),
-    spawn: (account, ref, command) => here.spawn(owned(account, ref), ref, command),
-    writeFile: (account, ref, ...rest) => here.writeFile(owned(account, ref), ref, ...rest),
-    pause: (account, ref) => here.pause(owned(account, ref), ref),
-    resume: (account, ref) => here.resume(owned(account, ref), ref),
-    kill: (account, ref) => here.kill(owned(account, ref), ref),
-    state: (account, ref) => here.state(owned(account, ref), ref),
-    keepAlive: (account, ref) => here.keepAlive(owned(account, ref), ref),
-    endpoint: (account, ref, port) => here.endpoint(owned(account, ref), ref, port),
+    deleteSnapshot: async (account, id) => here.deleteSnapshot(owned(account, id), id),
+    exec: async (account, ref, ...rest) => here.exec(owned(account, ref), ref, ...rest),
+    spawn: async (account, ref, command) => here.spawn(owned(account, ref), ref, command),
+    writeFile: async (account, ref, ...rest) => here.writeFile(owned(account, ref), ref, ...rest),
+    pause: async (account, ref) => here.pause(owned(account, ref), ref),
+    resume: async (account, ref) => here.resume(owned(account, ref), ref),
+    kill: async (account, ref) => (reaches(account, ref) ? here.kill(LOCAL_ACCOUNT, ref) : undefined),
+    state: async (account, ref) => (reaches(account, ref) ? here.state(LOCAL_ACCOUNT, ref) : "gone"),
+    keepAlive: async (account, ref) => here.keepAlive(owned(account, ref), ref),
+    endpoint: async (account, ref, port) => here.endpoint(owned(account, ref), ref, port),
     async list(account) {
       if (refuse) throw refuse;
       return (await here.list(LOCAL_ACCOUNT)).filter(({ ref }) => homes.get(ref)?.provider === account.provider);
@@ -75,11 +82,15 @@ const readyAfter = (number: number) =>
     return build?.status === "ready" && build.number >= number;
   }, 60_000);
 
-async function launch() {
+async function tryLaunch() {
   const shell = await rpc.call("orchestration.subscribeShell", (payloads as Record<string, unknown>)["orchestration.subscribeShell"], 1);
   const { projects } = (shell.chunks[0] as { snapshot: { projects: { id: string }[] } }).snapshot;
   const threadId = crypto.randomUUID();
-  const launched = await rpc.call("orchestration.launchThread", launchPayload(projects[0]!.id, threadId), 1, 60_000);
+  return { threadId, launched: await rpc.call("orchestration.launchThread", launchPayload(projects[0]!.id, threadId), 1, 60_000) };
+}
+
+async function launch() {
+  const { threadId, launched } = await tryLaunch();
   expect(failureTag(launched)).toBeNull();
   return threadId;
 }
@@ -139,6 +150,37 @@ test("switching provider builds again there, and older threads stay where they a
   expect((await providers()).active).toBe("e2b");
   await readyAfter(3);
   expect((await hostOf(await launch())).provider).toBe("e2b");
+  expect(strays).toEqual([]);
+}, 120_000);
+
+test("a key of another account keeps older threads and builds again, and a rotated key changes nothing", async () => {
+  const thread = await launch();
+  const doomed = await launch();
+  const unreachable = await hostOf(doomed);
+  const deleted = async () => {
+    const [row] = await harness.t3cloud.services.db.$client`select thread_id, state from sandbox where provider_ref = ${unreachable.ref}`;
+    return row;
+  };
+  await alice.client.call(Ops.threadsSleep, { id: thread });
+  await alice.client.call(Ops.accountSetSandboxKey, { apiKey: "e2b-key-of-another-account" });
+  expect((await environment()).build?.number).toBe(3);
+  await expect(alice.client.call(Ops.threadsWake, { id: thread })).rejects.toThrow(/made with another key/);
+  await alice.client.call(Ops.threadsDelete, { id: doomed });
+  expect(await deleted()).toEqual({ thread_id: null, state: "deleting" });
+
+  const refused = await tryLaunch();
+  expect(JSON.stringify(refused.launched)).toContain("building it again");
+  await readyAfter(4);
+  await launch();
+
+  await alice.client.call(Ops.accountSetSandboxKey, { apiKey: `${E2B_KEY}${ROTATED}` });
+  await alice.client.call(Ops.threadsWake, { id: thread });
+  await harness.t3cloud.services.db.$client`update sandbox set last_activity_at = now() - interval '2 hours' where provider_ref = ${unreachable.ref}`;
+  await until(deleted, ({ state }) => state === "gone");
+  expect((await machine!.list(LOCAL_ACCOUNT)).map(({ ref }) => ref)).not.toContain(unreachable.ref);
+  expect((await environment()).build?.number).toBe(4);
+  const [row] = await harness.t3cloud.services.db.$client`select state, account_fingerprint from sandbox where thread_id = ${thread}`;
+  expect(row).toEqual({ state: "awake", account_fingerprint: accountFingerprint({ provider: "e2b", credentials: { apiKey: `${E2B_KEY}${ROTATED}` } }) });
   expect(strays).toEqual([]);
 }, 120_000);
 

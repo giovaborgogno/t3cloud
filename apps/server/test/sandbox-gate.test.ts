@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { sandboxGate } from "../src/sandbox/gate.ts";
 import type { SandboxAccount, SandboxProvider } from "../src/sandbox/provider.ts";
 import { e2b } from "../src/sandbox/sdk/e2b.ts";
@@ -33,8 +33,8 @@ type Step = readonly [name: string, run: (provider: SandboxProvider, log: (line:
 
 const steps: readonly Step[] = [
   ["limits", (p) => p.limits(account)],
-  ["prepare", (p, log) => p.prepare(account, "base", "0.1.0", size, log)],
-  ["prepare again", (p, log) => p.prepare(account, "base", "0.1.0", size, log)],
+  ["prepare", (p, log) => p.prepare(account, "base", "0.1.0", size, log, async () => undefined)],
+  ["prepare again", (p, log) => p.prepare(account, "base", "0.1.0", size, log, async () => undefined)],
   ["create from a template", (p) => p.create(account, template)],
   ["create from a snapshot with a closed network", (p) =>
     p.create(account, { source: { kind: "snapshot", id: "snap" }, metadata: {}, network: { allowOut: ["github.com", "*.npmjs.org"] }, resources: size })],
@@ -142,6 +142,18 @@ describe("what the gate does with E2B", () => {
     expect(sent("/process.Process/Start")).toHaveLength(2);
     expect(sent("DELETE")).toHaveLength(0);
     expect(await provider.state(account, ref)).toBe("running");
+  });
+
+  test("a sandbox stays awake while a long command runs", async () => {
+    const provider = gate();
+    const ref = await provider.create(account, template);
+    const ticks = spyOn(globalThis, "setInterval").mockImplementation(((tick: () => void) => setTimeout(tick, 0)) as never);
+    try {
+      expect(await refusal(provider.exec(account, ref, "hang", { timeoutMs: 200 }))).toMatchObject({ code: "timeout" });
+    } finally {
+      ticks.mockRestore();
+    }
+    expect(sent(`POST /sandboxes/${ref}/timeout`)).toHaveLength(1);
   });
 
   test("a busy API is asked again, a command is not", async () => {

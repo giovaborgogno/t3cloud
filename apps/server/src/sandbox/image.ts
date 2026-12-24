@@ -18,6 +18,8 @@ export function imageName(base: string, resources: SandboxResources) {
   return `${base}-r${RECIPE_VERSION}-${resources.cpus}cpu-${resources.memoryGb}gb-${resources.diskGb}gbdisk`;
 }
 
+export const sizeOfImage = (name: string) => /-r\d+(-\d+cpu-\d+gb-\d+gbdisk)$/.exec(name)?.[1] ?? null;
+
 export function sandboxImage(base: string, t3Version: string, resources: SandboxResources): SandboxImage {
   const asRoot = (command: string) => ({ command, root: true });
   return {

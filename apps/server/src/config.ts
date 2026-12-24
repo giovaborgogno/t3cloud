@@ -5,6 +5,8 @@ const BUILT_WEB = new URL("../../web/dist", import.meta.url).pathname;
 
 const T3_VERSION = "0.1.18-nightly.20261223.6701";
 
+export type DeploymentCredentials = Partial<Record<SandboxProviderId, Readonly<Record<string, string>>>>;
+
 export interface Config {
   readonly port: number;
   readonly publicUrl: string;
@@ -20,7 +22,7 @@ export interface Config {
   readonly githubApp: { clientId: string; clientSecret: string; privateKey: string } | null;
   readonly sandboxProvider: SandboxProviderId | "local";
   readonly personalProviders: boolean;
-  readonly deploymentCredentials: Readonly<Record<string, string>> | null;
+  readonly deploymentCredentials: DeploymentCredentials;
   readonly imageBase: string;
   readonly localSandboxBase: string;
   readonly t3Version: string;
@@ -37,10 +39,11 @@ function readSandboxProvider(value: string | undefined): Config["sandboxProvider
   throw new Error(`T3CLOUD_SANDBOX must be local or one of ${SANDBOX_PROVIDER_IDS.join(", ")}.`);
 }
 
-function readSandboxCredentials(provider: Config["sandboxProvider"], env: Record<string, string | undefined>) {
-  if (provider === "local") return null;
-  const values = SANDBOX_PROVIDERS[provider].credentials.map((field) => [field.name, env[field.env]?.trim() ?? ""] as const);
-  return values.every(([, value]) => value) ? Object.fromEntries(values) : null;
+function readSandboxCredentials(env: Record<string, string | undefined>): DeploymentCredentials {
+  const read = SANDBOX_PROVIDER_IDS.map((id) => [
+    id, SANDBOX_PROVIDERS[id].credentials.map((field) => [field.name, env[field.env]?.trim() ?? ""] as const),
+  ] as const);
+  return Object.fromEntries(read.filter(([, values]) => values.every(([, value]) => value)).map(([id, values]) => [id, Object.fromEntries(values)]));
 }
 
 export function readConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -74,7 +77,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     github: pair(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET),
     sandboxProvider,
     personalProviders: env.T3CLOUD_PERSONAL_PROVIDERS === "1",
-    deploymentCredentials: readSandboxCredentials(sandboxProvider, env),
+    deploymentCredentials: readSandboxCredentials(env),
     imageBase: env.T3CLOUD_E2B_TEMPLATE ?? `t3cloud-t3-${T3_VERSION.replace(/[^a-z0-9]+/g, "-")}`,
     localSandboxBase: env.T3CLOUD_LOCAL_SANDBOX_DIR ?? "/tmp/t3cloud-local-sandboxes",
     t3Version: T3_VERSION,

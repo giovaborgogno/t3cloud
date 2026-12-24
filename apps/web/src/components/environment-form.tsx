@@ -26,6 +26,7 @@ import { cn } from "../lib/cn.ts";
 import {
   check,
   createInput,
+  hostsOf,
   newKey,
   parseDotEnv,
   providerLabels,
@@ -398,7 +399,7 @@ function NetworkPanel({ draft, error, onChange }: { readonly draft: Draft; reado
   ];
   const account = useOp(accountGet, {}, { staleTime: 60_000 });
   const provider = account.data?.sandboxAccount.provider ?? "e2b";
-  const refusal = networkProblem(provider, { mode: draft.network.mode, hosts: draft.network.hosts.split(/[\s,]+/) });
+  const refusal = networkProblem(provider, { mode: draft.network.mode, hosts: hostsOf(draft) });
   const support = SANDBOX_PROVIDERS[provider].network;
   return (
     <div className="grid gap-4">

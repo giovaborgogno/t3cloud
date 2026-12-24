@@ -11,8 +11,6 @@ export const SandboxLimits = Schema.Struct({
 
 export type SandboxLimitsValue = (typeof SandboxLimits)["Type"];
 
-export const FALLBACK_LIMITS: SandboxLimitsValue = { cpus: 8, memoryGb: 8, diskGb: 25 };
-
 export const DEFAULT_RESOURCES = { cpus: 4, memoryGb: 8, diskGb: 10 } as const;
 
 export function initialResources(limits: SandboxLimitsValue | null, provider: SandboxProviderId = "e2b"): SandboxSize {
@@ -69,6 +67,8 @@ export function offeredSize(provider: SandboxProviderId, limits: SandboxLimitsVa
   };
 }
 
+export const sameSize = (a: SandboxSize, b: SandboxSize) => a.cpus === b.cpus && a.memoryGb === b.memoryGb && a.diskGb === b.diskGb;
+
 export const describeSize = ({ cpus, memoryGb, diskGb }: SandboxSize) =>
   `${cpus} ${cpus === 1 ? "vCPU" : "vCPUs"}, ${memoryGb} GB of memory and ${diskGb} GB of disk`;
 
@@ -76,7 +76,7 @@ export function sizeProblem(limits: SandboxLimitsValue, size: SandboxSize, provi
   const account = `this ${SANDBOX_PROVIDERS[provider].name} account`;
   const sizes = fixedSizes(provider, limits);
   if (sizes) {
-    if (sizes.some(({ cpus, memoryGb, diskGb }) => cpus === size.cpus && memoryGb === size.memoryGb && diskGb === size.diskGb)) return null;
+    if (sizes.some((offered) => sameSize(offered, size))) return null;
     return `${SANDBOX_PROVIDERS[provider].name} has no sandbox with ${describeSize(size)}. Pick one of: ${sizes.map(describeSize).join("; ")}.`;
   }
   if (!cpuChoices(limits).includes(size.cpus))

@@ -34,6 +34,10 @@ export class SandboxError extends Error {
 
 export const isNotFound = (error: unknown) => error instanceof SandboxError && error.code === "not_found";
 
+export function ignoreMissing(error: unknown) {
+  if (!isNotFound(error)) throw error;
+}
+
 export function codeForStatus(status: number): SandboxErrorCode {
   if (status === 400 || status === 422) return "invalid_argument";
   if (status === 401 || status === 403) return "auth";

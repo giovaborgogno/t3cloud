@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import type { SandboxProviderId } from "@t3cloud/contract";
-import type { Credentials, ListedSandbox, SandboxResources, SandboxSource, SandboxState } from "./sdk/adapter.ts";
+import type { Credentials, ListedSandbox, OnBuilder, SandboxPreview, SandboxResources, SandboxSource, SandboxState } from "./sdk/adapter.ts";
 
 export type { SandboxResources, SandboxState } from "./sdk/adapter.ts";
 
@@ -9,6 +10,9 @@ export interface SandboxAccount {
   readonly provider: SandboxProviderId | "local";
   readonly credentials: Credentials;
 }
+
+export const accountFingerprint = ({ provider, credentials }: SandboxAccount) =>
+  `${provider}:${createHash("sha256").update(JSON.stringify(Object.entries(credentials).sort(([a], [b]) => (a < b ? -1 : 1)))).digest("hex")}`;
 
 interface SandboxNetwork {
   readonly allowOut: readonly string[] | null;
@@ -33,11 +37,7 @@ export interface ExecOptions {
   readonly onOutput?: (chunk: string) => void;
 }
 
-export interface SandboxEndpoint {
-  readonly url: string;
-  readonly headers: Record<string, string>;
-  readonly expiresAt?: number;
-}
+export type SandboxEndpoint = SandboxPreview;
 
 export interface SandboxProvider {
   root(account: SandboxAccount, ref: string): string;
@@ -48,6 +48,7 @@ export interface SandboxProvider {
     t3Version: string,
     resources: SandboxResources,
     log: (line: string) => void,
+    onBuilder: OnBuilder,
   ): Promise<string>;
   create(account: SandboxAccount, spec: CreateSandbox): Promise<string>;
   exec(account: SandboxAccount, ref: string, command: string, options?: ExecOptions): Promise<ExecResult>;

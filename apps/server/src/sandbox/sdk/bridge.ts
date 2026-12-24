@@ -1,9 +1,12 @@
 import type { CreateInput, Provider } from "@opencoredev/sandbox-sdk/provider";
+import { networkProblem, SANDBOX_PROVIDERS, type SandboxProviderId } from "@t3cloud/contract";
+import { sizeOfImage } from "../image.ts";
 import { shellQuote } from "../shell-quote.ts";
+import { whileActive } from "./activity.ts";
 import type {
   AdapterOptions, CommandInput, Credentials, SandboxAdapter, SandboxImage, SandboxPreview, SandboxResources, SandboxState,
 } from "./adapter.ts";
-import { codeOfVendorError, isNotFound, SandboxError, type SandboxErrorCode } from "./errors.ts";
+import { codeOfVendorError, ignoreMissing, isNotFound, SandboxError, type SandboxErrorCode } from "./errors.ts";
 import { asRoot, asSandboxUser, PREPARE_BASE } from "./user.ts";
 
 type SdkProvider = Pick<
@@ -20,10 +23,9 @@ export interface NativeImages {
 export interface SdkBinding {
   readonly sandboxes: SdkProvider;
   readonly base?: (resources: SandboxResources) => SdkProvider;
-  readonly limits: () => Promise<SandboxResources>;
+  readonly limits?: () => Promise<SandboxResources>;
   readonly size?: (resources: SandboxResources) => CreateInput["size"];
   readonly sizeOnRestore?: boolean;
-  readonly hosts?: "wildcards" | "names";
   readonly lifetime?: Pick<CreateInput, "idleTimeoutMs" | "timeoutMs">;
   readonly longestCommandMs?: number;
   readonly images?: NativeImages;
@@ -38,17 +40,13 @@ export interface SdkBinding {
   readonly list?: () => ReturnType<SandboxAdapter["list"]>;
 }
 
-export interface SdkDefinition {
-  readonly label: string;
-  readonly open: (credentials: Credentials, pauseAfterMs: number) => SdkBinding;
-}
+export type OpenSdk = (credentials: Credentials, pauseAfterMs: number) => SdkBinding;
 
 export const T3_PORT = 3773;
 
 const QUICK_COMMAND_MS = 60_000;
 const NPM_CACHE = "/var/tmp/.t3cloud-npm";
 const IMAGE_STEP_MS = 30 * 60_000;
-const ACTIVITY_MS = 120_000;
 const WRITE_CHUNK = /[^]{1,60000}/gu;
 const DETACHED_POLL_MS = 1_500;
 const DETACHED_READ_BYTES = 512 * 1024;
@@ -71,8 +69,6 @@ export const exactSize = ({ cpus, memoryGb, diskGb }: SandboxResources) => ({ cp
 
 export const sizeWithoutDisk = ({ cpus, memoryGb }: SandboxResources) => ({ cpu: cpus, memoryMb: memoryGb * 1024 });
 
-const sizeSuffix = (name: string) => /-r\d+(-\d+cpu-\d+gb-\d+gbdisk)$/.exec(name)?.[1] ?? null;
-
 function lineReader(onLine: (line: string) => void) {
   let rest = "";
   return {
@@ -88,11 +84,11 @@ function lineReader(onLine: (line: string) => void) {
   };
 }
 
-export function bridge(definition: SdkDefinition) {
+export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
   return (options: AdapterOptions): SandboxAdapter => {
-    const { label } = definition;
+    const { name: label, limits, network: hostRules } = SANDBOX_PROVIDERS[providerId];
     const secrets = Object.values(options.credentials).filter((value) => value.length >= 8);
-    const binding = definition.open(options.credentials, options.pauseAfterMs);
+    const binding = open(options.credentials, options.pauseAfterMs);
     const { sandboxes, base = () => sandboxes, size = exactSize } = binding;
 
     const failure = (code: SandboxErrorCode, message: string, sandboxId?: string) =>
@@ -114,20 +110,16 @@ export function bridge(definition: SdkDefinition) {
       }
     };
 
-    const state = (id: string) => guard(async (): Promise<SandboxState> => {
-      try {
-        return binding.state ? await binding.state(id) : stateOf((await sandboxes.connect(id)).state);
-      } catch (error) {
-        if (isNotFound(translate(error))) return "gone";
-        throw error;
-      }
-    }, id);
+    const state = (id: string) =>
+      guard(async () => (binding.state ? binding.state(id) : stateOf((await sandboxes.connect(id)).state)), id).catch((error): SandboxState => {
+        ignoreMissing(error);
+        return "gone";
+      });
 
     const network = (allowOut: readonly string[] | null): CreateInput["network"] => {
       if (allowOut === null) return "all";
-      if (!binding.hosts) throw failure("invalid_argument", "this provider cannot limit which hosts a sandbox reaches. Give the environment full internet access, or use another provider.");
-      const wildcard = binding.hosts === "names" ? allowOut.find((host) => host.includes("*")) : undefined;
-      if (wildcard) throw failure("invalid_argument", `this provider only allows exact host names, not ${wildcard}.`);
+      const refusal = networkProblem(providerId, { mode: "limited", hosts: allowOut });
+      if (refusal) throw new SandboxError(refusal, { code: "invalid_argument", provider: label });
       return { allow: [...allowOut] };
     };
 
@@ -160,15 +152,6 @@ export function bridge(definition: SdkDefinition) {
       if (binding.keepRunning) await binding.keepRunning(id);
       else await capture(sandboxes, id, "true");
     }, id);
-
-    const whileActive = async <T>(id: string, work: () => Promise<T>) => {
-      const timer = setInterval(() => void keepRunning(id).catch(() => undefined), ACTIVITY_MS);
-      try {
-        return await work();
-      } finally {
-        clearInterval(timer);
-      }
-    };
 
     const wrap = ({ command, root, timeoutMs }: Pick<CommandInput, "command" | "root" | "timeoutMs">) =>
       (root ? asRoot : asSandboxUser)(command, timeoutMs);
@@ -205,7 +188,7 @@ export function bridge(definition: SdkDefinition) {
     };
 
     const command = (provider: SdkProvider, id: string, input: CommandInput) =>
-      whileActive(id, () =>
+      whileActive(() => keepRunning(id), () =>
         binding.longestCommandMs !== undefined && input.timeoutMs > binding.longestCommandMs
           ? detached(provider, id, input)
           : execute(provider, id, wrap(input), input));
@@ -217,21 +200,11 @@ export function bridge(definition: SdkDefinition) {
     };
 
     const deleteSnapshot = (snapshotId: string) => guard(async () => {
-      try {
-        if (binding.deleteSnapshot) await binding.deleteSnapshot(snapshotId);
-        else await sandboxes.deleteSnapshot!(snapshotId);
-      } catch (error) {
-        if (!isNotFound(translate(error))) throw error;
-      }
-    });
+      if (binding.deleteSnapshot) await binding.deleteSnapshot(snapshotId);
+      else await sandboxes.deleteSnapshot!(snapshotId);
+    }).catch(ignoreMissing);
 
-    const destroy = (id: string) => guard(async () => {
-      try {
-        await sandboxes.destroy(id);
-      } catch (error) {
-        if (!isNotFound(translate(error))) throw error;
-      }
-    }, id);
+    const destroy = (id: string) => guard(async () => void (await sandboxes.destroy(id)), id).catch(ignoreMissing);
 
     const start = async (provider: SdkProvider, input: CreateInput, resources: SandboxResources) => {
       const { id } = await guard(() => provider.create({ ports: [T3_PORT], ...binding.lifetime, ...input }));
@@ -247,22 +220,22 @@ export function bridge(definition: SdkDefinition) {
     const findImage = async (name: string) => (await options.images.list()).find((image) => image.name === name) ?? null;
 
     const dropReplacedImages = async (name: string) => {
-      const size = sizeSuffix(name);
+      const size = sizeOfImage(name);
       for (const image of await options.images.list()) {
-        if (image.name === name || !size || sizeSuffix(image.name) !== size) continue;
-        await deleteSnapshot(image.snapshotId).catch(() => undefined);
-        await options.images.forget(image.name);
+        if (image.name === name || !size || sizeOfImage(image.name) !== size) continue;
+        await deleteSnapshot(image.snapshotId).then(() => options.images.forget(image.name)).catch(() => undefined);
       }
     };
 
     return {
-      limits: () => guard(binding.limits),
+      limits: async () => (binding.limits ? guard(binding.limits) : limits),
       hasImage: async (name) => (binding.images ? guard(() => binding.images!.has(name)) : (await findImage(name)) !== null),
-      async buildImage(image, onLog) {
+      async buildImage(image, onLog, onBuilder) {
         if (binding.images) return guard(() => binding.images!.build(image, onLog));
         const bases = base(image.resources);
         const id = await start(bases, { labels: { t3cloud: "image" }, network: "all", size: size(image.resources) }, image.resources);
         try {
+          await onBuilder(id);
           for (const step of [{ command: PREPARE_BASE, root: true }, ...image.steps, { command: `rm -rf ${NPM_CACHE}`, root: true }]) {
             const lines = lineReader(onLog);
             const tail: string[] = [];
@@ -293,7 +266,7 @@ export function bridge(definition: SdkDefinition) {
         if (from === undefined) throw failure("not_found", "the sandbox image of this size is gone.");
         try {
           return await start(sandboxes, {
-            from, labels, ...(binding.hosts ? { network: policy } : {}), ...(binding.sizeOnRestore ? { size: size(resources) } : {}),
+            from, labels, ...(hostRules === "open" ? {} : { network: policy }), ...(binding.sizeOnRestore ? { size: size(resources) } : {}),
           }, resources);
         } catch (error) {
           if (image && isNotFound(error)) await options.images.forget(image.name);

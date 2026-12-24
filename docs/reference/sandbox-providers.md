@@ -22,7 +22,7 @@
 - **Freestyle**: The free plan stops at 4 vCPUs and 8 GB of memory, and Hobby at 8 vCPUs and 16 GB.
 - **Vercel Sandbox**: Hobby stops at 4 vCPUs and 45 minutes per run, and Pro at 8 vCPUs and 24 hours. A longer run restarts from its disk.
 - **Superserve**: The free plan stops at 2 vCPUs, 4 GB of memory and 8 GB of disk, and Developer at 4 vCPUs and 16 GB.
-- **Luxor**: Luxor was called Tenki before.
+- **Luxor**: Luxor was called Tenki before. Luxor pauses a sandbox an hour after t3cloud stops looking after it, and deletes a paused one when your workspace's pause retention ends.
 - **Styne**: Starter and Pro stop at 8 vCPUs and 16 GB of memory.
 - **Maritime**: The key needs the sandboxes scope. Maritime deletes a sandbox that runs for 24 hours. t3cloud moves that limit while the sandbox is in use, so keep t3cloud running.
 - **Instabox**: Free stops at 4 vCPUs, Pro at 8, Builder at 16 and Team at 32. The key needs the images:write and images:delete scopes.

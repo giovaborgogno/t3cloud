@@ -1,8 +1,6 @@
-export interface SandboxResources {
-  readonly cpus: number;
-  readonly memoryGb: number;
-  readonly diskGb: number;
-}
+import type { SandboxSize } from "@t3cloud/contract";
+
+export type SandboxResources = SandboxSize;
 
 export type SandboxState = "running" | "paused" | "gone";
 
@@ -43,10 +41,12 @@ export interface ListedSandbox {
   readonly state: SandboxState;
 }
 
+export type OnBuilder = (ref: string) => Promise<unknown>;
+
 export interface SandboxAdapter {
   limits(): Promise<SandboxResources>;
   hasImage(name: string): Promise<boolean>;
-  buildImage(image: SandboxImage, onLog: (line: string) => void): Promise<void>;
+  buildImage(image: SandboxImage, onLog: (line: string) => void, onBuilder: OnBuilder): Promise<void>;
   create(input: CreateSandboxInput): Promise<string>;
   run(id: string, input: CommandInput): Promise<number>;
   start(id: string, command: string): Promise<void>;
