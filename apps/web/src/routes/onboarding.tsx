@@ -252,7 +252,7 @@ export function OnboardingPage() {
           Build failed. <Link className="underline" to="/environments/$environmentId" params={{ environmentId: env.id }}>View logs</Link>
         </div>
       )}
-      {(stage.step === "cloud" || canChoose) && exit}
+      {canChoose && exit}
     </main>
   );
 }
