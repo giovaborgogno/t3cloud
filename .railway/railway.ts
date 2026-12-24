@@ -19,7 +19,7 @@ export default defineRailway(() => {
       DATABASE_URL: database.env.DATABASE_URL,
       BERTH_URL: "https://${{RAILWAY_PUBLIC_DOMAIN}}",
       BERTH_MASTER_KEY: { generator: "${{secret(64)}}" },
-      BERTH_SIGNUP: "open",
+      BERTH_SIGNUP: "closed",
       BERTH_PERSONAL_PROVIDERS: "1",
     },
   });

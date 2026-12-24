@@ -10,10 +10,9 @@ deployment per database. The Railway domain serves HTTPS and T3 Code WebSockets.
 
 ## 1. Create an empty project
 
-For a private deployment, change `BERTH_SIGNUP` from `open` to `closed` in
-[the CLI configuration](../.railway/railway.ts) before applying it. Open sign-up
-ignores the email list. The server refuses to start with open sign-up and
-`BERTH_PASSWORD_LOGIN=1`.
+Sign-up is closed in [the CLI configuration](../.railway/railway.ts). To let anyone
+with the URL register, change `BERTH_SIGNUP` to `open`. Open sign-up ignores the
+email list. The server refuses to start with open sign-up and `BERTH_PASSWORD_LOGIN=1`.
 
 If you use a fork, update the `github(...)` source to point to it. Railway’s GitHub
 App needs access to that repository.
