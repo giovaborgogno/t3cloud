@@ -3,16 +3,34 @@ import { accountGet } from "@berth/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { RedirectTo } from "../components/redirect.tsx";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { BRAND_PATH } from "../components/brand.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Field } from "../components/ui/field.tsx";
 import { Input } from "../components/ui/input.tsx";
 import { ErrorState, Loading } from "../components/ui/states.tsx";
 import { opKey, useOp } from "../lib/api.ts";
 import { fetchSignInMethods, signInWithEmail, signInWithSocial, signUpWithEmail, type SocialProvider } from "../lib/auth.ts";
-import { AuthLayout } from "./auth-layout.tsx";
 
 const socialLabels: Record<SocialProvider, string> = { google: "Continue with Google", github: "Continue with GitHub" };
+
+function SignInLayout({ children }: { readonly children: ReactNode }) {
+  return (
+    <main className="sign-in flex min-h-svh flex-col items-center">
+      <div className="w-full max-w-[360px] px-5 pt-[clamp(2rem,9svh,8rem)]">
+        <header className="mb-7 text-center">
+          <svg viewBox="0 0 100 100" className="mx-auto mb-3 size-11 fill-current" aria-hidden="true">
+            <path fillRule="evenodd" d={BRAND_PATH} />
+          </svg>
+          <h1 className="text-[32px] leading-tight font-semibold tracking-[-0.045em]">Sign in to t3cloud</h1>
+          <p className="mt-1.5 text-base tracking-tight text-muted-foreground">Cloud environments for T3 Code.</p>
+        </header>
+        {children}
+      </div>
+      <div className="sign-in-scene" aria-hidden="true" />
+    </main>
+  );
+}
 
 export function SignInPage() {
   const search = useSearch({ strict: false }) as { redirect?: string; error?: string };
@@ -23,7 +41,7 @@ export function SignInPage() {
   if (account.isSuccess) return <RedirectTo href={returnTo} />;
 
   return (
-    <AuthLayout title="Sign in to t3cloud" description="Cloud environments for T3 Code.">
+    <SignInLayout>
       {methods.isPending || account.isPending ? (
         <Loading className="justify-center" />
       ) : methods.isError ? (
@@ -43,7 +61,7 @@ export function SignInPage() {
           {methods.data.email && (methods.data.google || methods.data.github) ? (
             <div className="flex items-center gap-3 text-[12px] text-muted-foreground">
               <span className="h-px flex-1 bg-border" />
-              or with email (dev login)
+              or
               <span className="h-px flex-1 bg-border" />
             </div>
           ) : null}
@@ -51,12 +69,12 @@ export function SignInPage() {
           {!methods.data.email && !methods.data.google && !methods.data.github ? (
             <p className="rounded-lg bg-muted px-3.5 py-3 text-[13px] text-muted-foreground">
               No sign-in method is set up on this t3cloud. Its operator sets GOOGLE_CLIENT_ID or GITHUB_CLIENT_ID with their
-              secrets, or BERTH_DEV_LOGIN=1 for local development.
+              secrets, or BERTH_PASSWORD_LOGIN=1 with BERTH_ALLOWED_EMAILS.
             </p>
           ) : null}
         </div>
       )}
-    </AuthLayout>
+    </SignInLayout>
   );
 }
 
@@ -66,7 +84,8 @@ function SocialButton({ provider, returnTo }: { readonly provider: SocialProvide
   return (
     <>
       <Button
-        className="h-9 w-full"
+        variant={provider === "github" ? "primary" : "secondary"}
+        className="h-12 w-full gap-2.5 rounded-full text-[15px] [&_svg]:size-5"
         pending={pending}
         onClick={async () => {
           setPending(true);
@@ -117,12 +136,13 @@ function EmailForm({ returnTo }: { readonly returnTo: string }) {
     <form onSubmit={submit} className="grid gap-3" noValidate>
       {mode === "sign-up" ? (
         <Field label="Name" htmlFor="name">
-          <Input id="name" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Ada Lovelace" />
+          <Input id="name" className="h-10 rounded-lg text-[15px]" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Ada Lovelace" />
         </Field>
       ) : null}
       <Field label="Email" htmlFor="email">
         <Input
           id="email"
+          className="h-10 rounded-lg text-[15px]"
           type="email"
           autoComplete="email"
           required
@@ -134,6 +154,7 @@ function EmailForm({ returnTo }: { readonly returnTo: string }) {
       <Field label="Password" htmlFor="password" hint={mode === "sign-up" ? "At least 8 characters." : undefined}>
         <Input
           id="password"
+          className="h-10 rounded-lg text-[15px]"
           type="password"
           autoComplete={mode === "sign-up" ? "new-password" : "current-password"}
           required
@@ -142,7 +163,7 @@ function EmailForm({ returnTo }: { readonly returnTo: string }) {
         />
       </Field>
       {error ? <ErrorState error={error} /> : null}
-      <Button type="submit" variant="primary" className="mt-1 h-9 w-full" pending={pending} disabled={!email || !password}>
+      <Button type="submit" variant="primary" className="mt-2 h-12 w-full rounded-full text-[15px]" pending={pending} disabled={!email || !password}>
         {mode === "sign-up" ? "Create account" : "Sign in"}
       </Button>
       <p className="text-center text-[13px] text-muted-foreground">

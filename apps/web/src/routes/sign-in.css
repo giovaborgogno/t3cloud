@@ -1,0 +1,57 @@
+.sign-in {
+  --foreground: #101f3b;
+  --muted-foreground: #405270;
+  --primary: #101f3b;
+  color: var(--foreground);
+  background: linear-gradient(#f7fbff, #e4f2ff 44%);
+}
+
+.sign-in-scene {
+  position: relative;
+  width: 100%;
+  flex: 1 0 clamp(180px, 34svh, 420px);
+  overflow: hidden;
+  image-rendering: pixelated;
+}
+
+.sign-in-scene::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: max(100%, 760px);
+  height: 100%;
+  transform: translateX(-50%);
+  background: url("../../../landing/public/clouds.png") center bottom / cover no-repeat;
+  mask-image: linear-gradient(transparent, black 30%);
+}
+
+.sign-in-scene::after {
+  content: "";
+  position: absolute;
+  bottom: 9%;
+  left: 50%;
+  width: min(94vw, 760px, 96svh);
+  aspect-ratio: 502 / 125;
+  transform: translateX(-50%);
+  background: url("../../../landing/public/computers.png") center / contain no-repeat;
+}
+
+@media (prefers-color-scheme: dark) {
+  .sign-in {
+    --foreground: #f5f8ff;
+    --muted-foreground: #bdcce6;
+    --primary: #f5f8ff;
+    --surface: #131f3c;
+    --input: #2c3c61;
+    background: linear-gradient(#090e21, #111b34 50%);
+  }
+
+  .sign-in-scene::before {
+    background-image: url("../../../landing/public/desk.png");
+  }
+
+  .sign-in-scene::after {
+    content: none;
+  }
+}
