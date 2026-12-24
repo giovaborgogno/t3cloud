@@ -52,7 +52,7 @@ export default function Home() {
           </div>
           <Brand />
           <h1>Cloud environments <br />for T3 Code</h1>
-          <p>Run Codex and Claude&nbsp;Code in parallel, one sandbox per&nbsp;thread. Switch agents with your uncommitted changes intact.</p>
+          <p>You set up your repo once. Every new thread starts with its own copy and the dependencies already&nbsp;installed.</p>
           <AccessForm endpoint={id ? `https://formspree.io/f/${id}` : undefined} />
           <a href="#demo" className="tour-link">
             See how it works
