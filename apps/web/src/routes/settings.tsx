@@ -35,9 +35,6 @@ export function SettingsPage() {
         <ApiKeys />
         <Connections />
       </div>
-      <p className="mt-6 text-xs text-muted-foreground">
-        t3cloud is unofficial. It is not affiliated with, endorsed by, or maintained by T3 Tools, Inc.
-      </p>
     </>
   );
 }

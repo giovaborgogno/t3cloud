@@ -95,7 +95,6 @@ input::placeholder { color: #65758b }
 .signup button[aria-busy="true"] { cursor: progress }
 [role=status]:not(:empty) { font-size: 14px; color: #903416; margin-top: 10px }
 form.joined [role=status] { display: grid; place-items: center; color: var(--ink); font-size: 16px; font-weight: 520 }
-.hero .unofficial { display: block; margin-top: 14px; font-size: 13px; letter-spacing: -.01em; color: #405270 }
 .tour-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; font-weight: 520; letter-spacing: -.015em; margin: 13px auto 0; font-size: 14px; gap: 7px; min-height: 44px; color: #283d5e }
 .tour-link:hover { color: #2763ba }
 @media (prefers-reduced-motion: no-preference) {
@@ -157,7 +156,6 @@ footer { color: #fff; background: #101b35 }
 footer .brand { font-size: 26px; gap: 7px; justify-content: flex-start }
 footer svg { width: 26px }
 footer p { margin: 8px 0 0; font-size: 15px; color: #c0cde6; letter-spacing: -.015em }
-footer .unofficial { font-size: 13px }
 footer nav { gap: clamp(18px, 3vw, 38px) }
 footer a { font-size: 15px; color: inherit; text-decoration: none; font-weight: 500; letter-spacing: -.02em; padding-block: 12px }
 footer a:hover { text-decoration: underline; text-underline-offset: 4px }

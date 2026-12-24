@@ -23,7 +23,7 @@ export function SignInPage() {
   if (account.isSuccess) return <RedirectTo href={returnTo} />;
 
   return (
-    <AuthLayout title="Sign in to t3cloud" description="Unofficial cloud environments for T3 Code.">
+    <AuthLayout title="Sign in to t3cloud" description="Cloud environments for T3 Code.">
       {methods.isPending || account.isPending ? (
         <Loading className="justify-center" />
       ) : methods.isError ? (
