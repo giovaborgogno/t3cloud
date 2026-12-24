@@ -20,19 +20,22 @@ limits and manual deployment.
 
 ## Connect T3 Code
 
+![Setting up t3cloud and starting a Claude Code thread from T3 Code](./.github/readme/connect.webp)
+
 1. Enter your [E2B API key](https://e2b.dev/dashboard?tab=keys). t3cloud starts building
    the `default` environment.
 2. Choose Codex or Claude Code and sign in.
-3. Connect GitHub or choose **Skip for now**. You can add GitHub later in **Credentials**.
+3. Connect GitHub and choose which repositories to share.
 4. When the build is ready, click **Connect T3 Code**. Open T3 Code Desktop and confirm
    the host, or open T3 Code in your browser.
-5. Start a thread in the `default` project.
+5. In T3 Code, choose **t3cloud** below the message box and start a thread. Threads with
+   no project use the `default` environment.
 
 If Desktop doesn’t open, click **Copy pairing link** and paste it into T3 Code when
 adding a remote environment. To pair another device, open **Settings → T3 Code connections**.
 
-If you connected GitHub, open **Configure environment** and [select a repository](docs/environments.md#github-access).
-Click **Save and rebuild** to include it in new threads.
+To work on a repository, open **Configure environment**, [add it from GitHub](docs/environments.md#github-access)
+and click **Save and rebuild**. New threads will include it.
 
 ## Run locally
 

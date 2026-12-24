@@ -113,8 +113,9 @@ changes. Check the upload contents before running it. The ignore files exclude l
 environment files and the upstream T3 checkout. Set secrets in Railway.
 
 Open the HTTPS URL, sign in and [connect T3 Code](../README.md#connect-t3-code).
-Send a test message in the `default` project. The provider CLIs run on the server
-for account sign-in and renewal. Each thread runs in its own E2B sandbox.
+Start a thread on **t3cloud** in T3 Code and send a test message. The provider CLIs
+run on the server for account sign-in and renewal. Each thread runs in its own E2B
+sandbox.
 
 The service also deploys pushes to `main` from the configured GitHub repository.
 Review `railway config plan` before reapplying it, including any changes to sign-in

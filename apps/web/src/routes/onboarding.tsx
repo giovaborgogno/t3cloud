@@ -186,7 +186,7 @@ export function OnboardingPage() {
     github: "Clone repos, open pull requests and check Actions from your threads.",
     building: "Your agent is connected. We’re finishing the build.",
     retry: "Your credentials are saved. Retry or check the build logs.",
-    ready: paired ? `Start a ${agent} thread in the ${env.name} project in T3 Code.`
+    ready: paired ? `Start a ${agent} thread on t3cloud from T3 Code.`
       : `Connect T3 Code to start your first ${agent} thread.`,
   }[stage.step];
   const openEnvironment = (
