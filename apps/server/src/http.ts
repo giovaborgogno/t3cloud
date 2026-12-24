@@ -11,9 +11,10 @@ import { CLIENT_IP_HEADER } from "./auth/auth.ts";
 import { MAX_LINK_CALL_BYTES, MAX_UPLOAD_BYTES, withinBodyLimit } from "./body.ts";
 import { UPLOAD_PREFIX } from "./gateway/link/uploads.ts";
 import { socketRoute } from "./gateway/socket.ts";
+import { MCP_PATH, OAUTH_ROUTES, RESOURCE_METADATA_PATH, SERVER_METADATA_PATH } from "./mcp/oauth.ts";
 import type { T3Cloud } from "./server.ts";
 
-export function httpRoutes({ config, services, auth, usecases, gateway, t3 }: T3Cloud) {
+export function httpRoutes({ config, services, auth, handlers, mcp, gateway, t3 }: T3Cloud) {
   const socket = socketRoute(gateway, t3);
   const t3Handler = (limit?: number) => webHandler((request) => t3.handle(request, new URL(request.url).pathname), limit);
   const handleT3 = t3Handler();
@@ -32,7 +33,11 @@ export function httpRoutes({ config, services, auth, usecases, gateway, t3 }: T3
     HttpRouter.route("*", "/t3cloud/auth/organization/*", HttpServerResponse.jsonUnsafe(forbidden.toBody(), { status: forbidden.status })),
     HttpRouter.route("*", "/t3cloud/auth", handleAuth),
     HttpRouter.route("*", "/t3cloud/auth/*", handleAuth),
-    ...apiRoutes(services, auth, usecases),
+    ...apiRoutes(services, auth, handlers),
+    HttpRouter.route("*", MCP_PATH, webHandler((request) => mcp.handle(request))),
+    HttpRouter.route("*", OAUTH_ROUTES, webHandler((request) => mcp.oauth.handle(request))),
+    HttpRouter.route("GET", RESOURCE_METADATA_PATH, webHandler(() => mcp.oauth.resourceMetadata())),
+    HttpRouter.route("GET", SERVER_METADATA_PATH, webHandler(() => mcp.oauth.serverMetadata())),
     HttpRouter.route("*", "/ws", (request) => request.method === "GET" ? socket : handleT3),
     HttpRouter.route("*", "/api", handleT3),
     HttpRouter.route("*", `${UPLOAD_PREFIX}*`, t3Handler(MAX_UPLOAD_BYTES)),

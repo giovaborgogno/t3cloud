@@ -2,10 +2,12 @@ import {
   DEFAULT_RESOURCES, describeSize, errorText, networkProblem, offeredSize, sameSize, SANDBOX_PROVIDERS, type SandboxProviderId,
 } from "@t3cloud/contract";
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
+import { isDeepStrictEqual } from "node:util";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { and, desc, eq, inArray, isNotNull, isNull, lt, ne, or, type SQL } from "drizzle-orm";
-import { T3CloudError } from "@t3cloud/contract";
+import { isLoopback, T3CloudError } from "@t3cloud/contract";
 import * as schema from "@t3cloud/db/schema";
 import type { BuildSettings, SandboxHost } from "@t3cloud/db/schema";
 import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
@@ -29,6 +31,7 @@ import { environmentFolders, publishProjects } from "./projects.ts";
 import { toJson } from "./t3codec.ts";
 import type { Services } from "./services.ts";
 import { storableShell, type ShellHub } from "./shell.ts";
+import { threadToolsServer } from "../mcp/thread-token.ts";
 import { T3Settings, changesMcpServers, sandboxSettings } from "./t3settings.ts";
 
 const SET_A_KEY = "Set one in Settings (or with `t3cloud account set-sandbox-key`).";
@@ -54,6 +57,7 @@ const PARALLEL_SANDBOXES = 8;
 const ENDPOINT_RENEW_MS = 10 * 60_000;
 const WARM_MS = 5 * 60_000;
 const WARM_PROBE = "5 seconds";
+const REACH_SECONDS = 2;
 const FETCH_MS = 45_000;
 const REBUILD_AFTER_MS = 24 * 60 * 60_000;
 const THREAD_ID = /^(?!thread-import-)[A-Za-z0-9_-]{1,80}$/;
@@ -75,7 +79,7 @@ export type ProviderStatus = {
 };
 type ThreadOwner = Pick<
   typeof schema.thread.$inferSelect,
-  "organizationId" | "ownerUserId" | "environmentId" | "projectId" | "createdAt" | "shell"
+  "id" | "organizationId" | "ownerUserId" | "environmentId" | "projectId" | "createdAt" | "shell"
 >;
 type Owner = { organizationId: string; userId: string };
 type SandboxRow = typeof schema.sandbox.$inferSelect;
@@ -233,6 +237,7 @@ const startFailed = (error: unknown) =>
 export class Fleet {
   private readonly awake = new Map<string, Awake>();
   private readonly warm = new Map<string, Warm>();
+  private readonly outdatedBuilds = new Set<string>();
   private readonly discarding = new Set<Promise<void>>();
   private stopping = false;
   private readonly transitions = new KeyedQueue();
@@ -432,10 +437,16 @@ export class Fleet {
     return offered;
   }
 
+  private serverHost() {
+    const { hostname } = new URL(this.svc.config.publicUrl);
+    return isLoopback(this.svc.config.publicUrl) || isIP(hostname.replace(/^\[|\]$/g, "")) ? [] : [hostname];
+  }
+
   private networkFor(settings: BuildSettings) {
+    const network = { ...settings.network, hosts: [...settings.network.hosts, ...this.serverHost()] };
     return {
       allowOut: allowOut(
-        settings.network,
+        network,
         settings.providers.enabled,
         settings.repositories.map((repository) => repository.url),
       ),
@@ -446,32 +457,13 @@ export class Fleet {
     return this.buildStarts.run(environmentId, () => this.createBuild(organizationId, environmentId, userId));
   }
 
-  private async createBuild(organizationId: string, environmentId: string, userId: string | null) {
-    const account = await this.account(organizationId);
-    const unfinished = and(eq(schema.build.environmentId, environmentId), inArray(schema.build.status, ["queued", "running"]))!;
-    const listed = await this.svc.db.select().from(schema.build).where(unfinished);
-    const running = listed.find(({ id }) => this.builds.has(id));
-    if (listed.length && !running) await this.failInterrupted(unfinished);
-    if (running) {
-      if (running.sandboxProvider !== account.provider)
-        void this.waitForBuild(running.id).then(async () => {
-          if ((await this.account(organizationId)).provider !== running.sandboxProvider) await this.startBuildIfPossible(organizationId, environmentId, userId);
-        }).catch((error) =>
-          console.error("[t3cloud] could not build an environment on its new sandbox provider", error));
-      return running;
-    }
+  private async recipe(organizationId: string, environmentId: string): Promise<BuildSettings> {
     const environment = await this.svc.db.query.environment.findFirst({
       where: { id: environmentId, organizationId },
-      with: { repositories: { orderBy: { position: "asc" } }, variables: true },
+      with: { repositories: { orderBy: { position: "asc" } }, variables: { orderBy: { name: "asc" } } },
     });
     if (!environment) throw new T3CloudError("not_found", "No such environment.");
-    const [last] = await this.svc.db
-      .select({ number: schema.build.number })
-      .from(schema.build)
-      .where(eq(schema.build.environmentId, environmentId))
-      .orderBy(desc(schema.build.number))
-      .limit(1);
-    const settings: BuildSettings = {
+    return {
       name: environment.name,
       setupScript: environment.setupScript,
       network: environment.network,
@@ -489,6 +481,25 @@ export class Fleet {
         secret: variable.secret,
       })),
     };
+  }
+
+  private async createBuild(organizationId: string, environmentId: string, userId: string | null) {
+    const account = await this.account(organizationId);
+    const unfinished = and(eq(schema.build.environmentId, environmentId), inArray(schema.build.status, ["queued", "running"]))!;
+    const listed = await this.svc.db.select().from(schema.build).where(unfinished);
+    const running = listed.find(({ id }) => this.builds.has(id));
+    if (listed.length && !running) await this.failInterrupted(unfinished);
+    const settings = await this.recipe(organizationId, environmentId);
+    if (running) {
+      if (running.sandboxProvider !== account.provider || !isDeepStrictEqual(running.settings, settings)) this.buildAgainAfter(running, userId);
+      return running;
+    }
+    const [last] = await this.svc.db
+      .select({ number: schema.build.number })
+      .from(schema.build)
+      .where(eq(schema.build.environmentId, environmentId))
+      .orderBy(desc(schema.build.number))
+      .limit(1);
     const [created] = await this.svc.db
       .insert(schema.build)
       .values({
@@ -515,6 +526,23 @@ export class Fleet {
         resolve();
       });
     return build;
+  }
+
+  private async isUpToDate({ organizationId, environmentId, sandboxProvider, settings }: BuildRow) {
+    const [account, current] = await Promise.all([this.account(organizationId), this.recipe(organizationId, environmentId)]);
+    return account.provider === sandboxProvider && isDeepStrictEqual(settings, current);
+  }
+
+  private buildAgainAfter(running: BuildRow, userId: string | null) {
+    if (this.outdatedBuilds.has(running.id)) return;
+    this.outdatedBuilds.add(running.id);
+    void this.waitForBuild(running.id)
+      .then(async () => {
+        if (this.stopping || (await this.isUpToDate(running))) return;
+        await this.startBuildIfPossible(running.organizationId, running.environmentId, userId);
+      })
+      .catch((error) => console.error("[t3cloud] could not build an environment that changed during its build", error))
+      .finally(() => this.outdatedBuilds.delete(running.id));
   }
 
   startBuildIfPossible(organizationId: string, environmentId: string, userId: string | null) {
@@ -795,7 +823,7 @@ export class Fleet {
 
   private syncMcp(upstream: Upstream, thread: ThreadOwner, settings: ServerSettings, { ref, mcp }: Pick<Connected, "ref" | "mcp">, account: SandboxAccount) {
     const provider = this.svc.provider;
-    return syncMcp(this.mcp, { organizationId: thread.organizationId, userId: thread.ownerUserId }, settings, thread.projectId, mcp, {
+    return syncMcp(this.mcp, { organizationId: thread.organizationId, userId: thread.ownerUserId }, settings, thread.projectId, mcp, mcp.reachesServer ? threadToolsServer(this.svc, thread.id) : null, {
       provider, account, ref, root: provider.root(account, ref), push: (patch) => this.pushSettings(upstream, patch),
     });
   }
@@ -851,7 +879,7 @@ export class Fleet {
     const [launchers = "", servers = ""] = result.stdout.split("--\n");
     return {
       launchers: launchers.split("\n").filter((name): name is keyof typeof LAUNCHER_INSTANCES => name in LAUNCHER_INSTANCES),
-      mcp: newMcpBinding(servers.split("\n")),
+      names: servers.split("\n"),
     };
   }
 
@@ -1001,10 +1029,22 @@ export class Fleet {
   }
 
   private async openT3(account: SandboxAccount, ref: string, endpoint: SandboxEndpoint, token: string, root: string, enabled: readonly string[]) {
-    const { launchers, mcp } = await this.installed(account, ref, root);
+    const reaches = this.reachesServer(account, ref);
+    const { launchers, names } = await this.installed(account, ref, root);
     const upstream = await connectUpstream(endpoint, token);
     await this.configureProviders(upstream, root, launchers, enabled);
-    return { upstream, mcp };
+    return { upstream, mcp: newMcpBinding(names, await reaches) };
+  }
+
+  offersThreadTools() {
+    return this.svc.config.sandboxProvider === "local" || !isLoopback(this.svc.config.publicUrl);
+  }
+
+  private async reachesServer(account: SandboxAccount, ref: string) {
+    if (!this.offersThreadTools()) return false;
+    const url = shellQuote(`${this.svc.config.publicUrl}/healthz`);
+    return this.svc.provider.exec(account, ref, `curl -fsS -m ${REACH_SECONDS} -o /dev/null ${url} && echo yes || true`)
+      .then(({ stdout }) => stdout.includes("yes"), () => false);
   }
 
   private async applySettings(upstream: Upstream, thread: ThreadOwner, sandbox: Pick<Connected, "ref" | "mcp">, account: SandboxAccount) {
@@ -1186,7 +1226,7 @@ export class Fleet {
     }
   }
 
-  private async claim({ row, account, ref, root, upstream, endpoint, token, codex, claude, github, mcp }: Prepared, build: BuildRow, thread: ThreadOwner & { id: string }) {
+  private async claim({ row, account, ref, root, upstream, endpoint, token, codex, claude, github, mcp }: Prepared, build: BuildRow, thread: ThreadOwner) {
     const workspace = threadWorkspace(root, thread.id);
     await Promise.all([
       execOk(this.svc.provider, account, ref, "prepare the thread workspace",

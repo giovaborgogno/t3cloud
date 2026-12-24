@@ -2,15 +2,16 @@ import type { AnyOperation, InputOf, OutputOf } from "@t3cloud/contract";
 import type { Auth } from "../auth/auth.ts";
 import type { Actor, Services } from "../core/services.ts";
 import type { UseCases } from "../core/usecases.ts";
+import type { AgentSetup } from "../gateway/agent-setup.ts";
 import { deleteKey, listKeys } from "./apiKeys.ts";
 
 export type Operations = { [Op in AnyOperation as Op["id"]]: Op };
 
-type Handlers = {
+export type Handlers = {
   [Id in keyof Operations]: (actor: Actor, input: InputOf<Operations[Id]>) => Promise<OutputOf<Operations[Id]>>;
 };
 
-export function makeHandlers(svc: Services, auth: Auth, usecases: UseCases): Handlers {
+export function makeHandlers(svc: Services, auth: Auth, usecases: UseCases, agentSetup: AgentSetup): Handlers {
   return {
     "account.get": (actor) => usecases.account(actor),
     "account.setSandboxKey": (actor, input) => usecases.setSandboxKey(actor, input),
@@ -30,6 +31,7 @@ export function makeHandlers(svc: Services, auth: Auth, usecases: UseCases): Han
     "environments.create": (actor, input) => usecases.environmentsCreate(actor, input),
     "environments.update": (actor, input) => usecases.environmentsUpdate(actor, input),
     "environments.delete": (actor, input) => usecases.environmentsDelete(actor, input),
+    "environments.setUpWithAgent": (actor, input) => agentSetup.start(actor, input.id),
     "builds.list": (actor, input) => usecases.buildsList(actor, input),
     "builds.get": (actor, input) => usecases.buildsGet(actor, input),
     "builds.logs": (actor, input) => usecases.buildsLogs(actor, input),

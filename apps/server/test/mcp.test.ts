@@ -122,7 +122,7 @@ describe("MCP servers from T3 Code", () => {
     threadId = crypto.randomUUID();
     await answer("orchestration.launchThread", launchPayload(project, threadId));
     const inside = await sandboxT3<McpSettings>("server.getSettings");
-    expect(Object.keys(inside.mcpServers).sort()).toEqual(["docs", "keyed", "off", "own", "plain", "tracker"]);
+    expect(Object.keys(inside.mcpServers).sort()).toEqual(["docs", "keyed", "off", "own", "plain", "t3cloud", "tracker"]);
     expect(inside.mcpServers.tracker!.transport.oauth).toMatchObject({ clientId: "client-1" });
     const seen = (await sandboxT3<Listed>("mcpGateway.servers")).servers;
     expect(seen.find(({ name }) => name === "tracker")!.signIn).toBe("signed-in");
@@ -132,7 +132,9 @@ describe("MCP servers from T3 Code", () => {
     expect(JSON.parse(grant!.text)).toMatchObject({ accessToken: "access-token-1", url: provider.url });
     expect(grant!.text).not.toContain("refresh");
     const values = readdirSync(await secretsDir()).filter((name) => name.startsWith("mcp-env-")).map(async (name) => readFileSync(join(await secretsDir(), name), "utf8"));
-    expect((await Promise.all(values)).sort()).toEqual(["files-private-key", "keyed-private-key", "own-private-key"]);
+    expect((await Promise.all(values)).sort()).toEqual([
+      expect.stringMatching(/^Bearer t3cloud_thread_/), "files-private-key", "keyed-private-key", "own-private-key",
+    ]);
   }, 120_000);
 
   test("a token about to expire is renewed on wake, and the thread takes the new one", async () => {
@@ -167,7 +169,7 @@ describe("MCP servers from T3 Code", () => {
     await save({ mcpServers: { tracker: null, plain: null, off: null }, dismissedMcpSignIns: ["keyed"] });
     expect(await harness.t3cloud.services.db.$client`select id from mcp_grant`).toHaveLength(0);
     const inside = await sandboxT3<McpSettings & { dismissedMcpSignIns: string[] }>("server.getSettings");
-    expect(Object.keys(inside.mcpServers).sort()).toEqual(["agents", "docs", "keyed", "own"]);
+    expect(Object.keys(inside.mcpServers).sort()).toEqual(["agents", "docs", "keyed", "own", "t3cloud"]);
     expect(inside.dismissedMcpSignIns).toEqual(["keyed"]);
     expect((await grants()).map(({ path }) => path.split("/").at(-1))).toEqual(["mcp-client-oauth-theirs.bin"]);
     await save({ mcpServers: { docs: null } });

@@ -7,6 +7,7 @@ import { ArrowRight, ArrowUpRight, Box, Check, ChevronRight, Link2 } from "lucid
 import { useState, type ReactNode } from "react";
 import { GitHubIcon } from "../components/github-icon.tsx";
 import { startGitHub } from "../lib/github.ts";
+import { AgentSetupNotice, useAgentSetup } from "../components/agent-setup.tsx";
 import { ConnectButton } from "../components/connect.tsx";
 import { CredentialDialog } from "../components/credential-dialog.tsx";
 import { SandboxProviderForm } from "../components/sandbox-provider.tsx";
@@ -126,6 +127,7 @@ export function OnboardingPage() {
   const connections = useOp(connectionsList, {});
   const github = useOp(githubStatus, {}, { retry: false });
   const [skipGitHub, setSkipGitHub] = useState(false);
+  const setup = useAgentSetup("default");
   const rebuild = useOpMutation(buildsStart, { invalidates: [environmentsGet, environmentsList] });
   const failed = [account, environment, accounts, credentials, connections].find((query) => query.isError);
   const dismiss = () => { if (account.data) skip(account.data.user.id); };
@@ -224,6 +226,9 @@ export function OnboardingPage() {
               </Button>
             </>
           )}
+          {setup.error ? <ErrorState className="text-left" error={setup.error} /> : null}
+          {setup.started && <AgentSetupNotice name={env.name} />}
+          {ready && env.repositories.length > 0 && setup.button("h-11 rounded-lg")}
           {ready && !paired && <ConnectButton variant="primary" className="h-11 rounded-lg" />}
           {openEnvironment}
         </div>

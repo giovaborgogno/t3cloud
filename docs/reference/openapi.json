@@ -1018,7 +1018,7 @@
       "post": {
         "operationId": "apiKeys.create",
         "summary": "Create a personal API key",
-        "description": "Creates an API key that acts as you in this organization. Use it as T3CLOUD_API_KEY for the CLI and t3cloud mcp. The key is returned once.",
+        "description": "Creates an API key that acts as you in this organization. Use it as T3CLOUD_API_KEY for the CLI, or as a bearer token for the MCP server at /t3cloud/mcp. The key is returned once.",
         "x-t3cloud-permission": "organization:write",
         "parameters": [],
         "requestBody": {
@@ -3491,6 +3491,144 @@
                   },
                   "required": [
                     "ok"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/t3cloud/v1/environments/{id}/agent-setup": {
+      "post": {
+        "operationId": "environments.setUpWithAgent",
+        "summary": "Start a thread where an agent works out an environment's setup",
+        "description": "Starts a T3 Code thread in the environment and asks its agent to get the project running and add what it needs to the environment. The environment needs a repository, a ready build and a connected agent. The agent asks in that thread before it changes anything.",
+        "x-t3cloud-permission": "organization:write",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$schema": "https://json-schema.org/draft/2020-12/schema",
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "threadId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    }
+                  },
+                  "required": [
+                    "threadId"
                   ],
                   "additionalProperties": true
                 }

@@ -23,9 +23,13 @@ export async function isMember(db: Database, organizationId: string, userId: str
   return Boolean(await membership(db, userId, organizationId));
 }
 
+function apiKeyIn(headers: Headers) {
+  return headers.get("x-api-key") ?? /^Bearer\s+(t3cloud_\S+)$/i.exec(headers.get("authorization") ?? "")?.[1] ?? null;
+}
+
 export async function resolveActor(auth: Auth, db: Database, request: Request): Promise<Actor> {
   const requested = request.headers.get("x-organization-id");
-  const key = request.headers.get("x-api-key");
+  const key = apiKeyIn(request.headers);
   let userId: string | null = null;
   let via: Actor["via"] = "session";
   let active: string | null = null;

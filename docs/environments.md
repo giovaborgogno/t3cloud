@@ -73,7 +73,28 @@ Some things don’t work over a link yet:
 - moving a thread that has no project, changes a submodule or needs more than 50 MB
 - attaching files to a delegated task
 
-Other agents can’t link. They can use [`t3cloud mcp`](development.md#cli-and-mcp).
+Other agents can’t link. They can use t3cloud’s [MCP server](development.md#cli-and-mcp).
+
+## Let an agent set it up
+
+Add a repository, wait for the first build and choose **Set up with your agent**. t3cloud
+starts a thread where your agent installs what the project needs, runs its checks and
+writes the setup script.
+
+Agents in any thread can do the same. They have the tools of t3cloud’s
+[MCP server](development.md#cli-and-mcp), so you can ask one to add something to the
+environment, create another environment or rebuild one.
+
+Agents in threads can read without asking. Before they change anything, T3 Code shows you what
+changes in the chat and you approve or decline it there. Codex with full access skips that card, so it asks
+you with a message or a question instead. Start your answer with “yes” to approve. New threads use the new build; open threads
+keep theirs.
+
+When a secret is missing, the agent asks for it with T3 Code’s private card. Its value goes
+from the sandbox to t3cloud without passing through the agent’s messages.
+
+Sandboxes need to reach t3cloud for this. If it runs on localhost with cloud sandboxes, the
+agent doesn’t get these tools.
 
 ## Sandbox size
 

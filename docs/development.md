@@ -43,9 +43,16 @@ Replace `BUILD_ID` with `build.id` from the new environment. The last command
 prints a one-time T3 Code pairing link. Run `bun run t3cloud help` for all commands.
 A command’s `--url` overrides `T3CLOUD_URL`, which takes precedence over the saved login URL.
 
-For an MCP client, run `bun run t3cloud mcp` over standard input and output.
-Set `T3CLOUD_URL` and supply `T3CLOUD_API_KEY` from **Settings → API keys**, or use a saved
-CLI login. This server exposes tools for managing t3cloud.
+The server is also an MCP server, at `/t3cloud/mcp`. Add it to the agent on your machine:
+
+```sh
+claude mcp add --transport http t3cloud https://t3cloud.example.com/t3cloud/mcp
+codex mcp add t3cloud --url https://t3cloud.example.com/t3cloud/mcp
+```
+
+The agent signs in through your browser and can then manage your environments and threads.
+Clients without browser sign-in can send a key from **Settings → API keys** as a bearer
+token. Delete the agent’s key there to disconnect it.
 
 The UI and CLI use the [REST API](reference/openapi.json) at `/t3cloud/v1`.
 The [operation catalog](reference/operations.json) lists which operations are
