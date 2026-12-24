@@ -51,13 +51,10 @@ Open [localhost:8787](http://localhost:8787) and create an account. Follow the
 [setup steps](#connect-t3-code) above. The local server asks for an OpenAI or
 Anthropic API key by default. Threads still run on E2B.
 
-## Current limits
-
-t3cloud doesn’t yet pass MCP servers from T3 Code settings to sandboxes.
-
 ## Documentation
 
 - [Environments and sandbox sizes](docs/environments.md)
+- [MCP servers in threads](docs/environments.md#mcp-servers)
 - [Server configuration and Docker](docs/configuration.md)
 - [Personal provider accounts](docs/provider-sign-in.md)
 - [CLI and MCP](docs/development.md#cli-and-mcp)

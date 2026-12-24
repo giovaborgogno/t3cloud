@@ -15,6 +15,7 @@ import type { Services } from "../core/services.ts";
 import type { ShellItem } from "../core/shell.ts";
 import { purpose } from "../vault/vault.ts";
 import { T3_AUTH } from "./http.ts";
+import { McpServers, toSignInError } from "./mcp.ts";
 import { forBerth, providerCatalog } from "./providers.ts";
 import { berthOwned } from "../core/t3settings.ts";
 import { fromJson, toJson } from "../core/t3codec.ts";
@@ -129,7 +130,7 @@ const MAX_REMEMBERED_PER_THREAD = 32;
 const MAX_REMEMBERED_PATH = 1024;
 const MEMBERSHIP_TTL_MS = 15_000;
 
-type ThreadOwnership = { organizationId: string; ownerUserId: string; environmentId: string; root: string | null };
+type ThreadOwnership = { organizationId: string; ownerUserId: string; environmentId: string; projectId: string; root: string | null };
 
 export function normalizedPath(path: string) {
   const collapsed = path.replace(/\/{2,}/g, "/");
@@ -144,6 +145,7 @@ export class Gateway {
   private readonly lanes = new WeakMap<object, Map<string, Semaphore.Semaphore>>();
   private readonly lastSeen = new Map<string, Map<string, unknown>>();
   private readonly memberships = new WeakMap<object, { checked: number; ok: boolean }>();
+  private readonly mcp: McpServers;
   private readonly owners = new Map<string, ThreadOwnership & { checked: number }>();
 
   private seenKey(session: GatewaySession, method: string, payload: Record<string, unknown>) {
@@ -198,6 +200,7 @@ export class Gateway {
     private readonly svc: Services,
     private readonly fleet: Fleet,
   ) {
+    this.mcp = new McpServers(fleet);
     fleet.onThreadGone((threadId) => this.forgetThread(threadId));
   }
 
@@ -226,6 +229,7 @@ export class Gateway {
         organizationId: schema.thread.organizationId,
         ownerUserId: schema.thread.ownerUserId,
         environmentId: schema.thread.environmentId,
+        projectId: schema.thread.projectId,
         root: schema.sandbox.root,
       })
       .from(schema.thread)
@@ -483,6 +487,14 @@ export class Gateway {
           return Effect.fail(denied(`t3cloud: agents and their accounts belong to the environment. Change them at ${this.svc.config.publicUrl}.`));
         return Effect.tryPromise({ try: () => this.fleet.updateSettings(session, patch), catch: toDenied });
       }
+      case "mcpGateway.servers":
+        return Effect.promise(() => this.mcp.list(session, payload.projectId as string | undefined));
+      case "mcpGateway.signIn.start":
+        return this.signIn(payload, (target) => this.mcp.start(session, target));
+      case "mcpGateway.signIn.complete":
+        return this.signIn(payload, (target) => this.mcp.complete(session, target));
+      case "mcpGateway.signOut":
+        return this.signIn(payload, (target) => this.mcp.signOut(session, target));
       case "server.refreshProviders":
         return Effect.gen({ self: this }, function* () {
           const cwd = typeof payload.cwd === "string" ? payload.cwd : undefined;
@@ -522,6 +534,27 @@ export class Gateway {
     }
   }
 
+  private signIn(payload: Record<string, unknown>, run: (target: { server: string; projectId?: string; callbackUrl: string }) => Promise<unknown>) {
+    const server = String(payload.server);
+    return Effect.tryPromise({
+      try: () => run({ ...payload, server, callbackUrl: String(payload.callbackUrl ?? "") }),
+      catch: toSignInError(server),
+    });
+  }
+
+  private threadSignIn(session: GatewaySession, threadId: string, method: string, payload: Record<string, unknown>) {
+    return Effect.gen({ self: this }, function* () {
+      const member = yield* Effect.promise(() => this.stillMember(session));
+      const own = member ? yield* Effect.promise(() => this.ownThread(session, threadId)) : null;
+      if (!own) return yield* Effect.fail(denied("t3cloud: that thread is not yours."));
+      const answer = yield* this.signIn(payload, ({ server, callbackUrl }) => method === "provider.mcpSignIn.start"
+        ? this.mcp.startInThread(session, own.projectId, server)
+        : this.mcp.completeInThread(session, own.projectId, server, callbackUrl));
+      if (answer) return fromJson(method, answer);
+      return yield* this.guardThread(session, threadId, method, payload, false) as Effect.Effect<unknown, unknown>;
+    });
+  }
+
   handle(session: GatewaySession, method: string, rawPayload: unknown): unknown {
     const policy = METHODS[method];
     if (!policy) return Effect.fail(denied(`t3cloud does not know ${method}.`));
@@ -545,6 +578,7 @@ export class Gateway {
       case "thread": {
         const threadId = payload.threadId;
         if (typeof threadId !== "string") return this.deny(stream, `t3cloud needs a thread for ${method}.`);
+        if (method.startsWith("provider.mcpSignIn.")) return this.threadSignIn(session, threadId, method, payload);
         return this.guardThread(session, threadId, method, payload, stream);
       }
       case "path": {

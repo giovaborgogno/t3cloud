@@ -255,6 +255,19 @@ export const t3Settings = pgTable(
   (table) => [uniqueIndex("t3_settings_owner_uidx").on(table.organizationId, table.userId)],
 );
 
+export const mcpGrant = pgTable(
+  "mcp_grant",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    secret: text("secret").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex("mcp_grant_owner_uidx").on(table.organizationId, table.userId, table.key)],
+);
+
 export type SandboxState = "starting" | "awake" | "asleep" | "deleting" | "gone" | "failed";
 
 export const sandbox = pgTable(

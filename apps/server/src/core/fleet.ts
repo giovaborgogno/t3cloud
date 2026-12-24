@@ -5,7 +5,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
 import { BerthError } from "@berth/contract";
 import * as schema from "@berth/db/schema";
 import type { BuildSettings } from "@berth/db/schema";
-import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
+import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { execOk, installScripts, launcherProfile, replaceSecretFile } from "../sandbox/commands.ts";
 import type { SandboxAccount, SandboxEndpoint } from "../sandbox/provider.ts";
 import { SandboxCommandFailed } from "../sandbox/provider.ts";
@@ -13,13 +13,16 @@ import { connectUpstream, shellQuote, untilHttp, type T3Client, type Upstream } 
 import { purpose } from "../vault/vault.ts";
 import { GitHub, type GitHubBinding } from "./github.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
+import { newMcpBinding, readMcpNames, syncMcp, type McpBinding } from "./mcp-sandbox.ts";
+import { allServers } from "./mcp-servers.ts";
+import { McpSignIns } from "./mcp-sign-in.ts";
 import { PersonalProviders, type ClaudeBinding, type CodexBinding } from "./personal-providers.ts";
 import { allowOut } from "./network.ts";
 import { environmentFolders, publishProjects } from "./projects.ts";
 import { toJson } from "./t3codec.ts";
 import type { Services } from "./services.ts";
 import { storableShell, type ShellHub } from "./shell.ts";
-import { T3Settings, sandboxSettings } from "./t3settings.ts";
+import { T3Settings, changesMcpServers, sandboxSettings } from "./t3settings.ts";
 
 export const MISSING_SANDBOX_KEY = "This organization has no E2B API key. Set one in Settings (or with `t3cloud account set-sandbox-key`).";
 
@@ -62,6 +65,7 @@ interface Connected {
   readonly codex: CodexBinding | null;
   readonly claude: ClaudeBinding;
   readonly github: GitHubSession | null;
+  readonly mcp: McpBinding;
 }
 
 interface Awake extends Connected {
@@ -157,12 +161,14 @@ export class Fleet {
   readonly providers: PersonalProviders;
   readonly github: GitHub;
   readonly settings: T3Settings;
+  readonly mcp: McpSignIns;
 
   constructor(
     private readonly svc: Services,
     readonly shells: ShellHub,
   ) {
     this.settings = new T3Settings(svc);
+    this.mcp = new McpSignIns(svc, (owner) => void this.refreshMcp(owner));
     this.github = new GitHub(svc, (owner) => this.refreshGitHub(owner));
     this.providers = new PersonalProviders(svc, (org) => this.account(org), async (owner, accountsChanged) => {
       shells.configChanged(owner.organizationId, owner.userId);
@@ -572,6 +578,22 @@ export class Fleet {
     });
   }
 
+  async refreshMcp(owner: Owner) {
+    const settings = await this.settings.read(owner);
+    await this.refreshOwned(owner, (awake, account) => this.syncMcp(awake.upstream, awake.thread, settings, awake, account));
+  }
+
+  private syncMcp(upstream: Upstream, thread: ThreadOwner, settings: ServerSettings, { ref, mcp }: Pick<Connected, "ref" | "mcp">, account: SandboxAccount) {
+    const provider = this.svc.provider;
+    return syncMcp(this.mcp, { organizationId: thread.organizationId, userId: thread.ownerUserId }, settings, thread.projectId, mcp, {
+      provider, account, ref, root: provider.root(ref), push: (patch) => this.pushSettings(upstream, patch),
+    });
+  }
+
+  private pushSettings(upstream: Upstream, patch: ServerSettingsPatch) {
+    return Effect.runPromise((upstream.client["server.updateSettings"]!({ patch }) as Effect.Effect<unknown>).pipe(Effect.timeout("15 seconds")));
+  }
+
   private async updateGitHub(session: GitHubSession, account: SandboxAccount, install = false) {
     if (session.expiresAt > Date.now() + 10 * 60_000) return;
     const lease = await this.github.lease(session, session.binding).catch((error) => {
@@ -612,11 +634,15 @@ export class Fleet {
     return endpoint;
   }
 
-  private async installedLaunchers(account: SandboxAccount, ref: string, root: string) {
+  private async installed(account: SandboxAccount, ref: string, root: string) {
     const names = Object.keys(LAUNCHER_INSTANCES);
     const result = await this.svc.provider.exec(account, ref,
-      `for name in ${names.join(" ")}; do [ ! -x ${shellQuote(root + "/agents")}/$name ] || echo $name; done`);
-    return result.stdout.split("\n").filter((name): name is keyof typeof LAUNCHER_INSTANCES => name in LAUNCHER_INSTANCES);
+      `for name in ${names.join(" ")}; do [ ! -x ${shellQuote(root + "/agents")}/$name ] || echo $name; done; echo --; ${readMcpNames(root)}`);
+    const [launchers = "", servers = ""] = result.stdout.split("--\n");
+    return {
+      launchers: launchers.split("\n").filter((name): name is keyof typeof LAUNCHER_INSTANCES => name in LAUNCHER_INSTANCES),
+      mcp: newMcpBinding(servers.split("\n")),
+    };
   }
 
   private async configureProviders(upstream: Upstream, root: string, launchers: readonly (keyof typeof LAUNCHER_INSTANCES)[], enabled: readonly string[]) {
@@ -747,17 +773,17 @@ export class Fleet {
   }
 
   private async connect(account: SandboxAccount, ref: string, endpoint: SandboxEndpoint, token: string, root: string, thread: ThreadOwner) {
-    const launchers = await this.installedLaunchers(account, ref, root);
+    const { launchers, mcp } = await this.installed(account, ref, root);
     const upstream = await connectUpstream(endpoint, token);
     const [environment] = await this.svc.db.select({ providers: schema.environment.providers }).from(schema.environment).where(and(
       eq(schema.environment.id, thread.environmentId), eq(schema.environment.organizationId, thread.organizationId),
     ));
     await this.configureProviders(upstream, root, launchers, environment?.providers.enabled ?? []);
-    await this.applySettings(upstream, thread);
-    return upstream;
+    await this.applySettings(upstream, thread, { ref, mcp }, account);
+    return { upstream, mcp };
   }
 
-  private async applySettings(upstream: Upstream, thread: ThreadOwner) {
+  private async applySettings(upstream: Upstream, thread: ThreadOwner, sandbox: Pick<Connected, "ref" | "mcp">, account: SandboxAccount) {
     try {
       const [settings, [environment]] = await Promise.all([
         this.settings.read({ organizationId: thread.organizationId, userId: thread.ownerUserId }),
@@ -765,19 +791,18 @@ export class Fleet {
           eq(schema.environment.id, thread.environmentId), eq(schema.environment.organizationId, thread.organizationId),
         )),
       ]);
-      const patch = sandboxSettings(settings, thread.projectId, environment?.providers.enabled ?? []);
-      await Effect.runPromise((upstream.client["server.updateSettings"]!({ patch }) as Effect.Effect<unknown>).pipe(Effect.timeout("15 seconds")));
+      await this.pushSettings(upstream, sandboxSettings(settings, thread.projectId, environment?.providers.enabled ?? []));
+      await this.syncMcp(upstream, thread, settings, sandbox, account);
     } catch (error) {
       console.error("[t3cloud] could not apply T3 Code settings to a thread", error);
     }
   }
 
   async updateSettings(owner: Owner, patch: ServerSettingsPatch) {
-    await this.settings.update(owner, patch);
+    const next = await this.settings.update(owner, patch);
+    if (changesMcpServers(patch)) await this.mcp.prune(owner, allServers(next));
     this.shells.settingsChanged(owner.organizationId, owner.userId);
-    void Promise.allSettled(this.ownedBy(owner).map((awake) => this.serialize(awake.threadId, async () => {
-      if (this.awake.get(awake.threadId) === awake) await this.applySettings(awake.upstream, awake.thread);
-    })));
+    void this.refreshOwned(owner, (awake, account) => this.applySettings(awake.upstream, awake.thread, awake, account));
     return this.settings.forClient(owner);
   }
 
@@ -868,7 +893,7 @@ export class Fleet {
           .update(schema.sandbox)
           .set({ t3Token: cipher.seal(token, purpose.sandboxToken(row!.id)), codexAccountId: codex?.id, githubBinding: binding })
           .where(eq(schema.sandbox.id, row!.id));
-        const upstream = await this.connect(account, ref, endpoint, token, root, inserted[0]!);
+        const { upstream, mcp } = await this.connect(account, ref, endpoint, token, root, inserted[0]!);
         const folders = environmentFolders(input.environmentId, build.settings.repositories);
         for (const { id, folder } of folders) {
           await Effect.runPromise(
@@ -881,7 +906,7 @@ export class Fleet {
             }) as Effect.Effect<unknown>,
           );
         }
-        this.attach({ threadId: input.threadId, sandboxId: row!.id, ref, thread: inserted[0]!, upstream, endpoint, token, codex, claude, github });
+        this.attach({ threadId: input.threadId, sandboxId: row!.id, ref, thread: inserted[0]!, upstream, endpoint, token, codex, claude, github, mcp });
         await this.markAwake(row!.id);
         const folder = folders.find((candidate) => candidate.id === input.projectId)?.folder ?? folders[0]!.folder;
         return { client: upstream.client, worktreePath: `${workspace}/${folder}` };
@@ -1093,8 +1118,8 @@ export class Fleet {
         if (!alive) await this.startT3(account, ref, row.root, threadWorkspace(row.root, threadId));
         const cipher = await this.svc.keys.cipher(row.organizationId);
         const token = cipher.open(row.t3Token, purpose.sandboxToken(row.id));
-        const upstream = await this.connect(account, ref, endpoint, token, row.root, thread);
-        this.attach({ threadId, sandboxId: row.id, ref, thread, upstream, endpoint, token, codex, claude, github });
+        const { upstream, mcp } = await this.connect(account, ref, endpoint, token, row.root, thread);
+        this.attach({ threadId, sandboxId: row.id, ref, thread, upstream, endpoint, token, codex, claude, github, mcp });
         await this.markAwake(row.id);
       } catch (error) {
         if (running) await provider.pause(account, row.providerRef).catch(() => undefined);
@@ -1191,6 +1216,8 @@ export class Fleet {
             if (awake.github) await this.updateGitHub(awake.github, account);
             if (awake.codex) await this.providers.update(awake.codex, account);
             await this.providers.updateClaude(awake.claude, account);
+            if (awake.mcp.renewAt <= now)
+              await this.syncMcp(awake.upstream, awake.thread, await this.settings.read({ organizationId: awake.thread.organizationId, userId: awake.thread.ownerUserId }), awake, account);
           }).catch((error) => console.error("[t3cloud] could not renew a thread's sign-ins", error));
         }
         await this.svc.db

@@ -13,6 +13,7 @@ import {
 } from "@t3tools/contracts/settings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import { purpose } from "../vault/vault.ts";
+import { keepMcpSecrets, redactMcpSecrets } from "./mcp-servers.ts";
 import type { Services } from "./services.ts";
 
 type Owner = { organizationId: string; userId: string };
@@ -30,7 +31,8 @@ const HOST_KEYS = [
   "simlockDeviceHosts",
 ] as const;
 
-const PROVIDER_KEYS = ["providerInstances", "mcpServers"] as const;
+const PROVIDER_KEYS = ["providerInstances"] as const;
+const MCP_KEYS = ["mcpServers", "setProjectMcpServer", "removeProjectMcpServer"] as const;
 
 const SANDBOX_KEYS = [
   "responseStreamingMode",
@@ -51,6 +53,7 @@ const SANDBOX_KEYS = [
   "pullRequestMergeMethod",
   "defaultProjectScripts",
   "disabledSkills",
+  "dismissedMcpSignIns",
 ] as const satisfies readonly (keyof ServerSettings & keyof ServerSettingsPatch)[];
 
 const encodeSettings = Schema.encodeSync(Schema.toCodecJson(ServerSettings));
@@ -59,20 +62,27 @@ function without(value: object, keys: readonly string[]) {
   return Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
 }
 
-function withoutProviders(overrides: Readonly<Record<string, object | null>>) {
-  return Object.fromEntries(Object.entries(overrides).map(([id, entry]) => [id, entry && without(entry, PROVIDER_KEYS)]));
+function withoutInOverrides(overrides: Readonly<Record<string, object | null>>, keys: readonly string[]) {
+  return Object.fromEntries(Object.entries(overrides).map(([id, entry]) => [id, entry && without(entry, keys)]));
 }
 
 export function berthOwned(patch: ServerSettingsPatch) {
-  return requiredScopesForServerSettingsPatch(patch).some((scope) => BERTH_SCOPES.has(scope));
+  const rest = without(patch, MCP_KEYS) as ServerSettingsPatch;
+  const overrides = rest.projectSettingsOverrides && withoutInOverrides(rest.projectSettingsOverrides, MCP_KEYS);
+  return requiredScopesForServerSettingsPatch({ ...rest, ...(overrides ? { projectSettingsOverrides: overrides } : {}) } as ServerSettingsPatch)
+    .some((scope) => BERTH_SCOPES.has(scope));
+}
+
+export function changesMcpServers(patch: ServerSettingsPatch) {
+  return MCP_KEYS.some((key) => patch[key] !== undefined) || patch.projectSettingsOverrides !== undefined;
 }
 
 export function patchSettings(current: ServerSettings, patch: ServerSettingsPatch): ServerSettings {
   const kept = without(patch, HOST_KEYS) as ServerSettingsPatch;
-  return applyServerSettingsPatch(current, {
+  return keepMcpSecrets(current, applyServerSettingsPatch(current, {
     ...kept,
-    ...(kept.projectSettingsOverrides ? { projectSettingsOverrides: withoutProviders(kept.projectSettingsOverrides) } : {}),
-  } as ServerSettingsPatch);
+    ...(kept.projectSettingsOverrides ? { projectSettingsOverrides: withoutInOverrides(kept.projectSettingsOverrides, PROVIDER_KEYS) } : {}),
+  } as ServerSettingsPatch));
 }
 
 export function readSparseSettings(sparse: SparseServerSettings): ServerSettings {
@@ -147,7 +157,7 @@ export class T3Settings {
         .where(eq(schema.environment.organizationId, owner.organizationId)),
     ]);
     const enabled = new Set(rows.flatMap((row) => row.providers.enabled));
-    const encoded = encodeSettings(settings) as Record<string, unknown> & { environmentName: string; projectSettingsOverrides: Record<string, Overrides> };
+    const encoded = encodeSettings(redactMcpSecrets(settings)) as Record<string, unknown> & { environmentName: string; projectSettingsOverrides: Record<string, Overrides> };
     return {
       ...encoded,
       providerInstances: Object.fromEntries(ProviderKinds.map((id) => [id, { driver: id, enabled: enabled.has(id) }])),

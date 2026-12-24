@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { operations, pathParams } from "@berth/contract";
 import { allowOut, gitHosts } from "../src/core/network.ts";
+import { Outbound, isPublicAddress, secureUrl } from "../src/core/outbound.ts";
 import { cloneCommand, maskSecrets, repositoryHosts, threadIdFromPath } from "../src/core/fleet.ts";
 import { parseArgs } from "../../cli/src/args.ts";
 import { folderFromUrl } from "@berth/contract";
@@ -66,6 +67,31 @@ describe("network", () => {
 
   test("git hosts come from the URL", () => {
     expect(gitHosts(["https://git.example.org/x.git"])).toEqual(["git.example.org"]);
+  });
+});
+
+describe("addresses t3cloud calls for a user", () => {
+  test("only public ones, whatever they are written as", () => {
+    for (const address of ["8.8.8.8", "2606:4700::1111"]) expect(isPublicAddress(address)).toBe(true);
+    for (const address of ["10.1.2.3", "172.20.0.1", "192.168.1.1", "100.64.0.1", "169.254.169.254", "127.0.0.1", "0.0.0.0", "::1", "::",
+      "fd12::1", "fe80::1", "::ffff:10.0.0.1", "2002:a00:1::1", "64:ff9b::a00:1", "postgres.railway.internal"]) expect(isPublicAddress(address)).toBe(false);
+  });
+
+  test("HTTPS, and HTTP only to this machine when sandboxes run on it", () => {
+    const reaches = (url: string, local: boolean) => new Outbound(local).reaches(secureUrl(url)!);
+    expect(secureUrl("http://mcp.example.com/mcp")).toBeNull();
+    expect(secureUrl("https://user:pass@mcp.example.com/mcp")).toBeNull();
+    expect(reaches("https://mcp.example.com/mcp", false)).toBe(true);
+    for (const url of ["http://localhost:3000/mcp", "https://localhost/mcp", "https://10.0.0.5/mcp", "https://[::1]/mcp", "https://2130706433/"]) {
+      expect(reaches(url, false)).toBe(false);
+      expect(reaches(url, true)).toBe(true);
+    }
+  });
+
+  test("a public name that points inside is refused", async () => {
+    const outbound = new Outbound(false);
+    expect(await outbound.request("https://localhost.localdomain./").then(() => "reached", () => "refused")).toBe("refused");
+    expect(await outbound.request("https://127.0.0.1/").then(() => "reached", () => "refused")).toBe("refused");
   });
 });
 

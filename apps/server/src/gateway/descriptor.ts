@@ -12,6 +12,6 @@ export function descriptor(config: Config, name = "") {
     platform: { os: "linux", arch: "x64" },
     serverVersion: config.t3Version.split("-")[0]!,
     orchestrationProtocolVersion: 2,
-    capabilities: { repositoryIdentity: false },
+    capabilities: { repositoryIdentity: false, projectMcpServerEdits: true },
   };
 }

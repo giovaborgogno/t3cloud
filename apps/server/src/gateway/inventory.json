@@ -261,22 +261,22 @@
   },
   "mcpGateway.servers": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "mcpGateway.signIn.complete": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "mcpGateway.signIn.start": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "mcpGateway.signOut": {
     "key": "project",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "orchestration.dispatchCommand": {

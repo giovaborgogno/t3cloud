@@ -21,6 +21,7 @@ export const GRANTED_SCOPES = [
   "preview:operate",
   "diagnostics:read",
   "settings:write",
+  "providers:manage",
 ] as const;
 
 const LEGACY_SCOPES = new Set(["orchestration:read", "orchestration:operate", "terminal:operate", "filesystem:write"]);

@@ -30,6 +30,23 @@ If those limits are unavailable, t3cloud requests 10 GB of free disk.
 The first build for each size prepares a template in your E2B team. Later builds
 reuse it until the template name or version changes.
 
+## MCP servers
+
+In T3 Code, open **Settings → Tools**, choose your t3cloud connection and click
+**Add server**. Your threads in every environment get it. Open threads pick up changes
+at their next message.
+
+- **Command** servers run inside the sandbox. Install what they need in the setup script.
+- **URL** servers can use a key in a header or a browser sign-in. To sign in, click
+  **Sign in**, approve access, then paste the address of the page your browser opens.
+  You sign in once for all threads.
+
+t3cloud encrypts the keys and sign-ins. Sandboxes receive the keys and short-lived
+access tokens; refresh tokens stay on the server. Code in a sandbox can read what the
+sandbox receives.
+
+If the environment restricts outbound traffic, add the server’s host to the allowlist.
+
 ## GitHub access
 
 Set [`BERTH_URL`](configuration.md#server-variables) to the origin you use in your

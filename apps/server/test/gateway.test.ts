@@ -115,7 +115,7 @@ describe("T3 auth", () => {
     expect(body.authenticated).toBe(true);
     expect(body.permissions).toContain("orchestration:operate");
     expect(body.permissions).toContain("settings:write");
-    expect(body.permissions).not.toContain("providers:manage");
+    expect(body.permissions).toContain("providers:manage");
     expect(body.permissions).not.toContain("access:write");
   });
 
@@ -260,7 +260,7 @@ describe("RPC policies", () => {
   test("T3 cannot change what belongs to the environment", async () => {
     for (const payload of [
       { patch: { providerInstances: {} } },
-      { patch: { mcpServers: {} } },
+      { patch: { mcpServers: {}, autoUpdateProviders: true } },
       { patch: { enablePreviewTunnel: false } },
       { patch: {}, providerInstanceMutation: { operation: "remove", instanceId: "codex" } },
       { patch: { branchNamePrefix: "nope", secretProviders: {} } },
