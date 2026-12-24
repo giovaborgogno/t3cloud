@@ -32,7 +32,7 @@ type Flow = {
 export type GitHubBinding = NonNullable<typeof sandbox.$inferSelect.githubBinding>;
 export type GitHubLease = { tokens: Record<string, string>; expiresAt: number; user?: Identity };
 export type BuildAccess = { token: string; tokens?: undefined } | { token?: undefined; tokens: Record<string, string> };
-export type AvailableRepository = { fullName: string; url: string; private: boolean; defaultBranch: string };
+type AvailableRepository = { fullName: string; url: string; private: boolean; defaultBranch: string };
 
 const queueKey = (owner: Owner) => JSON.stringify(["github", owner.organizationId, owner.userId]);
 const owned = (owner: Owner) => and(eq(table.organizationId, owner.organizationId), eq(table.userId, owner.userId));

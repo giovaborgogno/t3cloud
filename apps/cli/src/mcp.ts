@@ -3,7 +3,7 @@ import { BerthError, inputSchemaOf, operations, type BerthClient, type Operation
 const PROTOCOL = "2025-06-18";
 const SUPPORTED_PROTOCOLS = [PROTOCOL, "2025-03-26", "2024-11-05"];
 
-export function mcpTools() {
+function mcpTools() {
   return operations
     .filter((op) => op.mcp !== false)
     .map((op) => {
@@ -26,7 +26,7 @@ export function mcpTools() {
     });
 }
 
-export async function handleMcp(client: BerthClient, message: { id?: string | number; method: string; params?: Record<string, unknown> }) {
+async function handleMcp(client: BerthClient, message: { id?: string | number; method: string; params?: Record<string, unknown> }) {
   const tools = mcpTools();
   switch (message.method) {
     case "initialize":

@@ -1,6 +1,6 @@
 import type { Network } from "@berth/db/schema";
 
-export const PACKAGE_MANAGER_HOSTS = [
+const PACKAGE_MANAGER_HOSTS = [
   "registry.npmjs.org",
   "registry.yarnpkg.com",
   "pypi.org",
@@ -18,7 +18,7 @@ export const PACKAGE_MANAGER_HOSTS = [
   "bun.sh",
 ];
 
-export const PROVIDER_HOSTS: Record<string, readonly string[]> = {
+const PROVIDER_HOSTS: Record<string, readonly string[]> = {
   claudeAgent: ["api.anthropic.com", "mcp-proxy.anthropic.com", "claude.ai", "statsig.anthropic.com", "console.anthropic.com"],
   codex: ["api.openai.com", "chatgpt.com", "auth.openai.com"],
   opencode: ["opencode.ai", "api.anthropic.com", "api.openai.com", "openrouter.ai"],

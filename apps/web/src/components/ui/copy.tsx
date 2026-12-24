@@ -2,7 +2,7 @@ import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "../../lib/cn.ts";
 
-export function CopyButton({ value, label = "Copy", className }: { readonly value: string; readonly label?: string; readonly className?: string }) {
+function CopyButton({ value, label = "Copy", className }: { readonly value: string; readonly label?: string; readonly className?: string }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;

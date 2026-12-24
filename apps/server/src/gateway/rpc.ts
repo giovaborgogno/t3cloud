@@ -43,7 +43,7 @@ export interface GatewaySession {
 
 const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
 
-export function denied(message: string) {
+function denied(message: string) {
   return new EnvironmentAuthorizationError({ message, requiredScope: "orchestration:operate" });
 }
 
@@ -137,7 +137,7 @@ export function normalizedPath(path: string) {
   return collapsed.length > 1 ? collapsed.replace(/\/$/, "") : collapsed;
 }
 
-export function keepsOrder(method: string) {
+function keepsOrder(method: string) {
   return ORDERED_PREFIXES.some((prefix) => method.startsWith(prefix));
 }
 

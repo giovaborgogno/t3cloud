@@ -3,11 +3,11 @@ export interface SandboxAccount {
   readonly apiKey: string;
 }
 
-export type SandboxSource =
+type SandboxSource =
   | { readonly kind: "template"; readonly name: string }
   | { readonly kind: "snapshot"; readonly id: string };
 
-export interface SandboxNetwork {
+interface SandboxNetwork {
   readonly allowOut: readonly string[] | null;
 }
 
@@ -37,7 +37,7 @@ export interface SandboxEndpoint {
 
 export type SandboxState = "running" | "paused" | "gone";
 
-export interface ListedSandbox {
+interface ListedSandbox {
   readonly ref: string;
   readonly metadata: Record<string, string>;
   readonly state: SandboxState;

@@ -7,7 +7,7 @@ import {
   type UseQueryOptions,
 } from "@tanstack/react-query";
 
-export const client = new BerthClient({ baseUrl: window.location.origin, credentials: "include" });
+const client = new BerthClient({ baseUrl: window.location.origin, credentials: "include" });
 
 export function call<Op extends Operation>(op: Op, input: InputOf<Op>) {
   return client.call(op, input);

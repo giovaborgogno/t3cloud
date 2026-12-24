@@ -92,7 +92,7 @@ export function draftFrom(environment: EnvironmentValue): Draft {
   };
 }
 
-export function hostsOf(draft: Draft) {
+function hostsOf(draft: Draft) {
   return draft.network.hosts
     .split(/[\s,]+/)
     .map((host) => host.trim())

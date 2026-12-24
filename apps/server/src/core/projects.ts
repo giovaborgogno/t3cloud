@@ -3,7 +3,7 @@ import * as schema from "@berth/db/schema";
 import type { Services } from "./services.ts";
 import type { ShellHub } from "./shell.ts";
 
-export const PROJECT_ROOT = "/berth/p";
+const PROJECT_ROOT = "/berth/p";
 
 export interface ProjectRef {
   readonly projectId: string;
@@ -12,7 +12,7 @@ export interface ProjectRef {
   readonly folder: string;
 }
 
-export function projectRootPath(projectId: string) {
+function projectRootPath(projectId: string) {
   return `${PROJECT_ROOT}/${projectId}`;
 }
 

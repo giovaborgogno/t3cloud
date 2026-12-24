@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Config } from "../config.ts";
 
-export function environmentId(config: Config) {
+function environmentId(config: Config) {
   return `berth-${createHash("sha256").update(config.publicUrl).digest("hex").slice(0, 16)}`;
 }
 

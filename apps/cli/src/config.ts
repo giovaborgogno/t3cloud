@@ -7,7 +7,7 @@ export interface Saved {
   readonly token: string;
 }
 
-export function credentialsPath(env: Record<string, string | undefined> = process.env) {
+function credentialsPath(env: Record<string, string | undefined> = process.env) {
   const base = env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
   return join(base, "berth", "credentials.json");
 }
