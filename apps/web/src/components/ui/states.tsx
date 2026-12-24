@@ -1,6 +1,6 @@
 import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
-import { BerthError } from "@berth/contract";
+import { T3CloudError } from "@t3cloud/contract";
 import { errorMessage } from "../../lib/api.ts";
 import { cn } from "../../lib/cn.ts";
 import { Button } from "./button.tsx";
@@ -20,7 +20,7 @@ export function ErrorState({ error, onRetry, className }: { readonly error: unkn
     <div role="alert" className={cn("flex items-start gap-2.5 rounded-lg bg-danger-soft px-3.5 py-3 text-[13px]", className)}>
       <AlertCircle className="mt-px size-4 shrink-0 text-danger" />
       <div className="flex-1 text-foreground">{errorMessage(error)}</div>
-      {onRetry && !(error instanceof BerthError && !error.retryable) ? (
+      {onRetry && !(error instanceof T3CloudError && !error.retryable) ? (
         <Button size="sm" onClick={onRetry}>
           Retry
         </Button>

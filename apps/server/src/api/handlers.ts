@@ -1,4 +1,4 @@
-import type { AnyOperation, InputOf, OutputOf } from "@berth/contract";
+import type { AnyOperation, InputOf, OutputOf } from "@t3cloud/contract";
 import type { Auth } from "../auth/auth.ts";
 import type { Actor, Services } from "../core/services.ts";
 import type { UseCases } from "../core/usecases.ts";

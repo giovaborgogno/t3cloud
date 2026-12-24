@@ -1,5 +1,5 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
-import * as schema from "@berth/db/schema";
+import * as schema from "@t3cloud/db/schema";
 import { hashToken, newToken } from "../core/usecases.ts";
 import type { Fleet } from "../core/fleet.ts";
 import type { Services } from "../core/services.ts";
@@ -175,7 +175,7 @@ export class T3Http {
       .returning();
     const pairing = claimed[0];
     if (!pairing) return authInvalid("invalid_credential");
-    const token = newToken("berth_t3_");
+    const token = newToken("t3cloud_t3_");
     const expiresAt = new Date(Date.now() + ACCESS_TOKEN_TTL_MS);
     await this.svc.db.insert(schema.connection).values({
       organizationId: pairing.organizationId,

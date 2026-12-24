@@ -1,5 +1,5 @@
-import type { Operation } from "@berth/contract";
-import { inputSchemaOf } from "@berth/contract";
+import type { Operation } from "@t3cloud/contract";
+import { inputSchemaOf } from "@t3cloud/contract";
 
 export interface Parsed {
   readonly positionals: string[];

@@ -5,13 +5,13 @@ import * as Option from "effect/Option";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
-import { BerthError } from "@berth/contract";
+import { T3CloudError } from "@t3cloud/contract";
 import { apiRoutes } from "./api/router.ts";
 import { CLIENT_IP_HEADER } from "./auth/auth.ts";
 import { socketRoute } from "./gateway/socket.ts";
-import type { Berth } from "./server.ts";
+import type { T3Cloud } from "./server.ts";
 
-export function httpRoutes({ config, services, auth, usecases, gateway, t3 }: Berth) {
+export function httpRoutes({ config, services, auth, usecases, gateway, t3 }: T3Cloud) {
   const socket = socketRoute(gateway, t3);
   const handleT3 = webHandler((request) => t3.handle(request, new URL(request.url).pathname));
   const handleAuth = webHandler((request, address) => {
@@ -20,15 +20,15 @@ export function httpRoutes({ config, services, auth, usecases, gateway, t3 }: Be
     if (client) request.headers.set(CLIENT_IP_HEADER, client);
     return auth.handler(request);
   });
-  const forbidden = new BerthError("forbidden", "berth manages organizations itself.");
+  const forbidden = new T3CloudError("forbidden", "t3cloud manages organizations itself.");
   const routes: HttpRouter.Route[] = [
     HttpRouter.route("*", "/healthz", HttpServerResponse.jsonUnsafe({ ok: true })),
-    HttpRouter.route("*", "/berth/sign-in-methods", HttpServerResponse.jsonUnsafe({
+    HttpRouter.route("*", "/t3cloud/sign-in-methods", HttpServerResponse.jsonUnsafe({
       google: Boolean(config.google), github: Boolean(config.github), email: config.devLogin || config.passwordLogin,
     })),
-    HttpRouter.route("*", "/berth/auth/organization/*", HttpServerResponse.jsonUnsafe(forbidden.toBody(), { status: forbidden.status })),
-    HttpRouter.route("*", "/berth/auth", handleAuth),
-    HttpRouter.route("*", "/berth/auth/*", handleAuth),
+    HttpRouter.route("*", "/t3cloud/auth/organization/*", HttpServerResponse.jsonUnsafe(forbidden.toBody(), { status: forbidden.status })),
+    HttpRouter.route("*", "/t3cloud/auth", handleAuth),
+    HttpRouter.route("*", "/t3cloud/auth/*", handleAuth),
     ...apiRoutes(services, auth, usecases),
     HttpRouter.route("*", "/ws", (request) => request.method === "GET" ? socket : handleT3),
     HttpRouter.route("*", "/api", handleT3),

@@ -1,4 +1,4 @@
-import { accountGet } from "@berth/contract";
+import { accountGet } from "@t3cloud/contract";
 import { Link, useLocation } from "@tanstack/react-router";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useState, type FormEvent } from "react";

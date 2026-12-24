@@ -1,5 +1,5 @@
 import type { Config } from "../config.ts";
-import type { Database } from "@berth/db";
+import type { Database } from "@t3cloud/db";
 import type { SandboxProvider } from "../sandbox/provider.ts";
 import type { Vault } from "../vault/vault.ts";
 import type { Keys } from "./keys.ts";

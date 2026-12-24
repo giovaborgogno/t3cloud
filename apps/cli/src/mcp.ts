@@ -1,4 +1,4 @@
-import { BerthError, inputSchemaOf, operations, type BerthClient, type Operation } from "@berth/contract";
+import { T3CloudError, inputSchemaOf, operations, type T3CloudClient, type Operation } from "@t3cloud/contract";
 
 const PROTOCOL = "2025-06-18";
 const SUPPORTED_PROTOCOLS = [PROTOCOL, "2025-03-26", "2024-11-05"];
@@ -26,7 +26,7 @@ function mcpTools() {
     });
 }
 
-async function handleMcp(client: BerthClient, message: { id?: string | number; method: string; params?: Record<string, unknown> }) {
+async function handleMcp(client: T3CloudClient, message: { id?: string | number; method: string; params?: Record<string, unknown> }) {
   const tools = mcpTools();
   switch (message.method) {
     case "initialize":
@@ -52,7 +52,7 @@ async function handleMcp(client: BerthClient, message: { id?: string | number; m
           structuredContent: Array.isArray(result) ? { items: result } : (result as Record<string, unknown>),
         };
       } catch (error) {
-        const text = error instanceof BerthError ? `${error.code}: ${error.message}` : String(error);
+        const text = error instanceof T3CloudError ? `${error.code}: ${error.message}` : String(error);
         return { content: [{ type: "text", text }], isError: true };
       }
     }
@@ -61,7 +61,7 @@ async function handleMcp(client: BerthClient, message: { id?: string | number; m
   }
 }
 
-export async function serveMcp(client: BerthClient, input: AsyncIterable<string>, write: (line: string) => void) {
+export async function serveMcp(client: T3CloudClient, input: AsyncIterable<string>, write: (line: string) => void) {
   let buffer = "";
   for await (const chunk of input) {
     buffer += chunk;

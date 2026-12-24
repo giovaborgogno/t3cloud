@@ -1,20 +1,20 @@
 # AGENTS.md
 
-t3cloud (unofficial, first called berth) gives T3 Code cloud environments: every T3 thread
+t3cloud (unofficial) gives T3 Code cloud environments: every T3 thread
 runs in its own E2B sandbox, built from an environment (repositories, setup script,
 variables, network, providers). This file is a map. Why it is this way is in
 `docs/decisions/`.
 
 ## Layout
 
-- `apps/server`: the one deployable. `src/api` is the REST API at `/berth/v1`, `src/auth`
-  is Better Auth at `/berth/auth`, `src/core` holds the use cases, the fleet of sandboxes
+- `apps/server`: the one deployable. `src/api` is the REST API at `/t3cloud/v1`, `src/auth`
+  is Better Auth at `/t3cloud/auth`, `src/core` holds the use cases, the fleet of sandboxes
   and builds, `src/gateway` speaks T3's protocol (`/ws`, `/api`, `/oauth`,
   `/.well-known`) and decides every method by `inventory.json`, `src/sandbox` has the E2B
   and local providers, `src/vault` the envelope encryption.
 - `apps/cli`: the `t3cloud` command and `t3cloud mcp`, both generated from the operations.
 - `apps/web`: the UI (Vite, React, TanStack, shadcn on Base UI), served by the server.
-- `packages/contract`: operations, schemas, errors and the SDK (`BerthClient`). Every
+- `packages/contract`: operations, schemas, errors and the SDK (`T3CloudClient`). Every
   client (UI, CLI, MCP, other agents) goes through it.
 - `packages/db`: Postgres client, Drizzle schema, relations and migrations. The server
   opens the connection and applies migrations on startup.
@@ -26,13 +26,13 @@ variables, network, providers). This file is a map. Why it is this way is in
 
 - `bun run setup` once: installs, writes `.env` with a new master key, starts Postgres.
 - `bun run db:generate` generates a migration under `packages/db/drizzle` after schema changes.
-- `bun run dev`: the server on :8787. `BERTH_SANDBOX=local` runs sandboxes as local
+- `bun run dev`: the server on :8787. `T3CLOUD_SANDBOX=local` runs sandboxes as local
   processes, so everything except E2B itself works without a key.
 - `bun run check`: types, the no-comments rule, generated files, the T3 pin and inventory,
   and the tests. Run it before every push.
 - `bun run test` or `cd apps/server && bun test test/<file>`: tests need the compose
   Postgres on 5433; each run makes and drops its own database.
-- `BERTH_LIVE_E2B=1 bun test test/e2b.live.test.ts` from `apps/server`, with `E2B_API_KEY`
+- `T3CLOUD_LIVE_E2B=1 bun test test/e2b.live.test.ts` from `apps/server`, with `E2B_API_KEY`
   set: the live test against E2B. It costs E2B credits.
 - `bun run t3cloud <command>`: the CLI from source.
 

@@ -14,19 +14,19 @@ has started. t3cloud, Postgres and the sandbox provider must stay reachable.
 ```sh
 docker build --target personal -t t3cloud:personal .
 docker run -d --restart unless-stopped --name t3cloud -p 127.0.0.1:8787:8787 \
-  --env-file .env -e BERTH_PERSONAL_PROVIDERS=1 -e BERTH_SIGNUP=closed t3cloud:personal
+  --env-file .env -e T3CLOUD_PERSONAL_PROVIDERS=1 -e T3CLOUD_SIGNUP=closed t3cloud:personal
 ```
 
-Set `BERTH_URL` to the public HTTPS origin served by the host's reverse proxy.
+Set `T3CLOUD_URL` to the public HTTPS origin served by the host's reverse proxy.
 Use a persistent Postgres database reachable from the container, a stable
-`BERTH_MASTER_KEY`, the deployment's E2B key and your chosen t3cloud sign-in
+`T3CLOUD_MASTER_KEY`, the deployment's E2B key and your chosen t3cloud sign-in
 method. Keep a backup of the master key separate from the database. Losing it
 makes saved accounts unreadable. The image contains no user credentials.
 The regular Docker target omits the login binaries.
 
 ## Try it privately
 
-1. Set `BERTH_PERSONAL_PROVIDERS=1` on the server. This experiment defaults to off.
+1. Set `T3CLOUD_PERSONAL_PROVIDERS=1` on the server. This experiment defaults to off.
    It also works with open signup: each person connects their own accounts in their own
    organization, and the sign-in CLIs run on the hub. Only use trusted environments,
    templates and code.
@@ -104,7 +104,7 @@ They exercise two users, simultaneous launches, renewal, sleep and wake, disconn
 and provider discovery through T3 Code.
 
 With both official CLIs on PATH, use
-`BERTH_LIVE_PROVIDER_AUTH=1 bun test apps/server/test/provider-auth.live.test.ts`.
+`T3CLOUD_LIVE_PROVIDER_AUTH=1 bun test apps/server/test/provider-auth.live.test.ts`.
 This contacts both providers, requests real challenges and cancels them. It uses a
 temporary home and performs no inference. The Claude terminal uses Bun’s built-in PTY.
 Full account authorization, real renewal and inference need a separate test with

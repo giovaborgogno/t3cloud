@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as Ops from "@berth/contract";
-import { BerthError } from "@berth/contract";
+import * as Ops from "@t3cloud/contract";
+import { T3CloudError } from "@t3cloud/contract";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
 import { readyEnvironment } from "./t3.ts";
 
@@ -15,8 +15,8 @@ async function failure(promise: Promise<unknown>) {
     () => null,
     (caught: unknown) => caught,
   );
-  expect(error).toBeInstanceOf(BerthError);
-  return error as BerthError;
+  expect(error).toBeInstanceOf(T3CloudError);
+  return error as T3CloudError;
 }
 
 beforeAll(async () => {
@@ -65,7 +65,7 @@ describe("environments", () => {
       ).code,
     ).toBe("invalid_input");
     expect(
-      (await failure(alice.client.call(Ops.environmentsCreate, { name: "x", variables: [{ name: "BERTH_X", value: "1", secret: false }] })))
+      (await failure(alice.client.call(Ops.environmentsCreate, { name: "x", variables: [{ name: "T3CLOUD_X", value: "1", secret: false }] })))
         .code,
     ).toBe("invalid_input");
     expect(
@@ -88,8 +88,8 @@ describe("environments", () => {
     const updated = await alice.client.call(Ops.environmentsUpdate, { id: plain.id, resources: big });
     expect(updated.resources).toEqual(big);
     expect(updated.build!.id).not.toBe(plain.readyBuild!.id);
-    await harness.berth.fleet.waitForBuild(updated.build!.id);
-    const rows = await harness.berth.services.db.$client`select settings from build where id = ${updated.build!.id}`;
+    await harness.t3cloud.fleet.waitForBuild(updated.build!.id);
+    const rows = await harness.t3cloud.services.db.$client`select settings from build where id = ${updated.build!.id}`;
     expect(rows[0].settings.resources).toEqual(big);
     await alice.client.call(Ops.environmentsDelete, { id: plain.id });
   }, 60_000);
@@ -105,7 +105,7 @@ describe("environments", () => {
   });
 
   test("unknown fields are refused rather than ignored", async () => {
-    const response = await fetch(`${harness.url}/berth/v1/environments`, {
+    const response = await fetch(`${harness.url}/t3cloud/v1/environments`, {
       method: "POST",
       headers: { authorization: `Bearer ${alice.bearer}`, "content-type": "application/json" },
       body: JSON.stringify({ name: "y", organizationId: "someone-else" }),
@@ -136,7 +136,7 @@ describe("environments", () => {
 
   test("a build that prints without end keeps only the start of its log", async () => {
     const environment = await readyEnvironment(alice, "loud", { setupScript: "yes $(printf 'x%.0s' {1..1000}) | head -n 7000" });
-    const [saved] = await harness.berth.services.db.$client`
+    const [saved] = await harness.t3cloud.services.db.$client`
       select sum(length(text))::int as size, max(text) filter (where text like '%printed too much%') as notice from build_log where build_id = ${environment.readyBuild!.id}`;
     expect(saved.size).toBeGreaterThan(3_000_000);
     expect(saved.size).toBeLessThan(5_100_000);
@@ -189,14 +189,14 @@ describe("environments", () => {
     const environment = await readyEnvironment(alice, "doomed");
     await alice.client.call(Ops.environmentsDelete, { id: environment.id });
     expect((await failure(alice.client.call(Ops.environmentsGet, { id: environment.id }))).code).toBe("not_found");
-    const left = await harness.berth.services.db.$client`select count(*)::int as n from build where environment_id = ${environment.id}`;
+    const left = await harness.t3cloud.services.db.$client`select count(*)::int as n from build where environment_id = ${environment.id}`;
     expect(left[0].n).toBe(0);
   }, 60_000);
 
   test("deleting an environment while it builds still deletes the snapshot the build takes", async () => {
     const snapshots = join(harness.config.localSandboxBase, "snapshots");
-    const running = await harness.berth.services.db.$client`select id from build where status in ('queued', 'running')`;
-    for (const row of running) await harness.berth.fleet.waitForBuild(row.id);
+    const running = await harness.t3cloud.services.db.$client`select id from build where status in ('queued', 'running')`;
+    for (const row of running) await harness.t3cloud.fleet.waitForBuild(row.id);
     const before = existsSync(snapshots) ? readdirSync(snapshots).length : 0;
     const created = await alice.client.call(Ops.environmentsCreate, { name: "hasty" });
     expect(created.build?.status === "queued" || created.build?.status === "running").toBe(true);
@@ -224,7 +224,7 @@ describe("account", () => {
     const pairing = await alice.client.call(Ops.connectionsCreate, {});
     expect(pairing.pairingUrl).toBe(`${harness.url}/pair#token=${pairing.code}`);
     expect(pairing.hostedUrl).toContain(`host=${encodeURIComponent(harness.url)}`);
-    await harness.berth.services.db.$client`update pairing_token set expires_at = now() - interval '1 second'`;
+    await harness.t3cloud.services.db.$client`update pairing_token set expires_at = now() - interval '1 second'`;
     const response = await fetch(`${harness.url}/oauth/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -242,7 +242,7 @@ describe("REST surface", () => {
   test("every contract route requires an actor before it reads input or runs a handler", async () => {
     for (const operation of Ops.operations) {
       const path = operation.path.replace(/\{\w+\}/g, "probe");
-      const response = await fetch(`${harness.url}/berth/v1${path}`, { method: operation.method });
+      const response = await fetch(`${harness.url}/t3cloud/v1${path}`, { method: operation.method });
       expect(response.status, operation.id).toBe(401);
       expect(await response.json()).toMatchObject({ error: { code: "unauthenticated" } });
     }
@@ -250,22 +250,22 @@ describe("REST surface", () => {
 
   test("the router decodes path parameters once and gives them precedence over the query and body", async () => {
     const headers = { authorization: `Bearer ${alice.bearer}`, "content-type": "application/json" };
-    const endpoint = `${harness.url}/berth/v1/environments/%64efault`;
+    const endpoint = `${harness.url}/t3cloud/v1/environments/%64efault`;
     const get = await fetch(`${endpoint}?id=missing`, { headers });
     expect(await get.json()).toMatchObject({ name: "default" });
     const patch = await fetch(endpoint, { method: "PATCH", headers, body: JSON.stringify({ id: "missing", name: "default" }) });
     expect(await patch.json()).toMatchObject({ name: "default" });
-    const twice = await fetch(`${harness.url}/berth/v1/environments/%2564efault`, { headers });
+    const twice = await fetch(`${harness.url}/t3cloud/v1/environments/%2564efault`, { headers });
     expect(twice.status).toBe(404);
   });
 
   test("unknown routes and wrong methods answer with the error shape", async () => {
-    const unknown = await fetch(`${harness.url}/berth/v1/nope`, { headers: { authorization: `Bearer ${alice.bearer}` } });
+    const unknown = await fetch(`${harness.url}/t3cloud/v1/nope`, { headers: { authorization: `Bearer ${alice.bearer}` } });
     expect(unknown.status).toBe(404);
     expect(((await unknown.json()) as { error: { code: string } }).error.code).toBe("not_found");
-    const wrong = await fetch(`${harness.url}/berth/v1/environments`, { method: "PUT", headers: { authorization: `Bearer ${alice.bearer}` } });
+    const wrong = await fetch(`${harness.url}/t3cloud/v1/environments`, { method: "PUT", headers: { authorization: `Bearer ${alice.bearer}` } });
     expect(wrong.status).toBe(400);
-    const badJson = await fetch(`${harness.url}/berth/v1/environments`, {
+    const badJson = await fetch(`${harness.url}/t3cloud/v1/environments`, {
       method: "POST",
       headers: { authorization: `Bearer ${alice.bearer}`, "content-type": "application/json" },
       body: "{",
@@ -274,18 +274,18 @@ describe("REST surface", () => {
   });
 
   test("another site cannot use the session cookie", async () => {
-    const response = await fetch(`${harness.url}/berth/auth/sign-out`, {
+    const response = await fetch(`${harness.url}/t3cloud/auth/sign-out`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: "https://evil.example", cookie: alice.cookie },
       body: "{}",
     });
     expect(response.status).toBe(403);
-    const still = await fetch(`${harness.url}/berth/v1/account`, { headers: { cookie: alice.cookie } });
+    const still = await fetch(`${harness.url}/t3cloud/v1/account`, { headers: { cookie: alice.cookie } });
     expect(still.status).toBe(200);
   });
 
   test("a body over the limit is refused before anyone signs in", async () => {
-    const response = await fetch(`${harness.url}/berth/auth/sign-in/email`, {
+    const response = await fetch(`${harness.url}/t3cloud/auth/sign-in/email`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: harness.url },
       body: JSON.stringify({ email: "a@example.com", password: "x".repeat(3_000_000) }),
@@ -294,15 +294,15 @@ describe("REST surface", () => {
   });
 
   test("only the CLI can ask for a device code, and expired ones are cleared", async () => {
-    const ask = (body: object) => fetch(`${harness.url}/berth/auth/device/code`, {
+    const ask = (body: object) => fetch(`${harness.url}/t3cloud/auth/device/code`, {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     }).then((response) => response.status);
-    const db = harness.berth.services.db.$client;
-    expect(await ask({ client_id: "berth-cli" })).toBe(200);
+    const db = harness.t3cloud.services.db.$client;
+    expect(await ask({ client_id: "t3cloud-cli" })).toBe(200);
     await db`update device_code set expires_at = now() - interval '1 minute'`;
     expect(await ask({ client_id: "someone-else" })).toBe(400);
-    expect(await ask({ client_id: "berth-cli", scope: "x".repeat(1000) })).toBe(400);
-    expect(await ask({ client_id: "berth-cli" })).toBe(200);
+    expect(await ask({ client_id: "t3cloud-cli", scope: "x".repeat(1000) })).toBe(400);
+    expect(await ask({ client_id: "t3cloud-cli" })).toBe(200);
     expect((await db`select count(*)::int as total from device_code`)[0].total).toBe(1);
   });
 
@@ -315,20 +315,20 @@ describe("REST surface", () => {
 
 describe("the web UI", () => {
   test("sign-in methods are public, and UI paths fall back to index.html inside the web root", async () => {
-    const root = mkdtempSync(join(tmpdir(), "berth-web-"));
-    writeFileSync(join(root, "index.html"), "<!doctype html><title>berth ui</title>");
+    const root = mkdtempSync(join(tmpdir(), "t3cloud-web-"));
+    writeFileSync(join(root, "index.html"), "<!doctype html><title>t3cloud ui</title>");
     writeFileSync(join(root, "app.js"), "console.log(1)");
-    const web = await startHarness({ BERTH_WEB_ROOT: root });
+    const web = await startHarness({ T3CLOUD_WEB_ROOT: root });
     try {
-      expect(await (await fetch(`${web.url}/berth/sign-in-methods`)).json()).toEqual({ google: false, github: false, email: true });
-      expect(await (await fetch(`${web.url}/environments/x`)).text()).toContain("berth ui");
+      expect(await (await fetch(`${web.url}/t3cloud/sign-in-methods`)).json()).toEqual({ google: false, github: false, email: true });
+      expect(await (await fetch(`${web.url}/environments/x`)).text()).toContain("t3cloud ui");
       expect(await (await fetch(`${web.url}/app.js`)).text()).toBe("console.log(1)");
-      for (const path of ["/berth/v1", "/berth/v1/unknown", "/berth/v1/account/", "/berth/v1/Account", "/berth/v1//account"]) {
+      for (const path of ["/t3cloud/v1", "/t3cloud/v1/unknown", "/t3cloud/v1/account/", "/t3cloud/v1/Account", "/t3cloud/v1//account"]) {
         const response = await fetch(web.url + path);
         expect(response.status, path).toBe(404);
         expect(await response.json()).toMatchObject({ error: { code: "not_found" } });
       }
-      const organization = await fetch(`${web.url}/berth/auth/organization/list`);
+      const organization = await fetch(`${web.url}/t3cloud/auth/organization/list`);
       expect(organization.status).toBe(403);
       expect(await organization.json()).toMatchObject({ error: { code: "forbidden" } });
       const escape = await fetch(`${web.url}/..%2F..%2F..%2Fetc%2Fpasswd`);

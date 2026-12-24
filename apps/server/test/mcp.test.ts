@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as Effect from "effect/Effect";
-import * as Ops from "@berth/contract";
+import * as Ops from "@t3cloud/contract";
 import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
 import { startMcpOAuth } from "./fixtures/mcp-oauth.ts";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
@@ -36,11 +36,11 @@ const signIn = async (payload: { server: string; projectId?: string }) => {
   return answer("mcpGateway.signIn.complete", { ...payload, callbackUrl: provider.approve(authorizationUrl) });
 };
 const sandboxT3 = async <T>(tag: string, payload = {}) => {
-  const client = await harness.berth.fleet.clientFor(threadId);
+  const client = await harness.t3cloud.fleet.clientFor(threadId);
   return Effect.runPromise(client[tag]!(payload) as Effect.Effect<T>);
 };
 const secretsDir = async () => {
-  const [row] = await harness.berth.services.db.$client`select root from sandbox where thread_id = ${threadId}`;
+  const [row] = await harness.t3cloud.services.db.$client`select root from sandbox where thread_id = ${threadId}`;
   return join(row.root, "home/userdata/secrets");
 };
 const grants = async () => {
@@ -49,7 +49,7 @@ const grants = async () => {
 };
 
 beforeAll(async () => {
-  harness = await startHarness({ BERTH_SIGNUP: "open" });
+  harness = await startHarness({ T3CLOUD_SIGNUP: "open" });
   alice = await harness.signUp("alice@example.com");
   bob = await harness.signUp("bob@example.com");
   rpc = await openRpc(harness, (await pair(harness, alice)).token);
@@ -73,7 +73,7 @@ describe("MCP servers from T3 Code", () => {
     expect(saved.mcpServers.files!.transport.env).toEqual([
       { name: "FILES_KEY", value: "", sensitive: true, valueRedacted: true }, { name: "MODE", value: "fast", sensitive: false },
     ]);
-    const [row] = await harness.berth.services.db.$client`select settings from t3_settings`;
+    const [row] = await harness.t3cloud.services.db.$client`select settings from t3_settings`;
     expect(row.settings).not.toContain("files-mcp");
   });
 
@@ -87,7 +87,7 @@ describe("MCP servers from T3 Code", () => {
     expect(JSON.stringify(overrides)).not.toContain("private-key");
     await save({ projectSettingsOverrides: { [project]: { ...overrides, branchNamePrefix: "here" } } });
     const owner = { organizationId: (await alice.client.call(Ops.accountGet, {})).organization.id, userId: alice.userId };
-    const settings = await harness.berth.fleet.settings.read(owner);
+    const settings = await harness.t3cloud.fleet.settings.read(owner);
     expect(settings.mcpServers).toMatchObject({ docs: { transport: { env: [{ name: "DOCS_KEY", value: "files-private-key" }, {}] } } });
     expect(settings.mcpServers).not.toHaveProperty("files");
     expect(settings.projectSettingsOverrides).toMatchObject({ [project]: { mcpServers: { own: { transport: { headers: [{ value: "own-private-key" }] } } } } });
@@ -113,7 +113,7 @@ describe("MCP servers from T3 Code", () => {
     expect(failureTag(await rpc.call("mcpGateway.signIn.complete", { server: "tracker", callbackUrl }))).toBe("ProviderMcpSignInError");
     for (const server of ["docs", "keyed", "nothing"])
       expect(failureTag(await rpc.call("mcpGateway.signIn.start", { server }))).toBe("ProviderMcpSignInError");
-    const rows = await harness.berth.services.db.$client`select * from mcp_grant`;
+    const rows = await harness.t3cloud.services.db.$client`select * from mcp_grant`;
     expect(rows).toHaveLength(1);
     expect(JSON.stringify(rows)).not.toMatch(/access-token|refresh-secret|tracker/);
   }, 60_000);
@@ -165,7 +165,7 @@ describe("MCP servers from T3 Code", () => {
     writeFileSync(join(await secretsDir(), "mcp-client-oauth-theirs.bin"), "{}");
     await alice.client.call(Ops.threadsSleep, { id: threadId });
     await save({ mcpServers: { tracker: null, plain: null, off: null }, dismissedMcpSignIns: ["keyed"] });
-    expect(await harness.berth.services.db.$client`select id from mcp_grant`).toHaveLength(0);
+    expect(await harness.t3cloud.services.db.$client`select id from mcp_grant`).toHaveLength(0);
     const inside = await sandboxT3<McpSettings & { dismissedMcpSignIns: string[] }>("server.getSettings");
     expect(Object.keys(inside.mcpServers).sort()).toEqual(["agents", "docs", "keyed", "own"]);
     expect(inside.dismissedMcpSignIns).toEqual(["keyed"]);
@@ -193,11 +193,11 @@ describe("MCP servers from T3 Code", () => {
     const server = { name: "shared", transport: http(provider.url).transport } as never;
     setSystemTime(Date.now() + 61_000);
     provider.state.down = true;
-    await until(() => harness.berth.fleet.mcp.lease(owner, server).then(() => "kept", () => "failed"), (result) => result === "failed");
+    await until(() => harness.t3cloud.fleet.mcp.lease(owner, server).then(() => "kept", () => "failed"), (result) => result === "failed");
     expect((await listed()).shared!.signIn).toBe("signed-in");
     provider.state.down = false;
     provider.state.refuse = true;
-    expect(await harness.berth.fleet.mcp.lease(owner, server)).toBeNull();
+    expect(await harness.t3cloud.fleet.mcp.lease(owner, server)).toBeNull();
     setSystemTime();
     provider.state.refuse = false;
     expect((await listed()).shared!.signIn).toBe("signed-out");

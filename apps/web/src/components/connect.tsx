@@ -1,4 +1,4 @@
-import { connectionsCreate, connectionsList, type OutputOf } from "@berth/contract";
+import { connectionsCreate, connectionsList, type OutputOf } from "@t3cloud/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link2 } from "lucide-react";
 import { useEffect, useState } from "react";

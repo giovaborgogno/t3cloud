@@ -1,22 +1,22 @@
 import { describe, expect, test } from "bun:test";
-import { operations, pathParams } from "@berth/contract";
+import { operations, pathParams } from "@t3cloud/contract";
 import { allowOut, gitHosts } from "../src/core/network.ts";
 import { Outbound, isPublicAddress, secureUrl } from "../src/core/outbound.ts";
-import { cloneCommand, maskSecrets, repositoryHosts, threadIdFromPath } from "../src/core/fleet.ts";
+import { allChecked, cloneCommand, maskSecrets, repositoryHosts, threadIdFromPath } from "../src/core/fleet.ts";
 import { parseArgs, printable } from "../../cli/src/args.ts";
 import { askSandbox } from "../src/sandbox/upstream.ts";
-import { folderFromUrl } from "@berth/contract";
+import { folderFromUrl } from "@t3cloud/contract";
 import { limitFrom, templateName } from "../src/sandbox/e2b.ts";
-import { cpuChoices, diskChoices, initialResources, memoryChoices, sizeProblem } from "@berth/contract";
+import { cpuChoices, diskChoices, initialResources, memoryChoices, sizeProblem } from "@t3cloud/contract";
 import { projectIdFromPath } from "../src/core/projects.ts";
 import { storableShell } from "../src/core/shell.ts";
 import { modelProviders, normalizedPath, safePath } from "../src/gateway/rpc.ts";
-import { createBerth, isLoopback, listenAddress } from "../src/server.ts";
+import { createT3Cloud, isLoopback, listenAddress } from "../src/server.ts";
 import { readConfig } from "../src/config.ts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { patchSettings, readSparseSettings, sandboxSettings } from "../src/core/t3settings.ts";
 import { descriptor } from "../src/gateway/descriptor.ts";
-import { forBerth } from "../src/gateway/providers.ts";
+import { forT3Cloud } from "../src/gateway/providers.ts";
 import { MasterKeyMissing, Vault } from "../src/vault/vault.ts";
 
 describe("vault", () => {
@@ -98,17 +98,17 @@ describe("addresses t3cloud calls for a user", () => {
 
 describe("paths", () => {
   test("a thread id is read only from a thread workspace", () => {
-    expect(threadIdFromPath("/berth/t/abc-1/workspace/repo/src")).toBe("abc-1");
-    expect(threadIdFromPath("/berth/t/abc-1/workspace")).toBe("abc-1");
-    expect(threadIdFromPath("/berth/t/abc-1/home")).toBeNull();
+    expect(threadIdFromPath("/t3cloud/t/abc-1/workspace/repo/src")).toBe("abc-1");
+    expect(threadIdFromPath("/t3cloud/t/abc-1/workspace")).toBe("abc-1");
+    expect(threadIdFromPath("/t3cloud/t/abc-1/home")).toBeNull();
     expect(threadIdFromPath("/etc/passwd")).toBeNull();
   });
 
   test("project roots and unsafe paths", () => {
-    expect(projectIdFromPath("/berth/p/p1")).toBe("p1");
-    expect(projectIdFromPath("/berth/p/p1/x")).toBe("p1");
-    expect(projectIdFromPath("/berth/px")).toBeNull();
-    expect(safePath("/berth/t/a/workspace/../../b")).toBe(false);
+    expect(projectIdFromPath("/t3cloud/p/p1")).toBe("p1");
+    expect(projectIdFromPath("/t3cloud/p/p1/x")).toBe("p1");
+    expect(projectIdFromPath("/t3cloud/px")).toBeNull();
+    expect(safePath("/t3cloud/t/a/workspace/../../b")).toBe(false);
     expect(safePath("relative")).toBe(false);
     expect(safePath("/a/./b")).toBe(false);
     expect(safePath("/a/b")).toBe(true);
@@ -125,11 +125,11 @@ describe("sandbox size", () => {
 
 
   test("each size and recipe gets its own E2B template", () => {
-    const small = templateName("berth-t3-0-1-16", { cpus: 2, memoryGb: 4, diskGb: 10 });
-    const large = templateName("berth-t3-0-1-16", { cpus: 8, memoryGb: 8, diskGb: 25 });
+    const small = templateName("t3cloud-t3-0-1-16", { cpus: 2, memoryGb: 4, diskGb: 10 });
+    const large = templateName("t3cloud-t3-0-1-16", { cpus: 8, memoryGb: 8, diskGb: 25 });
     expect(small).not.toBe(large);
-    expect(small).not.toBe("berth-t3-0-1-16");
-    expect(large).toMatch(/^berth-t3-0-1-16-.*8cpu-8gb-25gbdisk$/);
+    expect(small).not.toBe("t3cloud-t3-0-1-16");
+    expect(large).toMatch(/^t3cloud-t3-0-1-16-.*8cpu-8gb-25gbdisk$/);
   });
 
   test("the size choices follow the E2B team's limits, and memory follows the vCPUs", () => {
@@ -184,6 +184,14 @@ describe("from the review", () => {
       .toEqual({ positionals: ["environments", "get", "default"], flags: { json: true, org: "o1" } });
   });
 
+  test("a build waits until T3 Code has looked at every agent it offers", () => {
+    const codex = { instanceId: "codex", installed: true, status: "error" };
+    expect(allChecked([], ["codex"])).toBe(false);
+    expect(allChecked([{ instanceId: "codex", installed: false, status: "warning" }], ["codex"])).toBe(false);
+    expect(allChecked([codex], ["codex", "claudeAgent"])).toBe(false);
+    expect(allChecked([codex, { instanceId: "claudeAgent", installed: false, status: "error" }], ["codex", "claudeAgent"])).toBe(true);
+  });
+
   test("a sandbox cannot send the server to another address", async () => {
     let inside = 0;
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch(request) {
@@ -201,15 +209,15 @@ describe("from the review", () => {
 
   test("a development server only answers this machine", () => {
     const at = (env: Record<string, string>) => listenAddress(readConfig(env));
-    expect(at({ BERTH_DEV_LOGIN: "1" })).toBe("127.0.0.1");
-    expect(at({ BERTH_SANDBOX: "local" })).toBe("127.0.0.1");
+    expect(at({ T3CLOUD_DEV_LOGIN: "1" })).toBe("127.0.0.1");
+    expect(at({ T3CLOUD_SANDBOX: "local" })).toBe("127.0.0.1");
     expect(at({})).toBe("0.0.0.0");
   });
 
   test("the client's address comes from the proxy only where one is known", () => {
     expect(readConfig({}).clientIpHeader).toBeNull();
     expect(readConfig({ RAILWAY_ENVIRONMENT_ID: "one" }).clientIpHeader).toBe("x-real-ip");
-    expect(readConfig({ RAILWAY_ENVIRONMENT_ID: "one", BERTH_CLIENT_IP_HEADER: "cf-connecting-ip" }).clientIpHeader).toBe("cf-connecting-ip");
+    expect(readConfig({ RAILWAY_ENVIRONMENT_ID: "one", T3CLOUD_CLIENT_IP_HEADER: "cf-connecting-ip" }).clientIpHeader).toBe("cf-connecting-ip");
   });
 
   test("a build log cannot control the terminal that prints it", () => {
@@ -223,40 +231,40 @@ describe("from the review", () => {
   });
 
   test("paths are normalized before they are remembered", () => {
-    expect(normalizedPath("/berth//t///x/")).toBe("/berth/t/x");
+    expect(normalizedPath("/t3cloud//t///x/")).toBe("/t3cloud/t/x");
     expect(normalizedPath("/")).toBe("/");
   });
 
   test("local sandboxes refuse to start on a public URL", async () => {
     expect(isLoopback("http://localhost:8787")).toBe(true);
     expect(isLoopback("http://127.0.0.1:1")).toBe(true);
-    expect(isLoopback("https://berth.example.com")).toBe(false);
+    expect(isLoopback("https://t3cloud.example.com")).toBe(false);
     const config = readConfig({
-      BERTH_URL: "https://berth.example.com",
-      BERTH_SANDBOX: "local",
-      BERTH_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
+      T3CLOUD_URL: "https://t3cloud.example.com",
+      T3CLOUD_SANDBOX: "local",
+      T3CLOUD_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
     });
-    await expect(createBerth(config)).rejects.toThrow(/localhost/);
+    await expect(createT3Cloud(config)).rejects.toThrow(/localhost/);
   });
 
   test("development email sign-in refuses to start on a public URL", async () => {
     const config = readConfig({
-      BERTH_URL: "https://berth.example.com",
-      BERTH_DEV_LOGIN: "1",
-      BERTH_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
+      T3CLOUD_URL: "https://t3cloud.example.com",
+      T3CLOUD_DEV_LOGIN: "1",
+      T3CLOUD_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
     });
-    await expect(createBerth(config)).rejects.toThrow(/BERTH_DEV_LOGIN=1.*localhost/);
+    await expect(createT3Cloud(config)).rejects.toThrow(/T3CLOUD_DEV_LOGIN=1.*localhost/);
   });
 
   test("password sign-in refuses to start without a closed allowlist", async () => {
     const env = {
-      BERTH_URL: "https://berth.example.com",
-      BERTH_PASSWORD_LOGIN: "1",
-      BERTH_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
+      T3CLOUD_URL: "https://t3cloud.example.com",
+      T3CLOUD_PASSWORD_LOGIN: "1",
+      T3CLOUD_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
     };
-    await expect(createBerth(readConfig(env))).rejects.toThrow(/BERTH_ALLOWED_EMAILS/);
-    await expect(createBerth(readConfig({ ...env, BERTH_ALLOWED_EMAILS: "owner@example.com", BERTH_SIGNUP: "open" })))
-      .rejects.toThrow(/BERTH_SIGNUP=closed/);
+    await expect(createT3Cloud(readConfig(env))).rejects.toThrow(/T3CLOUD_ALLOWED_EMAILS/);
+    await expect(createT3Cloud(readConfig({ ...env, T3CLOUD_ALLOWED_EMAILS: "owner@example.com", T3CLOUD_SIGNUP: "open" })))
+      .rejects.toThrow(/T3CLOUD_SIGNUP=closed/);
   });
 });
 
@@ -272,7 +280,7 @@ describe("providers", () => {
 });
 
 describe("thread shells", () => {
-  test("berth keeps no message, error or run content", () => {
+  test("t3cloud keeps no message, error or run content", () => {
     const stored = storableShell({
       id: "t",
       projectId: "p",
@@ -335,14 +343,14 @@ describe("T3 Code settings", () => {
       instanceId: "codex", displayName: "Codex", installed: true, status: "error", auth: { status: "unauthenticated" },
       message: "Sign in from Codex's provider settings", setup: { canAuthenticate: true, canInstall: true },
     };
-    const shown = forBerth(readConfig({ BERTH_URL: "https://berth.example" }), signedOut);
-    expect(shown).toMatchObject({ status: "warning", message: "Codex has no account in t3cloud yet. Connect one at https://berth.example/credentials." });
+    const shown = forT3Cloud(readConfig({ T3CLOUD_URL: "https://t3cloud.example" }), signedOut);
+    expect(shown).toMatchObject({ status: "warning", message: "Codex has no account in t3cloud yet. Connect one at https://t3cloud.example/credentials." });
     expect(shown).not.toHaveProperty("setup");
     const ready = { ...signedOut, status: "ready", auth: { status: "authenticated" }, message: undefined };
-    expect(forBerth(readConfig({}), ready)).toMatchObject({ status: "ready", message: undefined });
+    expect(forT3Cloud(readConfig({}), ready)).toMatchObject({ status: "ready", message: undefined });
   });
 
-  test("berth names a T3 release, so a nightly client does not ask to update it every day", () => {
+  test("t3cloud names a T3 release, so a nightly client does not ask to update it every day", () => {
     expect(descriptor(readConfig({})).serverVersion).toMatch(/^\d+\.\d+\.\d+$/);
   });
 });

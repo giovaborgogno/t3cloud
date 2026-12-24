@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
-import type { Database } from "@berth/db";
-import { organizationKey } from "@berth/db/schema";
+import type { Database } from "@t3cloud/db";
+import { organizationKey } from "@t3cloud/db/schema";
 import type { OrganizationCipher, Vault } from "../vault/vault.ts";
 
 export class Keys {

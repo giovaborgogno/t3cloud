@@ -1,5 +1,5 @@
 {
-  "name": "@berth/db",
+  "name": "@t3cloud/db",
   "private": true,
   "type": "module",
   "exports": {
@@ -10,7 +10,7 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
-    "@berth/contract": "workspace:*",
+    "@t3cloud/contract": "workspace:*",
     "drizzle-orm": "1.0.0-rc.6"
   },
   "devDependencies": {

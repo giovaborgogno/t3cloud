@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import * as Schema from "effect/Schema";
-import { BerthError, ProviderKinds } from "@berth/contract";
-import * as schema from "@berth/db/schema";
+import { T3CloudError, ProviderKinds } from "@t3cloud/contract";
+import * as schema from "@t3cloud/db/schema";
 import {
   DEFAULT_SERVER_SETTINGS,
   ServerSettings,
@@ -20,7 +20,7 @@ type Owner = { organizationId: string; userId: string };
 type Overrides = Record<string, unknown>;
 
 const MAX_SETTINGS_BYTES = 512 * 1024;
-const BERTH_SCOPES = new Set(["providers:manage", "access:write"]);
+const T3CLOUD_SCOPES = new Set(["providers:manage", "access:write"]);
 
 const HOST_KEYS = [
   "cloudSpeechCredentials",
@@ -66,11 +66,11 @@ function withoutInOverrides(overrides: Readonly<Record<string, object | null>>, 
   return Object.fromEntries(Object.entries(overrides).map(([id, entry]) => [id, entry && without(entry, keys)]));
 }
 
-export function berthOwned(patch: ServerSettingsPatch) {
+export function t3cloudOwned(patch: ServerSettingsPatch) {
   const rest = without(patch, MCP_KEYS) as ServerSettingsPatch;
   const overrides = rest.projectSettingsOverrides && withoutInOverrides(rest.projectSettingsOverrides, MCP_KEYS);
   return requiredScopesForServerSettingsPatch({ ...rest, ...(overrides ? { projectSettingsOverrides: overrides } : {}) } as ServerSettingsPatch)
-    .some((scope) => BERTH_SCOPES.has(scope));
+    .some((scope) => T3CLOUD_SCOPES.has(scope));
 }
 
 export function changesMcpServers(patch: ServerSettingsPatch) {
@@ -137,7 +137,7 @@ export class T3Settings {
       const [row] = await tx.select({ settings: schema.t3Settings.settings }).from(schema.t3Settings).where(ownedBy(owner)).for("update");
       const next = patchSettings(await this.open(owner, row?.settings), patch);
       const plain = JSON.stringify(encodeSparseServerSettings(next));
-      if (plain.length > MAX_SETTINGS_BYTES) throw new BerthError("invalid_input", "These T3 Code settings are too large to save.");
+      if (plain.length > MAX_SETTINGS_BYTES) throw new T3CloudError("invalid_input", "These T3 Code settings are too large to save.");
       await tx.update(schema.t3Settings)
         .set({ settings: cipher.seal(plain, purpose.t3Settings(owner)), updatedAt: new Date() })
         .where(ownedBy(owner));

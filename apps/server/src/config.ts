@@ -32,39 +32,39 @@ const pair = (id: string | undefined, secret: string | undefined) =>
 
 export function readConfig(env: Record<string, string | undefined> = process.env): Config {
   const port = Number(env.PORT ?? 8787);
-  const githubAppVisibility = env.BERTH_GITHUB_APP_VISIBILITY?.trim() || "private";
+  const githubAppVisibility = env.T3CLOUD_GITHUB_APP_VISIBILITY?.trim() || "private";
   if (githubAppVisibility !== "public" && githubAppVisibility !== "private")
-    throw new Error("BERTH_GITHUB_APP_VISIBILITY must be private or public.");
+    throw new Error("T3CLOUD_GITHUB_APP_VISIBILITY must be private or public.");
   const [appClientId, appClientSecret, appPrivateKey] = [
-    env.BERTH_GITHUB_APP_CLIENT_ID, env.BERTH_GITHUB_APP_CLIENT_SECRET, env.BERTH_GITHUB_APP_PRIVATE_KEY,
+    env.T3CLOUD_GITHUB_APP_CLIENT_ID, env.T3CLOUD_GITHUB_APP_CLIENT_SECRET, env.T3CLOUD_GITHUB_APP_PRIVATE_KEY,
   ].map((value) => value?.trim() || undefined);
   if ((appClientId || appClientSecret || appPrivateKey) && !(appClientId && appClientSecret && appPrivateKey))
-    throw new Error("Set BERTH_GITHUB_APP_CLIENT_ID, BERTH_GITHUB_APP_CLIENT_SECRET and BERTH_GITHUB_APP_PRIVATE_KEY together.");
+    throw new Error("Set T3CLOUD_GITHUB_APP_CLIENT_ID, T3CLOUD_GITHUB_APP_CLIENT_SECRET and T3CLOUD_GITHUB_APP_PRIVATE_KEY together.");
   return {
     githubAppVisibility,
     githubApp: appClientId && appClientSecret && appPrivateKey
       ? { clientId: appClientId, clientSecret: appClientSecret, privateKey: appPrivateKey.replaceAll("\\n", "\n") }
       : null,
     port,
-    publicUrl: (env.BERTH_URL ?? `http://localhost:${port}`).replace(/\/+$/, ""),
-    databaseUrl: env.DATABASE_URL ?? "postgres://berth:berth@127.0.0.1:5433/berth",
-    masterKey: env.BERTH_MASTER_KEY,
-    signup: env.BERTH_SIGNUP === "open" ? "open" : "closed",
-    allowedEmails: (env.BERTH_ALLOWED_EMAILS ?? "")
+    publicUrl: (env.T3CLOUD_URL ?? `http://localhost:${port}`).replace(/\/+$/, ""),
+    databaseUrl: env.DATABASE_URL ?? "postgres://t3cloud:t3cloud@127.0.0.1:5433/t3cloud",
+    masterKey: env.T3CLOUD_MASTER_KEY,
+    signup: env.T3CLOUD_SIGNUP === "open" ? "open" : "closed",
+    allowedEmails: (env.T3CLOUD_ALLOWED_EMAILS ?? "")
       .split(",")
       .map((email) => email.trim().toLowerCase())
       .filter(Boolean),
-    devLogin: env.BERTH_DEV_LOGIN === "1",
-    passwordLogin: env.BERTH_PASSWORD_LOGIN === "1",
+    devLogin: env.T3CLOUD_DEV_LOGIN === "1",
+    passwordLogin: env.T3CLOUD_PASSWORD_LOGIN === "1",
     google: pair(env.GOOGLE_CLIENT_ID, env.GOOGLE_CLIENT_SECRET),
     github: pair(env.GITHUB_CLIENT_ID, env.GITHUB_CLIENT_SECRET),
-    sandboxProvider: env.BERTH_SANDBOX === "local" ? "local" : "e2b",
-    personalProviders: env.BERTH_PERSONAL_PROVIDERS === "1",
+    sandboxProvider: env.T3CLOUD_SANDBOX === "local" ? "local" : "e2b",
+    personalProviders: env.T3CLOUD_PERSONAL_PROVIDERS === "1",
     deploymentE2bKey: env.E2B_API_KEY || null,
-    e2bTemplate: env.BERTH_E2B_TEMPLATE ?? `berth-t3-${T3_VERSION.replace(/[^a-z0-9]+/g, "-")}`,
-    localSandboxBase: env.BERTH_LOCAL_SANDBOX_DIR ?? "/tmp/berth-local-sandboxes",
+    e2bTemplate: env.T3CLOUD_E2B_TEMPLATE ?? `t3cloud-t3-${T3_VERSION.replace(/[^a-z0-9]+/g, "-")}`,
+    localSandboxBase: env.T3CLOUD_LOCAL_SANDBOX_DIR ?? "/tmp/t3cloud-local-sandboxes",
     t3Version: T3_VERSION,
-    webRoot: env.BERTH_WEB_ROOT ?? (existsSync(BUILT_WEB) ? BUILT_WEB : null),
-    clientIpHeader: env.BERTH_CLIENT_IP_HEADER?.trim() || (env.RAILWAY_ENVIRONMENT_ID ? "x-real-ip" : null),
+    webRoot: env.T3CLOUD_WEB_ROOT ?? (existsSync(BUILT_WEB) ? BUILT_WEB : null),
+    clientIpHeader: env.T3CLOUD_CLIENT_IP_HEADER?.trim() || (env.RAILWAY_ENVIRONMENT_ID ? "x-real-ip" : null),
   };
 }

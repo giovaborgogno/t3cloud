@@ -1,6 +1,6 @@
-import { BerthError, type InputOf, type OutputOf, type providersAuth } from "@berth/contract";
+import { T3CloudError, type InputOf, type OutputOf, type providersAuth } from "@t3cloud/contract";
 import { and, eq } from "drizzle-orm";
-import { environment, providerAccount } from "@berth/db/schema";
+import { environment, providerAccount } from "@t3cloud/db/schema";
 import { execOk, installScripts, launcherProfile, replaceSecretFile } from "../sandbox/commands.ts";
 import type { SandboxAccount } from "../sandbox/provider.ts";
 import { shellQuote } from "../sandbox/upstream.ts";
@@ -22,19 +22,19 @@ const wrapper = Bun.file(new URL("../sandbox/agents/codex.mjs", import.meta.url)
 const owned = ({ organizationId, userId }: Owner) =>
   and(eq(providerAccount.organizationId, organizationId), eq(providerAccount.userId, userId));
 const queueKey = (owner: Owner, provider: Request["provider"]) => JSON.stringify([owner.organizationId, owner.userId, provider]);
-const unavailable = () => new BerthError("provider_error", "Provider sign-in failed. Check your CLI installation or reconnect in Credentials.");
+const unavailable = () => new T3CloudError("provider_error", "Provider sign-in failed. Check your CLI installation or reconnect in Credentials.");
 const refreshMargin = 5 * 60_000;
 const discoveryRetryMs = 10 * 60_000;
 
 const CODEX_LAUNCHER = [
   "#!/bin/sh",
   'dir=$(dirname "$0")',
-  'if [ ! -r "$dir/lease" ]; then exec "$BERTH_CODEX" "$@"; fi',
+  'if [ ! -r "$dir/lease" ]; then exec "$T3CLOUD_CODEX" "$@"; fi',
   "unset OPENAI_API_KEY",
   'case " $* " in',
-  '  *" --help "*) exec "$BERTH_CODEX" "$@" ;;',
-  '  *" app-server "*) exec node "$dir/codex.mjs" "$BERTH_CODEX" "$@" ;;',
-  '  *) exec "$BERTH_CODEX" "$@" ;;',
+  '  *" --help "*) exec "$T3CLOUD_CODEX" "$@" ;;',
+  '  *" app-server "*) exec node "$dir/codex.mjs" "$T3CLOUD_CODEX" "$@" ;;',
+  '  *) exec "$T3CLOUD_CODEX" "$@" ;;',
   "esac",
 ].join("\n");
 
@@ -44,7 +44,7 @@ const CLAUDE_LAUNCHER = [
   'if [ -r "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" ]; then',
   "  unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN",
   "fi",
-  'exec "$BERTH_CLAUDE" "$@"',
+  'exec "$T3CLOUD_CLAUDE" "$@"',
 ].join("\n");
 
 const CLAUDE_CREDENTIALS = 'file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"';
@@ -83,7 +83,7 @@ export class PersonalProviders {
   }
 
   async list(actor: Actor) {
-    if (actor.via === "api-key") throw new BerthError("forbidden", "Sign in to manage provider accounts.");
+    if (actor.via === "api-key") throw new T3CloudError("forbidden", "Sign in to manage provider accounts.");
     if (!this.svc.config.personalProviders) return { enabled: false, connected: [] };
     const rows = await this.svc.db.select({ provider: providerAccount.provider }).from(providerAccount).where(owned(actor));
     return { enabled: true, connected: rows.map((row) => row.provider) };
@@ -126,10 +126,10 @@ export class PersonalProviders {
 
   async auth(actor: Actor, input: Request): Promise<State> {
     if (!this.svc.config.personalProviders || actor.via === "api-key")
-      throw new BerthError("forbidden", "Personal sign-in requires a personal session on a private t3cloud.");
+      throw new T3CloudError("forbidden", "Personal sign-in requires a personal session on a private t3cloud.");
     const needsFlow = input.action === "complete" || input.action === "poll" || input.action === "cancel";
     if (needsFlow !== Boolean(input.flowId) || (input.code !== undefined && input.action !== "complete"))
-      throw new BerthError("invalid_input", "Invalid sign-in parameters.");
+      throw new T3CloudError("invalid_input", "Invalid sign-in parameters.");
     const key = queueKey(actor, input.provider);
     const state = await this.queue.run(key, async () => {
       const flow = this.flows.get(key);
@@ -144,14 +144,14 @@ export class PersonalProviders {
         if (flow) this.discard(key, flow);
         return this.start(actor, key, input.provider);
       }
-      if (!flow || input.flowId !== flow.id) throw new BerthError("not_found", "No such sign-in.");
+      if (!flow || input.flowId !== flow.id) throw new T3CloudError("not_found", "No such sign-in.");
       if (input.action === "cancel" || flow.login.expiresAt <= Date.now()) {
         this.discard(key, flow);
         return { phase: "cancelled" } as State;
       }
       return this.advance(key, flow, input);
     }).catch((error) => {
-      if (error instanceof BerthError) throw error;
+      if (error instanceof T3CloudError) throw error;
       throw unavailable();
     });
     if (state.phase === "unauthenticated" || state.phase === "succeeded") await this.notify(actor, true);

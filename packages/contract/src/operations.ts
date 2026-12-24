@@ -69,7 +69,7 @@ export const apiKeysCreate = operation({
   id: "apiKeys.create",
   summary: "Create a personal API key",
   description:
-    "Creates an API key that acts as you in this organization. Use it as BERTH_API_KEY for the CLI and t3cloud mcp. The key is returned once.",
+    "Creates an API key that acts as you in this organization. Use it as T3CLOUD_API_KEY for the CLI and t3cloud mcp. The key is returned once.",
   method: "POST",
   path: "/api-keys",
   input: Schema.Struct({ name: Name }),

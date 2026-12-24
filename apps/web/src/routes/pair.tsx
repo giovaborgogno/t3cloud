@@ -1,4 +1,4 @@
-import { hostedPairingUrl } from "@berth/contract";
+import { hostedPairingUrl } from "@t3cloud/contract";
 import { useMemo } from "react";
 import { PairingActions } from "../components/pairing-actions.tsx";
 import { AuthLayout } from "./auth-layout.tsx";

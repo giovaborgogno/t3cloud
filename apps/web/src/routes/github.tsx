@@ -1,4 +1,4 @@
-import { githubAuth, githubStatus } from "@berth/contract";
+import { githubAuth, githubStatus } from "@t3cloud/contract";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button.tsx";
 import { Loading, ErrorState } from "../components/ui/states.tsx";

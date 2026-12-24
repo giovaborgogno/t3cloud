@@ -1,4 +1,4 @@
-import type { BuildSummary, SandboxState } from "@berth/contract";
+import type { BuildSummary, SandboxState } from "@t3cloud/contract";
 import type { Tone } from "../components/ui/status.tsx";
 
 type Build = (typeof BuildSummary)["Type"];

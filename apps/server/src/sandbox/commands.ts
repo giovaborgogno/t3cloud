@@ -41,5 +41,5 @@ export async function replaceSecretFile(
 }
 
 export const launcherProfile = (dir: string, binaries: readonly string[]) =>
-  binaries.map((name) => `export BERTH_${name.toUpperCase()}="$(command -v ${name})"\n`).join("") +
+  binaries.map((name) => `export T3CLOUD_${name.toUpperCase()}="$(command -v ${name})"\n`).join("") +
   `export PATH=${shellQuote(dir)}:"$PATH"\n`;

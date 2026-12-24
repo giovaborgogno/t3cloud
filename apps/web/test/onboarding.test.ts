@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type BuildSummary, EnvironmentSummary } from "@berth/contract";
+import { type BuildSummary, EnvironmentSummary } from "@t3cloud/contract";
 import * as Schema from "effect/Schema";
 import { agents, isDefaultEnvironment, isFirstEnvironment, setupStage } from "../src/lib/onboarding.ts";
 

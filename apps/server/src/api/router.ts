@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
-import { BerthError, jsonCodec, operations, type AnyOperation, type InputOf, type Permission } from "@berth/contract";
+import { T3CloudError, jsonCodec, operations, type AnyOperation, type InputOf, type Permission } from "@t3cloud/contract";
 import { resolveActor } from "../auth/actor.ts";
 import type { Auth } from "../auth/auth.ts";
 import type { Services } from "../core/services.ts";
@@ -18,9 +18,9 @@ const ROLE_PERMISSIONS: Record<string, readonly Permission[]> = {
 type Params = Readonly<Record<string, string | undefined>>;
 
 function errorResponse(error: unknown) {
-  if (error instanceof BerthError) return HttpServerResponse.jsonUnsafe(error.toBody(), { status: error.status });
+  if (error instanceof T3CloudError) return HttpServerResponse.jsonUnsafe(error.toBody(), { status: error.status });
   console.error("[t3cloud] request failed", error);
-  return HttpServerResponse.jsonUnsafe(new BerthError("internal", "Something went wrong on the server.").toBody(), { status: 500 });
+  return HttpServerResponse.jsonUnsafe(new T3CloudError("internal", "Something went wrong on the server.").toBody(), { status: 500 });
 }
 
 export function apiRoutes(svc: Services, auth: Auth, usecases: UseCases) {
@@ -30,7 +30,7 @@ export function apiRoutes(svc: Services, auth: Auth, usecases: UseCases) {
     if (request.method !== "GET") refuseCrossSite(request, svc.config.publicUrl);
     const actor = await resolveActor(auth, svc.db, request);
     const allowed = ROLE_PERMISSIONS[actor.role] ?? [];
-    if (!allowed.includes(op.permission)) throw new BerthError("forbidden", `This needs the ${op.permission} permission.`);
+    if (!allowed.includes(op.permission)) throw new T3CloudError("forbidden", `This needs the ${op.permission} permission.`);
     const input = await decodeInput(op, request, params);
     const output = await handlers[op.id](actor, input);
     const encoded = Schema.encodeUnknownSync(jsonCodec(op.output))(output);
@@ -39,16 +39,16 @@ export function apiRoutes(svc: Services, auth: Auth, usecases: UseCases) {
 
   const paths = Map.groupBy(operations, (op) => op.path);
   const routes = Array.from(paths, ([path, group]) =>
-    HttpRouter.route("*", `/berth/v1${path.replace(/\{(\w+)\}/g, ":$1")}`, (request) =>
+    HttpRouter.route("*", `/t3cloud/v1${path.replace(/\{(\w+)\}/g, ":$1")}`, (request) =>
       Effect.gen(function* () {
         const op = group.find((candidate) => candidate.method === request.method);
-        if (!op) return errorResponse(new BerthError("invalid_input", "Method not allowed."));
+        if (!op) return errorResponse(new T3CloudError("invalid_input", "Method not allowed."));
         const params = yield* HttpRouter.params;
         return yield* Effect.promise(() => execute(op, request.source as Request, params).catch(errorResponse));
       }),
     ),
   );
-  return [...routes, HttpRouter.route("*", "/berth/v1/*", errorResponse(new BerthError("not_found", "No such operation.")))];
+  return [...routes, HttpRouter.route("*", "/t3cloud/v1/*", errorResponse(new T3CloudError("not_found", "No such operation.")))];
 }
 
 function parseValue(value: string) {
@@ -72,19 +72,19 @@ async function decodeInput<Op extends AnyOperation>(op: Op, request: Request, pa
     }
   } else {
     const text = await request.text();
-    if (text.length > 1_000_000) throw new BerthError("invalid_input", "The request body is too large.");
+    if (text.length > 1_000_000) throw new T3CloudError("invalid_input", "The request body is too large.");
     let body: unknown;
     try {
       body = text ? JSON.parse(text) : {};
     } catch {
-      throw new BerthError("invalid_input", "The body is not valid JSON.");
+      throw new T3CloudError("invalid_input", "The body is not valid JSON.");
     }
     if (typeof body !== "object" || body === null || Array.isArray(body))
-      throw new BerthError("invalid_input", "The body must be a JSON object.");
+      throw new T3CloudError("invalid_input", "The body must be a JSON object.");
     decoded = decode({ ...body, ...params });
   }
   if (decoded._tag === "Failure")
-    throw new BerthError("invalid_input", String(decoded.cause).replace(/^SchemaError\(/, "").replace(/\)$/, "").slice(0, 1000));
+    throw new T3CloudError("invalid_input", String(decoded.cause).replace(/^SchemaError\(/, "").replace(/\)$/, "").slice(0, 1000));
   return decoded.value as InputOf<Op>;
 }
 
@@ -94,7 +94,7 @@ function refuseCrossSite(request: Request, publicUrl: string) {
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
   const sameOrigin = origin !== null ? origin === new URL(publicUrl).origin : site === "same-origin";
-  if (!sameOrigin) throw new BerthError("forbidden", "berth refuses requests from other sites.");
+  if (!sameOrigin) throw new T3CloudError("forbidden", "t3cloud refuses requests from other sites.");
   if (request.method !== "DELETE" && !(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json"))
-    throw new BerthError("invalid_input", "Send JSON with content-type application/json.");
+    throw new T3CloudError("invalid_input", "Send JSON with content-type application/json.");
 }

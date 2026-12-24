@@ -1,4 +1,4 @@
-import { credentialsDelete, credentialsList, repositoriesAvailable, providersAuth, providersList, type InputOf } from "@berth/contract";
+import { credentialsDelete, credentialsList, repositoriesAvailable, providersAuth, providersList, type InputOf } from "@t3cloud/contract";
 import { GitHubAccount } from "../components/github.tsx";
 import { SignInDialog } from "../components/provider-sign-in.tsx";
 import { providerLabels } from "../lib/draft.ts";

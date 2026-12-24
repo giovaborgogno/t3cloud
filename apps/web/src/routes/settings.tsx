@@ -9,7 +9,7 @@ import {
   connectionsList,
   connectionsRevoke,
   Name,
-} from "@berth/contract";
+} from "@t3cloud/contract";
 import { Plus, TriangleAlert } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ConnectButton } from "../components/connect.tsx";
@@ -134,7 +134,7 @@ function ApiKeys() {
     <Card>
       <CardHeader
         title="API keys"
-        description="Keys act as you in this organization, for the CLI (BERTH_API_KEY), the API and t3cloud mcp."
+        description="Keys act as you in this organization, for the CLI (T3CLOUD_API_KEY), the API and t3cloud mcp."
         action={
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus />

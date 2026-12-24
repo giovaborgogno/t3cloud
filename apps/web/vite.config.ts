@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-const berth = process.env.BERTH_DEV_TARGET ?? "http://localhost:8787";
+const t3cloud = process.env.T3CLOUD_DEV_TARGET ?? "http://localhost:8787";
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -10,12 +10,12 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      "/berth": {
-        target: berth,
+      "/t3cloud": {
+        target: t3cloud,
         changeOrigin: true,
         configure: (proxy) => {
           proxy.on("proxyReq", (request) => {
-            if (request.getHeader("origin")) request.setHeader("origin", berth);
+            if (request.getHeader("origin")) request.setHeader("origin", t3cloud);
           });
         },
       },

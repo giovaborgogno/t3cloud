@@ -1,4 +1,4 @@
-import { providersAuth, providersList, type InputOf, type OutputOf } from "@berth/contract";
+import { providersAuth, providersList, type InputOf, type OutputOf } from "@t3cloud/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Check, CheckCircle2, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

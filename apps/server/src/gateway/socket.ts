@@ -29,7 +29,7 @@ const reject = (status: number, body: unknown) =>
 export function socketRoute(gateway: Gateway, http: T3Http) {
   return Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const url = new URL(request.url, "http://berth");
+    const url = new URL(request.url, "http://t3cloud");
     if (url.searchParams.get("orchestrationProtocol") !== "2")
       return reject(426, { ...PROTOCOL_INCOMPATIBLE, message: "t3cloud speaks T3 orchestration protocol 2." });
     const ticket = url.searchParams.get("wsTicket");

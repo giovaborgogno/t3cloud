@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as Ops from "@berth/contract";
-import { operations } from "@berth/contract";
+import * as Ops from "@t3cloud/contract";
+import { operations } from "@t3cloud/contract";
 import { startHarness, type Harness, type Member } from "./harness.ts";
 
 const CLI = new URL("../../cli/src/main.ts", import.meta.url).pathname;
@@ -11,11 +11,11 @@ const CLI = new URL("../../cli/src/main.ts", import.meta.url).pathname;
 let harness: Harness;
 let alice: Member;
 let apiKey: string;
-const home = mkdtempSync(join(tmpdir(), "berth-cli-"));
+const home = mkdtempSync(join(tmpdir(), "t3cloud-cli-"));
 
-async function berth(args: string[], env: Record<string, string> = {}, stdin?: string) {
+async function t3cloud(args: string[], env: Record<string, string> = {}, stdin?: string) {
   const proc = Bun.spawn(["bun", CLI, ...args], {
-    env: { PATH: process.env.PATH!, HOME: home, XDG_CONFIG_HOME: join(home, "config"), BERTH_URL: harness.url, ...env },
+    env: { PATH: process.env.PATH!, HOME: home, XDG_CONFIG_HOME: join(home, "config"), T3CLOUD_URL: harness.url, ...env },
     stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
     stdout: "pipe",
     stderr: "pipe",
@@ -36,50 +36,50 @@ afterAll(async () => {
 
 describe("t3cloud CLI", () => {
   test("help lists every operation", async () => {
-    const result = await berth(["help"]);
+    const result = await t3cloud(["help"]);
     expect(result.code).toBe(0);
     for (const op of operations) expect(result.stdout).toContain(op.summary);
   });
 
   test("without credentials it says how to sign in", async () => {
-    const result = await berth(["environments", "list"]);
+    const result = await t3cloud(["environments", "list"]);
     expect(result.code).toBe(3);
     expect(result.stderr).toContain("t3cloud login");
   });
 
   test("an API key runs commands and prints JSON", async () => {
-    const env = { BERTH_API_KEY: apiKey };
-    const created = await berth(
+    const env = { T3CLOUD_API_KEY: apiKey };
+    const created = await t3cloud(
       ["environments", "create", "--name", "cli-env", "--setup-script", "echo hi", "--variables", '[{"name":"A","value":"1","secret":false}]'],
       env,
     );
     expect(created.stderr).toBe("");
     expect(created.code).toBe(0);
     expect(JSON.parse(created.stdout).name).toBe("cli-env");
-    const listed = JSON.parse((await berth(["environments", "list", "--json"], env)).stdout) as Array<{ name: string }>;
+    const listed = JSON.parse((await t3cloud(["environments", "list", "--json"], env)).stdout) as Array<{ name: string }>;
     expect(listed.map((environment) => environment.name)).toEqual(["default", "cli-env"]);
-    const got = JSON.parse((await berth(["environments", "get", "cli-env"], env)).stdout);
+    const got = JSON.parse((await t3cloud(["environments", "get", "cli-env"], env)).stdout);
     expect(got.variables).toEqual([{ name: "A", value: "1", secret: false }]);
   });
 
   test("errors map to exit codes and JSON on stderr", async () => {
-    const env = { BERTH_API_KEY: apiKey };
-    const missing = await berth(["environments", "get", "nope"], env);
+    const env = { T3CLOUD_API_KEY: apiKey };
+    const missing = await t3cloud(["environments", "get", "nope"], env);
     expect(missing.code).toBe(4);
     expect(JSON.parse(missing.stderr).error.code).toBe("not_found");
-    const invalid = await berth(["environments", "create", "--name", " bad "], env);
+    const invalid = await t3cloud(["environments", "create", "--name", " bad "], env);
     expect(invalid.code).toBe(2);
-    const unknownFlag = await berth(["environments", "create", "--nam", "x"], env);
+    const unknownFlag = await t3cloud(["environments", "create", "--nam", "x"], env);
     expect(unknownFlag.code).toBe(2);
     expect(unknownFlag.stderr).toContain("--nam");
-    const unknownCommand = await berth(["environments", "explode"], env);
+    const unknownCommand = await t3cloud(["environments", "explode"], env);
     expect(unknownCommand.code).toBe(2);
-    const badKey = await berth(["account", "get"], { BERTH_API_KEY: "berth_wrong" });
+    const badKey = await t3cloud(["account", "get"], { T3CLOUD_API_KEY: "t3cloud_wrong" });
     expect(badKey.code).toBe(3);
   });
 
   test("input can come from a JSON file on stdin", async () => {
-    const result = await berth(["credentials", "set", "--input", "-"], { BERTH_API_KEY: apiKey }, JSON.stringify({ name: "OPENAI_API_KEY", value: "sk-x" }));
+    const result = await t3cloud(["credentials", "set", "--input", "-"], { T3CLOUD_API_KEY: apiKey }, JSON.stringify({ name: "OPENAI_API_KEY", value: "sk-x" }));
     expect(result.code).toBe(0);
     expect(JSON.parse(result.stdout).name).toBe("OPENAI_API_KEY");
     expect(result.stdout).not.toContain("sk-x");
@@ -87,7 +87,7 @@ describe("t3cloud CLI", () => {
 
   test("t3cloud mcp lists tools and calls them", async () => {
     const proc = Bun.spawn(["bun", CLI, "mcp"], {
-      env: { PATH: process.env.PATH!, HOME: home, BERTH_URL: harness.url, BERTH_API_KEY: apiKey },
+      env: { PATH: process.env.PATH!, HOME: home, T3CLOUD_URL: harness.url, T3CLOUD_API_KEY: apiKey },
       stdin: "pipe",
       stdout: "pipe",
     });
@@ -144,11 +144,11 @@ describe("t3cloud CLI", () => {
     }
     const userCode = /enter the code (\S+)/.exec(text)![1]!;
     expect(text).not.toContain("user_code");
-    const claim = await fetch(`${harness.url}/berth/auth/device?user_code=${encodeURIComponent(userCode)}`, {
+    const claim = await fetch(`${harness.url}/t3cloud/auth/device?user_code=${encodeURIComponent(userCode)}`, {
       headers: { cookie: alice.cookie },
     });
     expect(claim.status).toBe(200);
-    const approve = await fetch(`${harness.url}/berth/auth/device/approve`, {
+    const approve = await fetch(`${harness.url}/t3cloud/auth/device/approve`, {
       method: "POST",
       headers: { "content-type": "application/json", cookie: alice.cookie, origin: harness.url },
       body: JSON.stringify({ userCode }),
@@ -157,13 +157,13 @@ describe("t3cloud CLI", () => {
     expect(await proc.exited).toBe(0);
     const out = JSON.parse(await new Response(proc.stdout).text());
     expect(out.account.user.email).toBe("alice@example.com");
-    const listed = await berth(["environments", "list"], { XDG_CONFIG_HOME: join(home, "login-config") });
+    const listed = await t3cloud(["environments", "list"], { XDG_CONFIG_HOME: join(home, "login-config") });
     expect(listed.code).toBe(0);
-    const saved = await Bun.file(join(home, "login-config/berth/credentials.json")).json();
-    const session = () => fetch(`${harness.url}/berth/v1/account`, { headers: { authorization: `Bearer ${saved.token}` } }).then((response) => response.status);
+    const saved = await Bun.file(join(home, "login-config/t3cloud/credentials.json")).json();
+    const session = () => fetch(`${harness.url}/t3cloud/v1/account`, { headers: { authorization: `Bearer ${saved.token}` } }).then((response) => response.status);
     expect(await session()).toBe(200);
-    expect((await berth(["logout"], { XDG_CONFIG_HOME: join(home, "login-config") })).code).toBe(0);
+    expect((await t3cloud(["logout"], { XDG_CONFIG_HOME: join(home, "login-config") })).code).toBe(0);
     expect(await session()).toBe(401);
-    expect((await berth(["environments", "list"], { XDG_CONFIG_HOME: join(home, "login-config") })).code).toBe(3);
+    expect((await t3cloud(["environments", "list"], { XDG_CONFIG_HOME: join(home, "login-config") })).code).toBe(3);
   }, 30_000);
 });

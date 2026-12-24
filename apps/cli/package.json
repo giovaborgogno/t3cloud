@@ -1,9 +1,9 @@
 {
-  "name": "@berth/cli",
+  "name": "@t3cloud/cli",
   "private": true,
   "type": "module",
   "bin": { "t3cloud": "./src/main.ts" },
   "dependencies": {
-    "@berth/contract": "workspace:*"
+    "@t3cloud/contract": "workspace:*"
   }
 }

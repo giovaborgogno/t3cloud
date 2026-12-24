@@ -6,12 +6,12 @@ import { bearer, deviceAuthorization, organization } from "better-auth/plugins";
 import { count, lt } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import type { Config } from "../config.ts";
-import type { Database } from "@berth/db";
-import * as schema from "@berth/db/schema";
+import type { Database } from "@t3cloud/db";
+import * as schema from "@t3cloud/db/schema";
 import { membership } from "./actor.ts";
 
 export const CLIENT_IP_HEADER = "x-t3cloud-client-ip";
-const CLI_CLIENT_ID = "berth-cli";
+const CLI_CLIENT_ID = "t3cloud-cli";
 const FIRST_CLAIM_MS = 10_000;
 
 export interface AuthHooks {
@@ -26,7 +26,7 @@ export function makeAuth(config: Config, db: Database, hooks: AuthHooks) {
   return betterAuth({
     appName: "t3cloud",
     baseURL: config.publicUrl,
-    basePath: "/berth/auth",
+    basePath: "/t3cloud/auth",
     secret,
     trustedOrigins: [config.publicUrl],
     advanced: { disableOriginCheck: false, disableCSRFCheck: false, ipAddress: { ipAddressHeaders: [CLIENT_IP_HEADER] } },
@@ -43,7 +43,8 @@ export function makeAuth(config: Config, db: Database, hooks: AuthHooks) {
         {
           configId: "default",
           references: "user",
-          defaultPrefix: "berth_",
+          defaultPrefix: "t3cloud_",
+          startingCharactersConfig: { charactersLength: 12 },
           rateLimit: { enabled: false },
         },
       ]),

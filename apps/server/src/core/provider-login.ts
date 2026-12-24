@@ -3,8 +3,8 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { ProviderModel } from "@berth/db/schema";
-import { BerthError } from "@berth/contract";
+import type { ProviderModel } from "@t3cloud/db/schema";
+import { T3CloudError } from "@t3cloud/contract";
 
 export type Lease = { accessToken: string; chatgptAccountId: string; chatgptPlanType: string; expiresAt: number };
 type Result = { phase: "succeeded"; credential: string; lease?: Lease; models?: ProviderModel[] } | { phase: "failed"; message: string };
@@ -17,7 +17,7 @@ const genericError = "Could not complete sign-in. Check your account settings an
 export class ProviderLogin {
   private status: Status = { phase: "starting" };
   private readonly completion = Promise.withResolvers<Result>();
-  private readonly home = mkdtempSync(join(tmpdir(), "berth-login-"));
+  private readonly home = mkdtempSync(join(tmpdir(), "t3cloud-login-"));
   private readonly env = {
     HOME: this.home,
     CLAUDE_CONFIG_DIR: join(this.home, ".claude"),
@@ -87,7 +87,7 @@ export class ProviderLogin {
   complete(code: string | undefined) {
     if (!this.submit || this.status.phase !== "waiting" || !code ||
         !/^[a-zA-Z0-9._~#%+=/-]{1,4096}$/.test(code) || code.includes("sk-"))
-      throw new BerthError("invalid_input", "Enter the one-time code from Claude.");
+      throw new T3CloudError("invalid_input", "Enter the one-time code from Claude.");
     this.status = { phase: "verifying" };
     this.deadline(30_000, "Claude did not confirm the code within 30 seconds. Start again with a new code.");
     this.submit(code);
@@ -234,6 +234,6 @@ export class ProviderLogin {
         this.fail();
       }
     });
-    send(1, "initialize", { clientInfo: { name: "berth", version: "1" }, capabilities: { experimentalApi: true } });
+    send(1, "initialize", { clientInfo: { name: "t3cloud", version: "1" }, capabilities: { experimentalApi: true } });
   }
 }

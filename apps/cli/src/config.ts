@@ -9,7 +9,7 @@ export interface Saved {
 
 function credentialsPath(env: Record<string, string | undefined> = process.env) {
   const base = env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
-  return join(base, "berth", "credentials.json");
+  return join(base, "t3cloud", "credentials.json");
 }
 
 export function readSaved(env: Record<string, string | undefined> = process.env): Saved | null {

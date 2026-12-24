@@ -3,12 +3,12 @@
 The [deploy button](../README.md#deploy-on-railway) creates a `t3cloud` service and a
 Postgres database. Keep one replica of the service.
 
-Back up `BERTH_MASTER_KEY` from the service’s variables, separately from Postgres. A
+Back up `T3CLOUD_MASTER_KEY` from the service’s variables, separately from Postgres. A
 restored database needs its original key.
 
 ## People and passwords
 
-`BERTH_ALLOWED_EMAILS` lists who can register, separated by commas. Register right after
+`T3CLOUD_ALLOWED_EMAILS` lists who can register, separated by commas. Register right after
 you add an address because t3cloud doesn’t verify it.
 
 To reset a password, use the [Railway CLI](https://docs.railway.com/cli/installation):
@@ -30,18 +30,18 @@ t3cloud. Replace `YOUR-DOMAIN` with your t3cloud host.
 | --- | --- |
 | Application name | t3cloud |
 | Homepage URL | `https://YOUR-DOMAIN` |
-| Authorization callback URL | `https://YOUR-DOMAIN/berth/auth/callback/github` |
+| Authorization callback URL | `https://YOUR-DOMAIN/t3cloud/auth/callback/github` |
 
 Generate a client secret. In Railway, open **t3cloud → Variables** and set these values together.
 
 | Variable | Value |
 | --- | --- |
-| `BERTH_SIGNUP` | `closed` |
-| `BERTH_ALLOWED_EMAILS` | The verified email GitHub returns for your account |
+| `T3CLOUD_SIGNUP` | `closed` |
+| `T3CLOUD_ALLOWED_EMAILS` | The verified email GitHub returns for your account |
 | `GITHUB_CLIENT_ID` | The OAuth App client ID |
 | `GITHUB_CLIENT_SECRET` | The OAuth App client secret |
 
-Remove `BERTH_PASSWORD_LOGIN` to turn off passwords, then apply the changes. The OAuth App
+Remove `T3CLOUD_PASSWORD_LOGIN` to turn off passwords, then apply the changes. The OAuth App
 signs you in to t3cloud. Repository access uses a separate, optional GitHub App connected
 during onboarding.
 
@@ -65,10 +65,10 @@ Generate a client secret and a private key, then set these variables on the `t3c
 
 | Variable | Value |
 | --- | --- |
-| `BERTH_GITHUB_APP_CLIENT_ID` | The GitHub App client ID |
-| `BERTH_GITHUB_APP_CLIENT_SECRET` | The GitHub App client secret |
-| `BERTH_GITHUB_APP_PRIVATE_KEY` | The private key PEM; `\n` escapes are accepted |
-| `BERTH_GITHUB_APP_VISIBILITY` | `public` when the app installs on any account |
+| `T3CLOUD_GITHUB_APP_CLIENT_ID` | The GitHub App client ID |
+| `T3CLOUD_GITHUB_APP_CLIENT_SECRET` | The GitHub App client secret |
+| `T3CLOUD_GITHUB_APP_PRIVATE_KEY` | The private key PEM; `\n` escapes are accepted |
+| `T3CLOUD_GITHUB_APP_VISIBILITY` | `public` when the app installs on any account |
 
 Each person still authorizes their own GitHub account and installs the app on their own
 repositories. t3cloud stores each user’s connection and tokens. The app’s secret and key stay in Railway.
@@ -89,12 +89,12 @@ connections for a moment.
 | --- | --- |
 | `PORT` | `8787` |
 | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` |
-| `BERTH_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` |
-| `BERTH_MASTER_KEY` | The output of `openssl rand -base64 32` |
-| `BERTH_ALLOWED_EMAILS` | Your email |
-| `BERTH_PASSWORD_LOGIN` | `1` |
-| `BERTH_SIGNUP` | `closed` |
-| `BERTH_PERSONAL_PROVIDERS` | `1` |
+| `T3CLOUD_URL` | `https://${{RAILWAY_PUBLIC_DOMAIN}}` |
+| `T3CLOUD_MASTER_KEY` | The output of `openssl rand -base64 32` |
+| `T3CLOUD_ALLOWED_EMAILS` | Your email |
+| `T3CLOUD_PASSWORD_LOGIN` | `1` |
+| `T3CLOUD_SIGNUP` | `closed` |
+| `T3CLOUD_PERSONAL_PROVIDERS` | `1` |
 
 ## Free plan limits
 

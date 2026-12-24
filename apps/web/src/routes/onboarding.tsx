@@ -1,7 +1,7 @@
 import {
   accountGet, accountSetSandboxKey, buildsStart, connectionsList, credentialsList,
   environmentsGet, environmentsList, githubStatus, providersList,
-} from "@berth/contract";
+} from "@t3cloud/contract";
 import { Link, Navigate } from "@tanstack/react-router";
 import { ArrowRight, ArrowUpRight, Box, Check, ChevronRight, Link2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -21,7 +21,7 @@ import { providerLabels } from "../lib/draft.ts";
 import { apiKeys, isFirstEnvironment, setupStage, type Agent } from "../lib/onboarding.ts";
 
 const dismissed = new Set<string>();
-const preference = (userId: string) => `berth.onboarding.dismissed.${userId}`;
+const preference = (userId: string) => `t3cloud.onboarding.dismissed.${userId}`;
 
 function skip(userId: string) {
   dismissed.add(userId);

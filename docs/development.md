@@ -15,7 +15,7 @@ to reach them.
 Conversation history stays in the sandbox. Postgres stores thread metadata,
 including the owner, encrypted title and branch. Each user gets a personal
 organization with its own data key. t3cloud encrypts secrets with AES-256-GCM
-and wraps each organization’s key using a key derived from `BERTH_MASTER_KEY`.
+and wraps each organization’s key using a key derived from `T3CLOUD_MASTER_KEY`.
 
 See the [design decisions](decisions) for background.
 
@@ -26,7 +26,7 @@ Replace the example URL and repository with your own. Enter the login code from 
 terminal in the browser.
 
 ```sh
-export BERTH_URL=https://t3cloud.example.com
+export T3CLOUD_URL=https://t3cloud.example.com
 bun run t3cloud login
 bun run t3cloud environments create api --repositories '[{"url":"acme/api"}]'
 bun run t3cloud builds logs BUILD_ID --follow
@@ -35,13 +35,13 @@ bun run t3cloud connections create
 
 Replace `BUILD_ID` with `build.id` from the new environment. The last command
 prints a one-time T3 Code pairing link. Run `bun run t3cloud help` for all commands.
-A command’s `--url` overrides `BERTH_URL`, which takes precedence over the saved login URL.
+A command’s `--url` overrides `T3CLOUD_URL`, which takes precedence over the saved login URL.
 
 For an MCP client, run `bun run t3cloud mcp` over standard input and output.
-Set `BERTH_URL` and supply `BERTH_API_KEY` from **Settings → API keys**, or use a saved
+Set `T3CLOUD_URL` and supply `T3CLOUD_API_KEY` from **Settings → API keys**, or use a saved
 CLI login. This server exposes tools for managing t3cloud.
 
-The UI and CLI use the [REST API](reference/openapi.json) at `/berth/v1`.
+The UI and CLI use the [REST API](reference/openapi.json) at `/t3cloud/v1`.
 The [operation catalog](reference/operations.json) lists which operations are
 available over MCP.
 

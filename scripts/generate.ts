@@ -1,4 +1,4 @@
-import { describeOperations, openApi, operations } from "@berth/contract";
+import { describeOperations, openApi, operations } from "@t3cloud/contract";
 
 const files = {
   "docs/reference/operations.json": describeOperations(operations),

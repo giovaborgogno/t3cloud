@@ -1,10 +1,10 @@
-import { DEFAULT_RESOURCES, errorText } from "@berth/contract";
+import { DEFAULT_RESOURCES, errorText } from "@t3cloud/contract";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { and, desc, eq, inArray, isNotNull, isNull, ne, or } from "drizzle-orm";
-import { BerthError } from "@berth/contract";
-import * as schema from "@berth/db/schema";
-import type { BuildSettings } from "@berth/db/schema";
+import { T3CloudError } from "@t3cloud/contract";
+import * as schema from "@t3cloud/db/schema";
+import type { BuildSettings } from "@t3cloud/db/schema";
 import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { execOk, installScripts, launcherProfile, replaceSecretFile } from "../sandbox/commands.ts";
 import type { SandboxAccount, SandboxEndpoint } from "../sandbox/provider.ts";
@@ -31,6 +31,7 @@ const LAUNCHER_INSTANCES = { codex: "codex", claude: "claudeAgent" } as const;
 const KEEP_ALIVE_MS = 120_000;
 const MAX_BUILD_LOG_CHARS = 5_000_000;
 const LOG_LINE_COST = 100;
+const PROVIDER_CHECKS = 10;
 const SWEEP_MS = 5_000;
 const THREAD_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
@@ -83,6 +84,13 @@ const SANDBOX_USER = "user";
 const AS_SANDBOX_USER_HOME = `if [ "$(id -u)" = 0 ] && id ${SANDBOX_USER} >/dev/null 2>&1; then export HOME=/home/${SANDBOX_USER}; fi;`;
 const giveBackToSandboxUser = (path: string) =>
   `if [ "$(id -u)" = 0 ] && id ${SANDBOX_USER} >/dev/null 2>&1; then chown -R ${SANDBOX_USER}:${SANDBOX_USER} /home/${SANDBOX_USER} ${shellQuote(path)}; fi`;
+
+export function allChecked(providers: readonly Record<string, unknown>[], enabled: readonly string[]) {
+  return enabled.every((id) => {
+    const found = providers.find((provider) => provider.instanceId === id);
+    return found && (found.installed === true || found.status !== "warning");
+  });
+}
 
 function stopProcess(argument: string) {
   const pattern = shellQuote(`[${argument[0]}]${argument.slice(1)}`);
@@ -241,7 +249,7 @@ export class Fleet {
     }
     const deployment = this.deploymentAccount();
     if (deployment) return deployment;
-    throw new BerthError("sandbox_account_missing", MISSING_SANDBOX_KEY);
+    throw new T3CloudError("sandbox_account_missing", MISSING_SANDBOX_KEY);
   }
 
   async accountSource(organizationId: string): Promise<"organization" | "deployment" | null> {
@@ -253,7 +261,7 @@ export class Fleet {
     try {
       return await this.svc.provider.limits(await this.account(organizationId));
     } catch (error) {
-      if (!(error instanceof BerthError && error.code === "sandbox_account_missing"))
+      if (!(error instanceof T3CloudError && error.code === "sandbox_account_missing"))
         console.error("[t3cloud] could not read the E2B team's limits", error);
       return null;
     }
@@ -279,7 +287,7 @@ export class Fleet {
         : stored.value;
       if (stored.secret) secrets.push(values[variable.name]!);
     }
-    values.BERTH = "1";
+    values.T3CLOUD = "1";
     values.GIT_TERMINAL_PROMPT = "0";
     return values;
   }
@@ -314,7 +322,7 @@ export class Fleet {
       where: { id: environmentId, organizationId },
       with: { repositories: { orderBy: { position: "asc" } }, variables: true },
     });
-    if (!environment) throw new BerthError("not_found", "No such environment.");
+    if (!environment) throw new T3CloudError("not_found", "No such environment.");
     const [last] = await this.svc.db
       .select({ number: schema.build.number })
       .from(schema.build)
@@ -361,7 +369,7 @@ export class Fleet {
 
   startBuildIfPossible(organizationId: string, environmentId: string, userId: string | null) {
     return this.startBuild(organizationId, environmentId, userId).catch((error) => {
-      if (error instanceof BerthError && error.code === "sandbox_account_missing") return null;
+      if (error instanceof T3CloudError && error.code === "sandbox_account_missing") return null;
       throw error;
     });
   }
@@ -416,7 +424,7 @@ export class Fleet {
       log(`Starting a sandbox for build #${build.number}`);
       ref = await provider.create(account, {
         source: { kind: "template", name: template },
-        metadata: { berth: "build", berthBuild: build.id, berthOrganization: build.organizationId },
+        metadata: { t3cloud: "build", t3cloudBuild: build.id, t3cloudOrganization: build.organizationId },
         network: this.networkFor(settings),
       });
       const root = provider.root(ref);
@@ -637,7 +645,7 @@ export class Fleet {
       account,
       ref,
       `bash -c ${shellQuote(
-        `{ [ ! -f ${root}/env ] || . ${root}/env; }; cd ${cwd} && exec t3 serve --host "\${BERTH_T3_HOST:-0.0.0.0}" --port "\${BERTH_T3_PORT:-${T3_PORT}}" --base-dir ${root}/home --no-browser >>${root}/t3.log 2>&1`,
+        `{ [ ! -f ${root}/env ] || . ${root}/env; }; cd ${cwd} && exec t3 serve --host "\${T3CLOUD_T3_HOST:-0.0.0.0}" --port "\${T3CLOUD_T3_PORT:-${T3_PORT}}" --base-dir ${root}/home --no-browser >>${root}/t3.log 2>&1`,
       )}`,
     );
     const endpoint = await provider.endpoint(account, ref, T3_PORT);
@@ -685,7 +693,7 @@ export class Fleet {
       }
     } catch {
       await upstream.close().catch(() => undefined);
-      throw new BerthError("provider_error", "Could not set up the agents in this thread.");
+      throw new T3CloudError("provider_error", "Could not set up the agents in this thread.");
     }
   }
 
@@ -693,7 +701,7 @@ export class Fleet {
     const result = await this.svc.provider.exec(
       account,
       ref,
-      `t3 auth session issue --base-dir ${root}/home --ttl 3650d --label berth --token-only 2>/dev/null`,
+      `t3 auth session issue --base-dir ${root}/home --ttl 3650d --label t3cloud --token-only 2>/dev/null`,
     );
     const token = result.stdout.trim().split("\n").at(-1)?.trim() ?? "";
     if (result.exitCode !== 0 || !token) throw new Error("could not issue a T3 token in the sandbox");
@@ -713,13 +721,18 @@ export class Fleet {
     const upstream = await connectUpstream(endpoint, token);
     try {
       await this.configureProviders(upstream, root, [], settings.providers.enabled);
-      const checked = await Effect.runPromise(
+      const refresh = () => Effect.runPromise(
         (upstream.client["server.refreshProviders"]!({ cwd: workspace, fresh: true }) as Effect.Effect<unknown>).pipe(
           Effect.timeout("90 seconds"),
           Effect.map((answer) => toJson("server.refreshProviders", answer) as { providers: readonly Record<string, unknown>[] }),
           Effect.catch(() => Effect.succeed(null)),
         ),
       );
+      let checked = await refresh();
+      for (let attempt = 0; attempt < PROVIDER_CHECKS && checked && !allChecked(checked.providers, settings.providers.enabled); attempt++) {
+        await Bun.sleep(500);
+        checked = await refresh();
+      }
       const config =
         checked ??
         (toJson(
@@ -831,7 +844,7 @@ export class Fleet {
     projectId: string;
     threadId: string;
   }) {
-    if (!THREAD_ID.test(input.threadId)) throw new BerthError("invalid_input", "Thread ids must be letters, digits, - or _.");
+    if (!THREAD_ID.test(input.threadId)) throw new T3CloudError("invalid_input", "Thread ids must be letters, digits, - or _.");
     const [build] = await this.svc.db
       .select()
       .from(schema.build)
@@ -846,7 +859,7 @@ export class Fleet {
       .orderBy(desc(schema.build.number))
       .limit(1);
     if (!build?.snapshotRef)
-      throw new BerthError("precondition_failed", "This environment has no ready build yet. Wait for its build to finish.");
+      throw new T3CloudError("precondition_failed", "This environment has no ready build yet. Wait for its build to finish.");
     const inserted = await this.svc.db
       .insert(schema.thread)
       .values({
@@ -859,14 +872,14 @@ export class Fleet {
       })
       .onConflictDoNothing()
       .returning();
-    if (!inserted.length) throw new BerthError("conflict", "That thread id is taken.");
+    if (!inserted.length) throw new T3CloudError("conflict", "That thread id is taken.");
     return this.serialize(input.threadId, async () => {
       const provider = this.svc.provider;
       const [account, ref] = await (async () => {
         const account = await this.account(input.organizationId);
         const ref = await provider.create(account, {
           source: { kind: "snapshot", id: build.snapshotRef! },
-          metadata: { berth: "thread", berthThread: input.threadId, berthOrganization: input.organizationId },
+          metadata: { t3cloud: "thread", t3cloudThread: input.threadId, t3cloudOrganization: input.organizationId },
           network: this.networkFor(build.settings),
         });
         return [account, ref] as const;
@@ -929,7 +942,7 @@ export class Fleet {
           .where(eq(schema.sandbox.id, row!.id));
         await provider.kill(account, ref).catch(() => undefined);
         await this.abandonThread(input.threadId);
-        throw new BerthError("provider_error", `Starting the thread's sandbox failed: ${message}`);
+        throw new T3CloudError("provider_error", `Starting the thread's sandbox failed: ${message}`);
       }
     });
   }
@@ -1067,7 +1080,7 @@ export class Fleet {
     }
     await this.wake(threadId);
     const woke = this.awake.get(threadId);
-    if (!woke) throw new BerthError("provider_error", "The thread's sandbox did not wake.");
+    if (!woke) throw new T3CloudError("provider_error", "The thread's sandbox did not wake.");
     return woke;
   }
 
@@ -1084,9 +1097,9 @@ export class Fleet {
     return this.serialize(threadId, async () => {
       if (this.awake.has(threadId)) return;
       const [row] = await this.svc.db.select().from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
-      if (!row?.providerRef || !row.t3Token) throw new BerthError("not_found", "The thread has no sandbox.");
+      if (!row?.providerRef || !row.t3Token) throw new T3CloudError("not_found", "The thread has no sandbox.");
       if (row.state === "gone" || row.state === "deleting")
-        throw new BerthError("precondition_failed", "The thread's sandbox is gone, and its history with it.");
+        throw new T3CloudError("precondition_failed", "The thread's sandbox is gone, and its history with it.");
       const account = await this.account(row.organizationId);
       const provider = this.svc.provider;
       await this.svc.db
@@ -1101,7 +1114,7 @@ export class Fleet {
             .update(schema.sandbox)
             .set({ state: "gone", lastError: "The sandbox no longer exists at the provider." })
             .where(eq(schema.sandbox.id, row.id));
-          throw new BerthError("precondition_failed", "The thread's sandbox is gone, and its history with it.");
+          throw new T3CloudError("precondition_failed", "The thread's sandbox is gone, and its history with it.");
         }
         if (state === "paused") await provider.resume(account, row.providerRef);
         running = true;
@@ -1109,7 +1122,7 @@ export class Fleet {
         const [thread] = await this.svc.db.select().from(schema.thread).where(and(
           eq(schema.thread.id, threadId), eq(schema.thread.organizationId, row.organizationId),
         ));
-        if (!thread) throw new BerthError("not_found", "No such thread.");
+        if (!thread) throw new T3CloudError("not_found", "No such thread.");
         const owner = { organizationId: row.organizationId, userId: thread.ownerUserId };
         const github = row.githubBinding ? { ...owner, binding: row.githubBinding, ref, expiresAt: 0 } : null;
         const codex = row.codexAccountId ? { owner, ref, id: row.codexAccountId, expiresAt: 0 } : null;
@@ -1139,7 +1152,7 @@ export class Fleet {
           .update(schema.sandbox)
           .set({ state: "asleep", lastError: message.slice(0, 2000) })
           .where(and(eq(schema.sandbox.id, row.id), ne(schema.sandbox.state, "gone")));
-        throw error instanceof BerthError ? error : new BerthError("provider_error", `Waking the sandbox failed: ${message}`);
+        throw error instanceof T3CloudError ? error : new T3CloudError("provider_error", `Waking the sandbox failed: ${message}`);
       }
     });
   }
@@ -1253,9 +1266,9 @@ export class Fleet {
     );
     let killed = 0;
     for (const listed of await this.svc.provider.list(account)) {
-      if (listed.metadata.berthOrganization !== organizationId) continue;
+      if (listed.metadata.t3cloudOrganization !== organizationId) continue;
       if (known.has(listed.ref)) continue;
-      const busyBuild = listed.metadata.berthBuild && this.builds.has(listed.metadata.berthBuild);
+      const busyBuild = listed.metadata.t3cloudBuild && this.builds.has(listed.metadata.t3cloudBuild);
       if (busyBuild) continue;
       await this.svc.provider.kill(account, listed.ref).catch(() => undefined);
       killed++;

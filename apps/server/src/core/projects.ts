@@ -1,9 +1,9 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
-import * as schema from "@berth/db/schema";
+import * as schema from "@t3cloud/db/schema";
 import type { Services } from "./services.ts";
 import type { ShellHub } from "./shell.ts";
 
-const PROJECT_ROOT = "/berth/p";
+const PROJECT_ROOT = "/t3cloud/p";
 
 export interface ProjectRef {
   readonly projectId: string;
@@ -17,7 +17,7 @@ function projectRootPath(projectId: string) {
 }
 
 export function projectIdFromPath(path: string) {
-  return /^\/berth\/p\/([A-Za-z0-9_-]{1,80})(?:\/|$)/.exec(path)?.[1] ?? null;
+  return /^\/t3cloud\/p\/([A-Za-z0-9_-]{1,80})(?:\/|$)/.exec(path)?.[1] ?? null;
 }
 
 export function environmentFolders(environmentId: string, repositories: readonly { id: string; folder: string }[]) {

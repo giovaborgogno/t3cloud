@@ -1,4 +1,4 @@
-import * as Ops from "@berth/contract";
+import * as Ops from "@t3cloud/contract";
 import type { Harness, Member } from "./harness.ts";
 import { RawRpc } from "./rpc.ts";
 

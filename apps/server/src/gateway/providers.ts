@@ -1,5 +1,5 @@
 import { and, desc, eq } from "drizzle-orm";
-import * as schema from "@berth/db/schema";
+import * as schema from "@t3cloud/db/schema";
 import type { Config } from "../config.ts";
 import type { Services } from "../core/services.ts";
 import type { Fleet } from "../core/fleet.ts";
@@ -17,7 +17,7 @@ function clearNotice(provider: Record<string, unknown>) {
   delete provider.availability;
 }
 
-export function forBerth<Provider extends object>(config: Config, provider: Provider): Provider {
+export function forT3Cloud<Provider extends object>(config: Config, provider: Provider): Provider {
   const shown = { ...provider } as Record<string, unknown> & { auth: { status: string }; installed: boolean; displayName?: string; instanceId: string };
   delete shown.setup;
   delete shown.versionAdvisory;
@@ -82,5 +82,5 @@ export async function providerCatalog(svc: Services, fleet: Fleet, session: Gate
         catalog.set(id, provider);
     }
   }
-  return [...catalog.values()].map((provider) => forBerth(svc.config, provider));
+  return [...catalog.values()].map((provider) => forT3Cloud(svc.config, provider));
 }

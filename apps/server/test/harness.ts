@@ -4,14 +4,14 @@ import { join } from "node:path";
 import { SQL } from "bun";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { BerthClient } from "@berth/contract";
+import { T3CloudClient } from "@t3cloud/contract";
 import { readConfig, type Config } from "../src/config.ts";
-import { createBerth, serve, type Berth } from "../src/server.ts";
+import { createT3Cloud, serve, type T3Cloud } from "../src/server.ts";
 
-const ADMIN_URL = process.env.BERTH_TEST_ADMIN_URL ?? "postgres://berth:berth@127.0.0.1:5433/berth";
+const ADMIN_URL = process.env.T3CLOUD_TEST_ADMIN_URL ?? "postgres://t3cloud:t3cloud@127.0.0.1:5433/t3cloud";
 
 export interface Harness {
-  readonly berth: Berth;
+  readonly t3cloud: T3Cloud;
   readonly url: string;
   readonly config: Config;
   readonly signUp: (email: string, name?: string) => Promise<Member>;
@@ -22,7 +22,7 @@ export interface Member {
   readonly email: string;
   readonly cookie: string;
   readonly bearer: string;
-  readonly client: BerthClient;
+  readonly client: T3CloudClient;
   readonly userId: string;
 }
 
@@ -37,22 +37,22 @@ async function freshDatabase(name: string) {
 }
 
 export async function startHarness(overrides: Record<string, string> = {}): Promise<Harness> {
-  const name = `berth_test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
+  const name = `t3cloud_test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
   const databaseUrl = await freshDatabase(name);
-  const sandboxes = mkdtempSync(join(tmpdir(), "berth-test-"));
+  const sandboxes = mkdtempSync(join(tmpdir(), "t3cloud-test-"));
   const port = 20000 + Math.floor(Math.random() * 20000);
   const config = readConfig({
     PORT: String(port),
-    BERTH_URL: `http://127.0.0.1:${port}`,
+    T3CLOUD_URL: `http://127.0.0.1:${port}`,
     DATABASE_URL: databaseUrl,
-    BERTH_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
-    BERTH_DEV_LOGIN: "1",
-    BERTH_SANDBOX: "local",
-    BERTH_LOCAL_SANDBOX_DIR: sandboxes,
+    T3CLOUD_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
+    T3CLOUD_DEV_LOGIN: "1",
+    T3CLOUD_SANDBOX: "local",
+    T3CLOUD_LOCAL_SANDBOX_DIR: sandboxes,
     ...overrides,
   });
-  const berth = await createBerth(config);
-  const fiber = serve(berth, port, "127.0.0.1");
+  const t3cloud = await createT3Cloud(config);
+  const fiber = serve(t3cloud, port, "127.0.0.1");
   const url = config.publicUrl;
   for (let attempt = 0; attempt < 100; attempt++) {
     const ok = await fetch(`${url}/healthz`).then((response) => response.ok, () => false);
@@ -60,7 +60,7 @@ export async function startHarness(overrides: Record<string, string> = {}): Prom
     await Bun.sleep(50);
   }
   const signUp = async (email: string, name = email.split("@")[0]!) => {
-    const response = await fetch(`${url}/berth/auth/sign-up/email`, {
+    const response = await fetch(`${url}/t3cloud/auth/sign-up/email`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: url },
       body: JSON.stringify({ email, password: "correct-horse-battery", name }),
@@ -76,20 +76,20 @@ export async function startHarness(overrides: Record<string, string> = {}): Prom
       cookie,
       bearer: body.token,
       userId: body.user.id,
-      client: new BerthClient({ baseUrl: url, bearer: body.token }),
+      client: new T3CloudClient({ baseUrl: url, bearer: body.token }),
     };
   };
   return {
-    berth,
+    t3cloud,
     url,
     config,
     signUp,
     close: async () => {
       await Effect.runPromise(Fiber.interrupt(fiber));
       if (config.sandboxProvider === "local")
-        for (const sandbox of await berth.services.provider.list({ provider: "local", apiKey: "" }))
-          await berth.services.provider.kill({ provider: "local", apiKey: "" }, sandbox.ref).catch(() => undefined);
-      await berth.stop();
+        for (const sandbox of await t3cloud.services.provider.list({ provider: "local", apiKey: "" }))
+          await t3cloud.services.provider.kill({ provider: "local", apiKey: "" }, sandbox.ref).catch(() => undefined);
+      await t3cloud.stop();
       rmSync(sandboxes, { recursive: true, force: true });
       const admin = new SQL(ADMIN_URL);
       await admin.unsafe(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);

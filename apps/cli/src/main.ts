@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
-import { accountGet, BerthClient, BerthError, ErrorCodes, errorText, operations, type Operation } from "@berth/contract";
+import { accountGet, T3CloudClient, T3CloudError, ErrorCodes, errorText, operations, type Operation } from "@t3cloud/contract";
 import { commandOf, inputFrom, parseArgs, printable, usageOf } from "./args.ts";
 import { readSaved, writeSaved } from "./config.ts";
 import { serveMcp } from "./mcp.ts";
 
 const DEFAULT_URL = "http://localhost:8787";
-const CLIENT_ID = "berth-cli";
+const CLIENT_ID = "t3cloud-cli";
 
 function fail(message: string, exit = 2): never {
   process.stderr.write(`t3cloud: ${message}\n`);
@@ -24,13 +24,13 @@ function help() {
     "",
     "Every command prints JSON. Options: --url <server>, --org <organization id>, --json for one-line output.",
     "Fields that take lists or objects take JSON: --repositories '[{\"url\":\"owner/name\"}]'.",
-    "Auth: BERTH_API_KEY, or the token `t3cloud login` saves. Server: --url, BERTH_URL, or the one you logged in to.",
+    "Auth: T3CLOUD_API_KEY, or the token `t3cloud login` saves. Server: --url, T3CLOUD_URL, or the one you logged in to.",
   ];
   process.stdout.write(`${lines.join("\n")}\n`);
 }
 
 async function login(url: string) {
-  const start = await fetch(`${url}/berth/auth/device/code`, {
+  const start = await fetch(`${url}/t3cloud/auth/device/code`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ client_id: CLIENT_ID }),
@@ -49,7 +49,7 @@ async function login(url: string) {
   let interval = Math.max(1, code.interval) * 1000;
   while (Date.now() < deadline) {
     await Bun.sleep(interval);
-    const response = await fetch(`${url}/berth/auth/device/token`, {
+    const response = await fetch(`${url}/t3cloud/auth/device/token`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -61,7 +61,7 @@ async function login(url: string) {
     const body = (await response.json()) as { access_token?: string; error?: string };
     if (body.access_token) {
       writeSaved({ url, token: body.access_token });
-      const account = await new BerthClient({ baseUrl: url, bearer: body.access_token }).call(accountGet, {});
+      const account = await new T3CloudClient({ baseUrl: url, bearer: body.access_token }).call(accountGet, {});
       process.stdout.write(`${JSON.stringify({ signedIn: true, url, account }, null, 2)}\n`);
       return;
     }
@@ -75,19 +75,19 @@ async function main(argv: string[]) {
   const parsed = parseArgs(argv);
   const [first, second] = parsed.positionals;
   const saved = readSaved();
-  const url = String(parsed.flags.url ?? process.env.BERTH_URL ?? saved?.url ?? DEFAULT_URL).replace(/\/+$/, "");
+  const url = String(parsed.flags.url ?? process.env.T3CLOUD_URL ?? saved?.url ?? DEFAULT_URL).replace(/\/+$/, "");
   if (!first || first === "help" || parsed.flags.help === true) return help();
   if (first === "login") return login(url);
   if (first === "logout") {
-    if (saved) await fetch(`${saved.url}/berth/auth/sign-out`, { method: "POST", headers: { authorization: `Bearer ${saved.token}` } }).catch(() => undefined);
+    if (saved) await fetch(`${saved.url}/t3cloud/auth/sign-out`, { method: "POST", headers: { authorization: `Bearer ${saved.token}` } }).catch(() => undefined);
     writeSaved(null);
     process.stdout.write(`${JSON.stringify({ signedIn: false })}\n`);
     return;
   }
-  const apiKey = process.env.BERTH_API_KEY;
+  const apiKey = process.env.T3CLOUD_API_KEY;
   const bearer = apiKey ? undefined : saved?.url === url ? saved.token : undefined;
-  if (!apiKey && !bearer) fail(`not signed in to ${url}. Run t3cloud login, or set BERTH_API_KEY.`, 3);
-  const client = new BerthClient({
+  if (!apiKey && !bearer) fail(`not signed in to ${url}. Run t3cloud login, or set T3CLOUD_API_KEY.`, 3);
+  const client = new T3CloudClient({
     baseUrl: url,
     apiKey,
     bearer,
@@ -134,7 +134,7 @@ async function main(argv: string[]) {
 try {
   await main(process.argv.slice(2));
 } catch (error) {
-  if (error instanceof BerthError) {
+  if (error instanceof T3CloudError) {
     process.stderr.write(`${JSON.stringify(error.toBody())}\n`);
     process.exit(ErrorCodes[error.code].exit);
   }

@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { BerthError, errorText, isErrorCode } from "./errors.ts";
+import { T3CloudError, errorText, isErrorCode } from "./errors.ts";
 import { fillPath, jsonCodec, pathParams, type InputOf, type Operation, type OutputOf } from "./operation.ts";
 
 export interface ClientOptions {
@@ -11,7 +11,7 @@ export interface ClientOptions {
   readonly credentials?: RequestCredentials;
 }
 
-export class BerthClient {
+export class T3CloudClient {
   constructor(private readonly options: ClientOptions) {}
 
   async call<Op extends Operation>(op: Op, input: InputOf<Op>): Promise<OutputOf<Op>> {
@@ -19,10 +19,10 @@ export class BerthClient {
     try {
       encoded = Schema.encodeUnknownSync(jsonCodec(op.input))(input) as Record<string, unknown>;
     } catch (error) {
-      throw new BerthError("invalid_input", errorText(error));
+      throw new T3CloudError("invalid_input", errorText(error));
     }
     const params = new Set(pathParams(op.path));
-    const url = new URL(`/berth/v1${fillPath(op.path, encoded)}`, this.options.baseUrl);
+    const url = new URL(`/t3cloud/v1${fillPath(op.path, encoded)}`, this.options.baseUrl);
     const rest: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(encoded)) if (!params.has(key)) rest[key] = value;
     const headers: Record<string, string> = { accept: "application/json" };
@@ -48,12 +48,12 @@ export class BerthClient {
     try {
       json = text ? JSON.parse(text) : null;
     } catch {
-      if (response.ok) throw new BerthError("internal", "The server sent a response that is not JSON.");
+      if (response.ok) throw new T3CloudError("internal", "The server sent a response that is not JSON.");
     }
     if (!response.ok) {
       const error = (json as { error?: { code?: string; message?: string } } | null)?.error;
       const code = error?.code && isErrorCode(error.code) ? error.code : "internal";
-      throw new BerthError(code, error?.message ?? `HTTP ${response.status}`);
+      throw new T3CloudError(code, error?.message ?? `HTTP ${response.status}`);
     }
     return Schema.decodeUnknownSync(jsonCodec(op.output))(json) as OutputOf<Op>;
   }

@@ -15,7 +15,7 @@ import {
   ProviderKinds,
   repositoriesAvailable,
   sizeProblem,
-} from "@berth/contract";
+} from "@t3cloud/contract";
 import { BookMarked, Bot, ChevronRight, Cpu, Globe, Lock, Plus, SquareTerminal, Variable, X, type LucideIcon } from "lucide-react";
 import { useId, useMemo, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
 import { useOp } from "../lib/api.ts";

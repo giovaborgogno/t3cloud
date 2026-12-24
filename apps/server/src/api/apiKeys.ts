@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
-import { BerthError } from "@berth/contract";
-import * as schema from "@berth/db/schema";
+import { T3CloudError } from "@t3cloud/contract";
+import * as schema from "@t3cloud/db/schema";
 import type { Actor, Services } from "../core/services.ts";
 
 export async function listKeys(svc: Services, actor: Actor) {
@@ -17,6 +17,6 @@ export async function deleteKey(svc: Services, actor: Actor, id: string) {
     .delete(schema.apikey)
     .where(and(eq(schema.apikey.id, id), eq(schema.apikey.referenceId, actor.userId)))
     .returning();
-  if (!deleted.length) throw new BerthError("not_found", "No such API key.");
+  if (!deleted.length) throw new T3CloudError("not_found", "No such API key.");
   return { ok: true as const };
 }

@@ -7,7 +7,7 @@ export interface SignInMethods {
 export type SocialProvider = "google" | "github";
 
 async function authRequest(path: string, init: { method?: string; body?: unknown } = {}) {
-  const response = await fetch(`/berth/auth${path}`, {
+  const response = await fetch(`/t3cloud/auth${path}`, {
     method: init.method ?? "POST",
     credentials: "include",
     headers: init.body === undefined ? { accept: "application/json" } : { "content-type": "application/json", accept: "application/json" },
@@ -23,7 +23,7 @@ async function authRequest(path: string, init: { method?: string; body?: unknown
 }
 
 export async function fetchSignInMethods(): Promise<SignInMethods> {
-  const response = await fetch("/berth/sign-in-methods", { headers: { accept: "application/json" } });
+  const response = await fetch("/t3cloud/sign-in-methods", { headers: { accept: "application/json" } });
   if (!response.ok) throw new Error(`The server answered ${response.status}.`);
   return (await response.json()) as SignInMethods;
 }

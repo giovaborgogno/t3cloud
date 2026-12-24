@@ -1,16 +1,16 @@
 import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import { readConfig } from "./config.ts";
-import { createBerth, serve } from "./server.ts";
+import { createT3Cloud, serve } from "./server.ts";
 
 const config = readConfig();
-const berth = await createBerth(config);
-const fiber = serve(berth, config.port);
+const t3cloud = await createT3Cloud(config);
+const fiber = serve(t3cloud, config.port);
 console.log(`[t3cloud] listening on ${config.publicUrl} (sandboxes: ${config.sandboxProvider})`);
 
 const shutdown = async () => {
   await Effect.runPromise(Fiber.interrupt(fiber));
-  await berth.stop();
+  await t3cloud.stop();
   process.exit(0);
 };
 process.on("SIGINT", shutdown);

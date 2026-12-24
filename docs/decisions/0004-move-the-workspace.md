@@ -10,8 +10,8 @@ path of its own, and git and T3 must report that path, not the snapshot's.
 
 ## Decision
 
-A build clones into `/berth/build/workspace`. A thread's sandbox, before T3 starts, runs
-`mv /berth/build/workspace /berth/t/<thread>/workspace`. No symlink and no bind mount.
+A build clones into `/t3cloud/build/workspace`. A thread's sandbox, before T3 starts, runs
+`mv /t3cloud/build/workspace /t3cloud/t/<thread>/workspace`. No symlink and no bind mount.
 
 ## Consequences
 

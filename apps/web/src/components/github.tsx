@@ -1,4 +1,4 @@
-import { githubAuth, githubStatus, repositoriesAvailable, type InputOf } from "@berth/contract";
+import { githubAuth, githubStatus, repositoriesAvailable, type InputOf } from "@t3cloud/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Lock } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

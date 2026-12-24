@@ -13,7 +13,7 @@ import {
   VariableName,
   type Environment,
   type InputOf,
-} from "@berth/contract";
+} from "@t3cloud/contract";
 import { problem } from "./validate.ts";
 
 export type ProviderKind = (typeof ProviderKinds)[number];

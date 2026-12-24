@@ -1,4 +1,4 @@
-import type { Network } from "@berth/db/schema";
+import type { Network } from "@t3cloud/db/schema";
 
 const PACKAGE_MANAGER_HOSTS = [
   "registry.npmjs.org",

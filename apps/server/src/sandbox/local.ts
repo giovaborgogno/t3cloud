@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, write
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { FALLBACK_LIMITS } from "@berth/contract";
+import { FALLBACK_LIMITS } from "@t3cloud/contract";
 import type {
   CreateSandbox,
   ExecOptions,
@@ -59,8 +59,8 @@ export function localProvider(options: { base: string; binPath: string }): Sandb
     HOME: join(rootOf(sandbox.ref), "user"),
     CLAUDE_CONFIG_DIR: join(rootOf(sandbox.ref), "user", ".claude"),
     SHELL: "/bin/bash",
-    BERTH_T3_PORT: String(sandbox.port),
-    BERTH_T3_HOST: "127.0.0.1",
+    T3CLOUD_T3_PORT: String(sandbox.port),
+    T3CLOUD_T3_HOST: "127.0.0.1",
     GIT_TERMINAL_PROMPT: "0",
   });
   const stopAll = async (sandbox: LocalSandbox) => {

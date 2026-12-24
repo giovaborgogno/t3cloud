@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import {
-  BerthError,
+  T3CloudError,
   DEFAULT_RESOURCES,
   FALLBACK_LIMITS,
   folderFromUrl,
@@ -10,10 +10,10 @@ import {
   ProviderKinds,
   sizeProblem,
   type InputOf,
-} from "@berth/contract";
-import type * as Ops from "@berth/contract";
+} from "@t3cloud/contract";
+import type * as Ops from "@t3cloud/contract";
 import { createHash, randomBytes } from "node:crypto";
-import * as schema from "@berth/db/schema";
+import * as schema from "@t3cloud/db/schema";
 import { purpose } from "../vault/vault.ts";
 import { MISSING_SANDBOX_KEY, type Fleet } from "./fleet.ts";
 import { DEFAULT_ENVIRONMENT, projectsOf, publishProjects } from "./projects.ts";
@@ -117,7 +117,7 @@ export class UseCases {
         eq(schema.environment.organizationId, actor.organizationId),
         idOrName === DEFAULT_ENVIRONMENT ? eq(schema.environment.isDefault, true) : eq(schema.environment.name, idOrName),
       ));
-    if (!byName) throw new BerthError("not_found", `No environment "${idOrName}".`);
+    if (!byName) throw new T3CloudError("not_found", `No environment "${idOrName}".`);
     return byName;
   }
 
@@ -143,7 +143,7 @@ export class UseCases {
   private async checkSize(organizationId: string, resources: { cpus: number; memoryGb: number; diskGb: number } | undefined) {
     if (!resources) return;
     const refusal = sizeProblem((await this.fleet.sandboxLimits(organizationId)) ?? FALLBACK_LIMITS, resources);
-    if (refusal) throw new BerthError("invalid_input", refusal);
+    if (refusal) throw new T3CloudError("invalid_input", refusal);
   }
 
   async setSandboxKey(actor: Actor, input: In<typeof Ops.accountSetSandboxKey>) {
@@ -152,7 +152,7 @@ export class UseCases {
         .list({ provider: "e2b", apiKey: input.apiKey })
         .then(() => true)
         .catch(() => false);
-      if (!valid) throw new BerthError("invalid_input", "E2B refused that API key.");
+      if (!valid) throw new T3CloudError("invalid_input", "E2B refused that API key.");
     }
     const cipher = await this.svc.keys.cipher(actor.organizationId);
     const apiKey = cipher.seal(input.apiKey, purpose.sandboxAccount);
@@ -306,7 +306,7 @@ export class UseCases {
     const folders = new Set<string>();
     for (const repository of out) {
       if (folders.has(repository.folder))
-        throw new BerthError("invalid_input", `Two repositories use the folder "${repository.folder}". Give one another folder.`);
+        throw new T3CloudError("invalid_input", `Two repositories use the folder "${repository.folder}". Give one another folder.`);
       folders.add(repository.folder);
     }
     return out;
@@ -315,10 +315,10 @@ export class UseCases {
   private checkVariables(variables: readonly { name: string; value?: string; secret: boolean }[], requireValues = false) {
     const names = new Set<string>();
     for (const variable of variables) {
-      if (requireValues && variable.value === undefined) throw new BerthError("invalid_input", `${variable.name} needs a value.`);
-      if (names.has(variable.name)) throw new BerthError("invalid_input", `The variable ${variable.name} appears twice.`);
+      if (requireValues && variable.value === undefined) throw new T3CloudError("invalid_input", `${variable.name} needs a value.`);
+      if (names.has(variable.name)) throw new T3CloudError("invalid_input", `The variable ${variable.name} appears twice.`);
       names.add(variable.name);
-      if (variable.name.startsWith("BERTH")) throw new BerthError("invalid_input", "Variable names starting with BERTH are reserved.");
+      if (variable.name.startsWith("T3CLOUD")) throw new T3CloudError("invalid_input", "Variable names starting with T3CLOUD are reserved.");
     }
   }
 
@@ -336,10 +336,10 @@ export class UseCases {
     const rows = variables.map((variable) => {
       const stored = byName.get(variable.name);
       if (variable.value === undefined) {
-        if (!stored) throw new BerthError("invalid_input", `${variable.name} needs a value.`);
+        if (!stored) throw new T3CloudError("invalid_input", `${variable.name} needs a value.`);
         if (stored.secret === variable.secret) return { environmentId, name: variable.name, value: stored.value, secret: stored.secret };
         if (stored.secret)
-          throw new BerthError("invalid_input", `${variable.name} was a secret. Give its value to make it a plain variable.`);
+          throw new T3CloudError("invalid_input", `${variable.name} was a secret. Give its value to make it a plain variable.`);
       }
       const value = variable.value ?? stored!.value;
       return {
@@ -379,11 +379,11 @@ export class UseCases {
       .select({ id: schema.environment.id })
       .from(schema.environment)
       .where(and(eq(schema.environment.organizationId, actor.organizationId), eq(schema.environment.name, name)));
-    if (taken) throw new BerthError("conflict", `An environment named "${name}" already exists.`);
+    if (taken) throw new T3CloudError("conflict", `An environment named "${name}" already exists.`);
   }
 
   async environmentsCreate(actor: Actor, input: In<typeof Ops.environmentsCreate>) {
-    if (input.name === DEFAULT_ENVIRONMENT) throw new BerthError("conflict", "The name default is reserved for the initial environment.");
+    if (input.name === DEFAULT_ENVIRONMENT) throw new T3CloudError("conflict", "The name default is reserved for the initial environment.");
     const repositories = this.checkRepositories(input.repositories ?? []);
     this.checkVariables(input.variables ?? [], true);
     await this.checkSize(actor.organizationId, input.resources);
@@ -411,7 +411,7 @@ export class UseCases {
     await this.checkSize(actor.organizationId, input.resources);
     if (input.name && input.name !== environment.name) {
       if (input.name === DEFAULT_ENVIRONMENT && !environment.isDefault)
-        throw new BerthError("conflict", "The name default is reserved for the initial environment.");
+        throw new T3CloudError("conflict", "The name default is reserved for the initial environment.");
       await this.assertNameFree(actor, input.name);
     }
     if (input.variables) this.checkVariables(input.variables);
@@ -446,7 +446,7 @@ export class UseCases {
 
   async environmentsDelete(actor: Actor, input: { id: string }) {
     const environment = await this.environmentRow(actor, input.id);
-    if (environment.isDefault) throw new BerthError("conflict", "The default environment cannot be deleted.");
+    if (environment.isDefault) throw new T3CloudError("conflict", "The default environment cannot be deleted.");
     const projects = await projectsOf(this.svc, actor.organizationId, environment.id);
     await this.fleet.deleteEnvironmentResources(environment.id);
     await this.svc.db.delete(schema.environment).where(eq(schema.environment.id, environment.id));
@@ -459,7 +459,7 @@ export class UseCases {
       .select()
       .from(schema.build)
       .where(and(eq(schema.build.id, id), eq(schema.build.organizationId, actor.organizationId)));
-    if (!row) throw new BerthError("not_found", "No such build.");
+    if (!row) throw new T3CloudError("not_found", "No such build.");
     return row;
   }
 
@@ -566,7 +566,7 @@ export class UseCases {
         ),
       )
       .returning();
-    if (!updated.length) throw new BerthError("not_found", "No such connection.");
+    if (!updated.length) throw new T3CloudError("not_found", "No such connection.");
     this.onConnectionRevoked(input.id);
     return { ok: true as const };
   }
@@ -621,7 +621,7 @@ export class UseCases {
 
   async threadsGet(actor: Actor, input: { id: string }) {
     const [row] = await this.threadRows(actor, { id: input.id });
-    if (!row) throw new BerthError("not_found", "No such thread.");
+    if (!row) throw new T3CloudError("not_found", "No such thread.");
     return row;
   }
 

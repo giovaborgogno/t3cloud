@@ -1,5 +1,5 @@
 {
-  "name": "@berth/contract",
+  "name": "@t3cloud/contract",
   "private": true,
   "type": "module",
   "exports": {

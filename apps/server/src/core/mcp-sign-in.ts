@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { and, eq, notInArray } from "drizzle-orm";
-import { mcpGrant } from "@berth/db/schema";
+import { mcpGrant } from "@t3cloud/db/schema";
 import { purpose } from "../vault/vault.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
 import type { McpServer } from "./mcp-servers.ts";

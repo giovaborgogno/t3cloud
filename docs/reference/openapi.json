@@ -58,12 +58,12 @@
     }
   ],
   "paths": {
-    "/berth/v1/account": {
+    "/t3cloud/v1/account": {
       "get": {
         "operationId": "account.get",
         "summary": "Show who you are signed in as and your organization",
         "description": "Returns the signed-in person, the organization the call acts on, whether a sandbox account (an E2B API key) is set, and the largest sandbox that account may run.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [],
         "responses": {
           "200": {
@@ -266,12 +266,12 @@
         }
       }
     },
-    "/berth/v1/account/sandbox-key": {
+    "/t3cloud/v1/account/sandbox-key": {
       "post": {
         "operationId": "account.setSandboxKey",
         "summary": "Set the E2B API key sandboxes run on",
         "description": "Stores the organization's E2B API key, encrypted. Builds and threads run on this account. The key is checked with E2B before it is saved and can never be read back.",
-        "x-berth-permission": "organization:admin",
+        "x-t3cloud-permission": "organization:admin",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -402,12 +402,12 @@
         }
       }
     },
-    "/berth/v1/api-keys": {
+    "/t3cloud/v1/api-keys": {
       "get": {
         "operationId": "apiKeys.list",
         "summary": "List your API keys",
         "description": "Lists your personal API keys by name and first characters. Keys are shown only when created.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [],
         "responses": {
           "200": {
@@ -546,8 +546,8 @@
       "post": {
         "operationId": "apiKeys.create",
         "summary": "Create a personal API key",
-        "description": "Creates an API key that acts as you in this organization. Use it as BERTH_API_KEY for the CLI and t3cloud mcp. The key is returned once.",
-        "x-berth-permission": "organization:write",
+        "description": "Creates an API key that acts as you in this organization. Use it as T3CLOUD_API_KEY for the CLI and t3cloud mcp. The key is returned once.",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -682,12 +682,12 @@
         }
       }
     },
-    "/berth/v1/api-keys/{id}": {
+    "/t3cloud/v1/api-keys/{id}": {
       "delete": {
         "operationId": "apiKeys.delete",
         "summary": "Delete an API key",
         "description": "Deletes one of your API keys. Anything using it stops working at once.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [
           {
             "name": "id",
@@ -807,12 +807,12 @@
         }
       }
     },
-    "/berth/v1/credentials": {
+    "/t3cloud/v1/credentials": {
       "get": {
         "operationId": "credentials.list",
         "summary": "List credentials by name",
         "description": "Lists the credentials agents and git use (CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, GITHUB_TOKEN and any other). Values are write-only and never returned.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [],
         "responses": {
           "200": {
@@ -928,7 +928,7 @@
         "operationId": "credentials.set",
         "summary": "Add or replace a credential",
         "description": "Stores a credential under a variable name, encrypted. Every thread gets it as an environment variable when it starts. Setting an existing name replaces its value.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -1064,12 +1064,12 @@
         }
       }
     },
-    "/berth/v1/credentials/{name}": {
+    "/t3cloud/v1/credentials/{name}": {
       "delete": {
         "operationId": "credentials.delete",
         "summary": "Remove a credential",
         "description": "Removes a credential. Threads already running keep the value they started with.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [
           {
             "name": "name",
@@ -1187,12 +1187,12 @@
         }
       }
     },
-    "/berth/v1/environments": {
+    "/t3cloud/v1/environments": {
       "get": {
         "operationId": "environments.list",
         "summary": "List environments",
         "description": "Lists environments with their repositories, latest build and how many threads they have and how many are awake.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [],
         "responses": {
           "200": {
@@ -1431,7 +1431,7 @@
         "operationId": "environments.create",
         "summary": "Create an environment and start its first build",
         "description": "Creates an environment from a recipe: repositories (zero or more), network, setup script, variables and secrets, and agent providers. Only the name is required. The first build starts at once; poll builds.get to follow it.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -1990,12 +1990,12 @@
         }
       }
     },
-    "/berth/v1/environments/{id}": {
+    "/t3cloud/v1/environments/{id}": {
       "get": {
         "operationId": "environments.get",
         "summary": "Show an environment",
         "description": "Returns an environment's whole recipe. Secret variables come back with a null value; their values are write-only. `id` may be the environment's id or its name.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [
           {
             "name": "id",
@@ -2417,7 +2417,7 @@
         "operationId": "environments.update",
         "summary": "Change an environment and rebuild it",
         "description": "Changes any part of an environment's recipe. Fields left out keep their value. A secret sent without a value keeps its stored value. Changing the recipe starts a new build; threads that already exist keep their sandbox.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [
           {
             "name": "id",
@@ -2988,7 +2988,7 @@
         "operationId": "environments.delete",
         "summary": "Delete an environment, its threads and their sandboxes",
         "description": "Deletes an environment with every thread, sandbox, snapshot and secret it has. The default environment cannot be deleted, even after a rename.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [
           {
             "name": "id",
@@ -3108,12 +3108,12 @@
         }
       }
     },
-    "/berth/v1/environments/{environmentId}/builds": {
+    "/t3cloud/v1/environments/{environmentId}/builds": {
       "get": {
         "operationId": "builds.list",
         "summary": "List an environment's builds",
         "description": "Lists an environment's builds, newest first.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [
           {
             "name": "environmentId",
@@ -3281,7 +3281,7 @@
         "operationId": "builds.start",
         "summary": "Rebuild an environment",
         "description": "Starts a build of the environment's current recipe. If a build is already queued or running, returns that one instead.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [
           {
             "name": "environmentId",
@@ -3492,12 +3492,12 @@
         }
       }
     },
-    "/berth/v1/builds/{id}": {
+    "/t3cloud/v1/builds/{id}": {
       "get": {
         "operationId": "builds.get",
         "summary": "Show a build",
         "description": "Returns a build's status, error and the providers it found.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [
           {
             "name": "id",
@@ -3694,12 +3694,12 @@
         }
       }
     },
-    "/berth/v1/builds/{id}/logs": {
+    "/t3cloud/v1/builds/{id}/logs": {
       "get": {
         "operationId": "builds.logs",
         "summary": "Read a build's log after a cursor",
         "description": "Returns the build's log lines after `after` (0 for the start) and the cursor to pass next time. Poll it with builds.get until the build ends.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [
           {
             "name": "id",
@@ -3858,12 +3858,12 @@
         }
       }
     },
-    "/berth/v1/connections": {
+    "/t3cloud/v1/connections": {
       "post": {
         "operationId": "connections.create",
         "summary": "Make a link that connects T3 Code to t3cloud",
         "description": "Returns a one-time pairing link, valid for 10 minutes. Open it in T3 Code (or app.t3.codes) on the device to connect; every environment then shows up as projects.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -4002,7 +4002,7 @@
         "operationId": "connections.list",
         "summary": "List connected T3 Code apps",
         "description": "Lists the T3 Code apps you connected that have not been revoked.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [],
         "responses": {
           "200": {
@@ -4154,12 +4154,12 @@
         }
       }
     },
-    "/berth/v1/connections/{id}": {
+    "/t3cloud/v1/connections/{id}": {
       "delete": {
         "operationId": "connections.revoke",
         "summary": "Disconnect a T3 Code app",
         "description": "Revokes a connection. The app loses access at once.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [
           {
             "name": "id",
@@ -4279,12 +4279,12 @@
         }
       }
     },
-    "/berth/v1/threads": {
+    "/t3cloud/v1/threads": {
       "get": {
         "operationId": "threads.list",
         "summary": "List threads and their sandboxes",
         "description": "Lists threads with their title and the state of their sandbox. Messages are not stored by t3cloud; they live in the thread's sandbox.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [
           {
             "name": "environmentId",
@@ -4512,12 +4512,12 @@
         }
       }
     },
-    "/berth/v1/threads/{id}": {
+    "/t3cloud/v1/threads/{id}": {
       "get": {
         "operationId": "threads.get",
         "summary": "Show a thread and its sandbox",
         "description": "Returns a thread's metadata and its sandbox's state, last wake and last error.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [
           {
             "name": "id",
@@ -4745,7 +4745,7 @@
         "operationId": "threads.delete",
         "summary": "Delete a thread and its sandbox",
         "description": "Deletes the thread's sandbox and the thread. Its history is lost.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [
           {
             "name": "id",
@@ -4865,12 +4865,12 @@
         }
       }
     },
-    "/berth/v1/threads/{id}/sleep": {
+    "/t3cloud/v1/threads/{id}/sleep": {
       "post": {
         "operationId": "threads.sleep",
         "summary": "Put a thread's sandbox to sleep",
         "description": "Pauses the thread's sandbox now. Its disk is kept; the next message wakes it.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [
           {
             "name": "id",
@@ -5109,12 +5109,12 @@
         }
       }
     },
-    "/berth/v1/threads/{id}/wake": {
+    "/t3cloud/v1/threads/{id}/wake": {
       "post": {
         "operationId": "threads.wake",
         "summary": "Wake a thread's sandbox",
         "description": "Resumes the thread's sandbox and waits until its T3 server answers.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [
           {
             "name": "id",
@@ -5353,12 +5353,12 @@
         }
       }
     },
-    "/berth/v1/providers": {
+    "/t3cloud/v1/providers": {
       "get": {
         "operationId": "providers.list",
         "summary": "List personal provider connections",
         "description": "Shows which providers can sign in automatically in your new threads.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [],
         "responses": {
           "200": {
@@ -5475,12 +5475,12 @@
         }
       }
     },
-    "/berth/v1/providers/auth": {
+    "/t3cloud/v1/providers/auth": {
       "post": {
         "operationId": "providers.auth",
         "summary": "Manage a personal provider login for new threads",
         "description": "Run the official CLI in a private temporary directory on the server. Only Claude takes a one-time code. Disconnect stops future use and renewal.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -5655,12 +5655,12 @@
         }
       }
     },
-    "/berth/v1/github": {
+    "/t3cloud/v1/github": {
       "get": {
         "operationId": "github.status",
         "summary": "Show your GitHub connection",
         "description": "Returns the GitHub App, personal login and installation settings for this account.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [],
         "responses": {
           "200": {
@@ -5803,12 +5803,12 @@
         }
       }
     },
-    "/berth/v1/github/auth": {
+    "/t3cloud/v1/github/auth": {
       "post": {
         "operationId": "github.auth",
         "summary": "Connect GitHub for your environments",
         "description": "Register a GitHub App, install it, authorize your account for all accessible repositories, or disconnect.",
-        "x-berth-permission": "organization:write",
+        "x-t3cloud-permission": "organization:write",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -5950,12 +5950,12 @@
         }
       }
     },
-    "/berth/v1/repositories": {
+    "/t3cloud/v1/repositories": {
       "get": {
         "operationId": "repositories.available",
         "summary": "List available GitHub repositories",
         "description": "Lists repositories available to your GitHub App or manual GITHUB_TOKEN.",
-        "x-berth-permission": "organization:read",
+        "x-t3cloud-permission": "organization:read",
         "parameters": [
           {
             "name": "query",

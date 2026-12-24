@@ -14,7 +14,7 @@ import {
   type Environment,
   type OutputOf,
   type Thread,
-} from "@berth/contract";
+} from "@t3cloud/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Box, Check, ChevronRight, Moon, Pencil, Plus, RotateCw, Sun, Trash2, X } from "lucide-react";

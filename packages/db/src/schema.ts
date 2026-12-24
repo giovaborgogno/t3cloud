@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { DEFAULT_RESOURCES } from "@berth/contract/sizes";
+import { DEFAULT_RESOURCES } from "@t3cloud/contract/sizes";
 import {
   bigserial,
   boolean,

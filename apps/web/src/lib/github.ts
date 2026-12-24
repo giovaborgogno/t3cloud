@@ -1,9 +1,9 @@
-import { githubAuth, type InputOf, type OutputOf } from "@berth/contract";
+import { githubAuth, type InputOf, type OutputOf } from "@t3cloud/contract";
 import { call } from "./api.ts";
 
-const destination = "berth.github.return";
-const channel = "berth.github.channel";
-const result = "berth.github.picker";
+const destination = "t3cloud.github.return";
+const channel = "t3cloud.github.channel";
+const result = "t3cloud.github.picker";
 
 export function sendToGitHub(target: Window, output: OutputOf<typeof githubAuth>) {
   if (!output.url || new URL(output.url).origin !== "https://github.com") throw new Error("Invalid GitHub redirect.");

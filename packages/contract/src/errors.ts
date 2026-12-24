@@ -22,7 +22,7 @@ export const ErrorBody = Schema.Struct({
   }),
 });
 
-export class BerthError extends Error {
+export class T3CloudError extends Error {
   constructor(
     readonly code: ErrorCode,
     message: string,

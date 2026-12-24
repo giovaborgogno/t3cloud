@@ -1,5 +1,5 @@
 {
-  "name": "@berth/landing",
+  "name": "@t3cloud/landing",
   "private": true,
   "scripts": {
     "dev": "bun --bun next dev",

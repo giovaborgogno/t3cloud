@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 import { WsRpcGroup } from "@t3tools/contracts/rpc";
-import * as Ops from "@berth/contract";
+import * as Ops from "@t3cloud/contract";
 import { currentMethods, currentRoutes } from "../../../scripts/t3-inventory.ts";
 import routes from "../src/gateway/http-routes.json" with { type: "json" };
 import { METHODS } from "../src/gateway/rpc.ts";
@@ -119,7 +119,7 @@ describe("T3 auth", () => {
     expect(body.permissions).not.toContain("access:write");
   });
 
-  test("a berth session token is not a T3 token", async () => {
+  test("a t3cloud session token is not a T3 token", async () => {
     const response = await fetch(`${harness.url}/api/auth/session`, { headers: { authorization: `Bearer ${alice.bearer}` } });
     expect(((await response.json()) as { authenticated: boolean }).authenticated).toBe(false);
   });
@@ -188,7 +188,7 @@ describe("T3 auth", () => {
     }
   });
 
-  test("berth's own UI paths do not leak into T3's", async () => {
+  test("t3cloud's own UI paths do not leak into T3's", async () => {
     const response = await fetch(`${harness.url}/api/anything-else`, { headers: { authorization: `Bearer ${token}` } });
     expect(response.status).toBe(404);
   });
@@ -215,7 +215,7 @@ describe("RPC policies", () => {
   test("every path method is refused outside the thread workspaces", async () => {
     for (const [tag, policy] of Object.entries(METHODS)) {
       if (policy.policy !== "path" || policy.beforeThread) continue;
-      for (const path of ["/etc", "/berth/p/../../etc", "/berth/t/x/workspace/../../../etc", "/"]) {
+      for (const path of ["/etc", "/t3cloud/p/../../etc", "/t3cloud/t/x/workspace/../../../etc", "/"]) {
         const fixture = (fixtures[tag] ?? {}) as Record<string, unknown>;
         const fields = ["cwd", "worktreePath", "workspaceRoot", "path"].filter((field) => typeof fixture[field] === "string");
         const payload = { ...fixture, ...Object.fromEntries((fields.length ? fields : ["cwd"]).map((field) => [field, path])) };
@@ -280,7 +280,7 @@ describe("RPC policies", () => {
         branchNamePrefix: "gio",
         environmentName: "Cloud",
         automaticGitFetchInterval: 60_000,
-        cloudSpeechCredentials: { openai: "sk-not-for-berth" },
+        cloudSpeechCredentials: { openai: "sk-not-for-t3cloud" },
         projectSettingsOverrides: { elsewhere: { branchNamePrefix: "other", providerInstances: { codex: { enabled: true } } } },
       },
     });
@@ -297,11 +297,11 @@ describe("RPC policies", () => {
       promptSuggestionsEnabled: true,
       projectSettingsOverrides: { elsewhere: { branchNamePrefix: "other" } },
     });
-    expect(JSON.stringify(read)).not.toContain("sk-not-for-berth");
+    expect(JSON.stringify(read)).not.toContain("sk-not-for-t3cloud");
     expect((read.projectSettingsOverrides as Record<string, object>).elsewhere).not.toHaveProperty("providerInstances");
     const config = await rpc.call("server.getConfig", {});
     expect(config.exit!.value).toMatchObject({ environment: { label: "Cloud" }, settings: { branchNamePrefix: "gio" } });
-    const rows = await harness.berth.services.db.$client`select settings from t3_settings`;
+    const rows = await harness.t3cloud.services.db.$client`select settings from t3_settings`;
     expect(rows).toHaveLength(1);
     expect(rows[0].settings).not.toContain("gio");
     await rpc.call("server.updateSettings", { patch: { environmentName: "", branchNamePrefix: "t3" } });
@@ -346,7 +346,7 @@ describe("threads", () => {
     };
     expect(settings.projectSettingsOverrides[project.id].providerInstances.codex.enabled).toBe(true);
     expect(settings.projectSettingsOverrides[project.id].providerInstances.claudeAgent.enabled).toBe(false);
-    const catalog = await rpc.call("server.refreshProviders", { cwd: "/berth/p/" + project.id });
+    const catalog = await rpc.call("server.refreshProviders", { cwd: "/t3cloud/p/" + project.id });
     expect((catalog.exit!.value as { providers: { instanceId: string }[] }).providers.map((p) => p.instanceId)).toEqual(["codex"]);
     const otherProvider = { ...launchPayload(project.id, threadId), modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-4-5" } };
     const refusedProvider = await rpc.call("orchestration.launchThread", otherProvider, 1, 60_000);
@@ -358,7 +358,7 @@ describe("threads", () => {
     expect(worktree).toContain(`/t/${threadId}/workspace/workspace`);
 
     const inSandbox = async () => {
-      const client = await harness.berth.fleet.clientFor(threadId);
+      const client = await harness.t3cloud.fleet.clientFor(threadId);
       return Effect.runPromise(client["server.getSettings"]!({}) as Effect.Effect<Record<string, unknown>>);
     };
     expect(await inSandbox()).toMatchObject({ threadTitleInstructions: "Short titles", branchNamePrefix: "t3", providerInstances: { codex: { enabled: true } } });
@@ -452,16 +452,16 @@ describe("threads", () => {
     expect(failureTag(draft)).toBe("EnvironmentAuthorizationError");
 
     for (let slashes = 1; slashes <= 40; slashes++) await rpc.call("vcs.refreshBranch", { cwd: worktree + "/".repeat(slashes) });
-    expect(harness.berth.gateway.rememberedCount()).toBeLessThanOrEqual(32);
+    expect(harness.t3cloud.gateway.rememberedCount()).toBeLessThanOrEqual(32);
 
     await alice.client.call(Ops.threadsSleep, { id: threadId });
     const waiting = [0, 1, 2, 3, 4].map(() => rpc.call("subscribeVcsBranch", { cwd: worktree }, 5, 300).catch(() => null));
     await Promise.all(waiting);
     await Bun.sleep(100);
-    expect(harness.berth.fleet.waitingOn(threadId)).toBe(0);
+    expect(harness.t3cloud.fleet.waitingOn(threadId)).toBe(0);
 
     await alice.client.call(Ops.threadsDelete, { id: threadId });
-    expect(harness.berth.gateway.rememberedCount()).toBe(0);
+    expect(harness.t3cloud.gateway.rememberedCount()).toBe(0);
     expect(await alice.client.call(Ops.threadsList, {})).toEqual([]);
     const gone = await rpc.call("projects.listEntries", { cwd: worktree });
     expect(failureTag(gone)).toBe("EnvironmentAuthorizationError");

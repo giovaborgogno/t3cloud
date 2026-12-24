@@ -49,7 +49,7 @@ If the environment restricts outbound traffic, add the server’s host to the al
 
 ## GitHub access
 
-Set [`BERTH_URL`](configuration.md#server-variables) to the origin you use in your
+Set [`T3CLOUD_URL`](configuration.md#server-variables) to the origin you use in your
 browser. Choose **Connect GitHub** during setup or in **Credentials**. Install the
 GitHub App on the repositories you want to share and authorize your GitHub account.
 
@@ -78,7 +78,7 @@ Uninstall the app on GitHub to end its access to the repositories.
 
 By default, each user registers a GitHub App. The server can also use a
 [shared app](railway.md#optional-one-github-app-for-everyone).
-`BERTH_GITHUB_APP_VISIBILITY` controls new registrations. Existing connections
+`T3CLOUD_GITHUB_APP_VISIBILITY` controls new registrations. Existing connections
 keep their setting until you disconnect.
 
 | Visibility | Where you can install the app |

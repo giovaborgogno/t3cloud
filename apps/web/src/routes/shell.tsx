@@ -1,4 +1,4 @@
-import { accountGet, environmentsList } from "@berth/contract";
+import { accountGet, environmentsList } from "@t3cloud/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { RedirectTo } from "../components/redirect.tsx";

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Config } from "../config.ts";
 
 function environmentId(config: Config) {
-  return `berth-${createHash("sha256").update(config.publicUrl).digest("hex").slice(0, 16)}`;
+  return `t3cloud-${createHash("sha256").update(config.publicUrl).digest("hex").slice(0, 16)}`;
 }
 
 export function descriptor(config: Config, name = "") {

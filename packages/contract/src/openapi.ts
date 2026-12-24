@@ -32,7 +32,7 @@ export function describeOperations(operations: readonly Operation[]) {
     summary: op.summary,
     description: op.description,
     method: op.method,
-    path: `/berth/v1${op.path}`,
+    path: `/t3cloud/v1${op.path}`,
     permission: op.permission,
     cli: op.cli,
     mcp: op.mcp,
@@ -59,13 +59,13 @@ export function openApi(operations: readonly Operation[], version: string) {
         { description: "Error", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
       ]),
     );
-    const path = `/berth/v1${op.path}`;
+    const path = `/t3cloud/v1${op.path}`;
     paths[path] ??= {};
     paths[path]![op.method.toLowerCase()] = {
       operationId: op.id,
       summary: op.summary,
       description: op.description,
-      "x-berth-permission": op.permission,
+      "x-t3cloud-permission": op.permission,
       parameters,
       ...(bodyless
         ? {}

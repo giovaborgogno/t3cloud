@@ -22,12 +22,12 @@ export function mockGitHub() {
       const body = JSON.parse(String(input.body || "{}"));
       const auth = new Headers(input.headers).get("authorization");
       if (path === "/app-manifests/registration/conversions") return Response.json({
-        id: 12, client_id: "Iv1.demo", client_secret: "client-secret", slug: "berth-demo", owner: user,
+        id: 12, client_id: "Iv1.demo", client_secret: "client-secret", slug: "t3cloud-demo", owner: user,
         pem,
       });
       if (path === "/app" && auth?.startsWith("Bearer ey")) {
         mock.appLookups++;
-        return Response.json({ id: 12, client_id: "Iv1.demo", slug: "berth-demo", owner: user });
+        return Response.json({ id: 12, client_id: "Iv1.demo", slug: "t3cloud-demo", owner: user });
       }
       const personal = auth === "Bearer ghu_personal" || auth === "Bearer ghu_renewed";
       if (path === "/user/installations" && personal) return Response.json({

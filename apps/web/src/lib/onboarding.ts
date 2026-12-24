@@ -1,5 +1,5 @@
 import { isBuilding } from "./build.ts";
-import type { Environment, EnvironmentSummary, OutputOf, providersList } from "@berth/contract";
+import type { Environment, EnvironmentSummary, OutputOf, providersList } from "@t3cloud/contract";
 
 export type Agent = OutputOf<typeof providersList>["connected"][number];
 

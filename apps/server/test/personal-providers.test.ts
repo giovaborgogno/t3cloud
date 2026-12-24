@@ -3,13 +3,13 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import * as Ops from "@berth/contract";
+import * as Ops from "@t3cloud/contract";
 import { launchPayload, openRpc, pair, readyEnvironment } from "./t3.ts";
 import { startHarness, until } from "./harness.ts";
 
 test("one private login serves two T3 launches with one renewal per account and independent thread sandboxes", async () => {
-  const h = await startHarness({ BERTH_PERSONAL_PROVIDERS: "1", BERTH_ALLOWED_EMAILS: "owner@example.com,bob@example.com" });
-  const bin = mkdtempSync(join(tmpdir(), "berth-providers-"));
+  const h = await startHarness({ T3CLOUD_PERSONAL_PROVIDERS: "1", T3CLOUD_ALLOWED_EMAILS: "owner@example.com,bob@example.com" });
+  const bin = mkdtempSync(join(tmpdir(), "t3cloud-providers-"));
   const path = process.env.PATH;
   try {
     const fixture = await Bun.file(join(import.meta.dir, "fixtures/provider-cli.mjs")).text();
@@ -41,13 +41,13 @@ test("one private login serves two T3 launches with one renewal per account and 
     expect(await bob.client.call(Ops.providersList, {})).toEqual({ enabled: true, connected: [] });
     expect((await client.call(Ops.providersList, {})).connected.toSorted()).toEqual([...providers]);
     expect(await client.call(Ops.credentialsList, {})).toEqual([]);
-    const { db, provider: sandbox } = h.berth.services;
+    const { db, provider: sandbox } = h.t3cloud.services;
     expect(await db.$client`select id from thread`).toHaveLength(0);
     const rows = await db.$client`select secret from provider_account`;
     expect(rows).toHaveLength(2);
     expect(JSON.stringify(rows)).not.toMatch(/sk-ant-|private-refresh|mock\./);
     const list = () => sandbox.list({ provider: "local", apiKey: "" });
-    const setups = (await list()).filter((s) => s.metadata.berth === "provider");
+    const setups = (await list()).filter((s) => s.metadata.t3cloud === "provider");
     expect(setups).toHaveLength(0);
     const env = await readyEnvironment(owner, "after-login", {
       setupScript: 'test -z "$CLAUDE_CODE_OAUTH_TOKEN" && test ! -e "$HOME/.codex/auth.json" && test ! -e "$HOME/.claude/.credentials.json" && test ! -e ../agents/lease',
@@ -63,7 +63,7 @@ test("one private login serves two T3 launches with one renewal per account and 
       for (const id of providers) expect(catalog.providers.find((p) => p.instanceId === id)?.auth.status).toBe(status);
     };
     try {
-      const accountCatalog = await rpc.call("server.refreshProviders", { cwd: "/berth/p/" + env.id });
+      const accountCatalog = await rpc.call("server.refreshProviders", { cwd: "/t3cloud/p/" + env.id });
       const snapshot = accountCatalog.exit!.value as {
         providers: { instanceId: string; auth: { status: string }; models: { slug: string }[] }[];
       };
@@ -83,7 +83,7 @@ test("one private login serves two T3 launches with one renewal per account and 
       for (const result of launches) expect(result.exit?._tag).toBe("Success");
       const updates = (await subscription).chunks;
       expect(updates[1]).toMatchObject({ type: "providerStatuses" });
-      const threadRpc = await h.berth.fleet.clientFor(ids[0]!);
+      const threadRpc = await h.t3cloud.fleet.clientFor(ids[0]!);
       const settings = await Effect.runPromise(threadRpc["server.getSettings"]!({}) as Effect.Effect<{
         providerInstances: Record<"codex" | "claudeAgent", { driver: string; config: { binaryPath: string } }>;
       }>);
@@ -96,7 +96,7 @@ test("one private login serves two T3 launches with one renewal per account and 
     } finally {
       rpc.close();
     }
-    const threads = (await list()).filter((s) => s.metadata.berth === "thread");
+    const threads = (await list()).filter((s) => s.metadata.t3cloud === "thread");
     expect(threads).toHaveLength(2);
     expect(readFileSync(join(bin, "renewals"), "utf8")).toBe("1");
     expect(readFileSync(join(bin, "claude-renewals"), "utf8")).toBe("private-refresh-first\n");
@@ -121,7 +121,7 @@ test("one private login serves two T3 launches with one renewal per account and 
       expect(existsSync(join(root, "user/.claude/.credentials.json"))).toBe(ref === threads[1]!.ref);
     }
     expect(readFileSync(own, "utf8")).toBe(ownLogin);
-    expect((await list()).filter((s) => s.metadata.berth === "provider")).toHaveLength(0);
+    expect((await list()).filter((s) => s.metadata.t3cloud === "provider")).toHaveLength(0);
     const clean = await openRpc(h, token);
     const id = crypto.randomUUID();
     try {

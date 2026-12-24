@@ -4,7 +4,7 @@ const PREFIX = "/api/assets/";
 const VERSION = "b1";
 
 const signatureOf = (key: string, threadId: string, token: string) =>
-  createHmac("sha256", `berth-assets:${key}`).update(`${threadId}\u0000${token}`).digest("base64url");
+  createHmac("sha256", `t3cloud-assets:${key}`).update(`${threadId}\u0000${token}`).digest("base64url");
 
 export function wrapAssetUrl(key: string, threadId: string, relativeUrl: string) {
   if (!relativeUrl.startsWith(PREFIX)) return null;

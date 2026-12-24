@@ -1,7 +1,7 @@
 import { createHash, randomBytes, sign } from "node:crypto";
-import { BerthError, githubName, type githubAuth, type InputOf, type OutputOf } from "@berth/contract";
+import { T3CloudError, githubName, type githubAuth, type InputOf, type OutputOf } from "@t3cloud/contract";
 import { and, eq } from "drizzle-orm";
-import { githubAccount as table, type BuildSettings, type sandbox } from "@berth/db/schema";
+import { githubAccount as table, type BuildSettings, type sandbox } from "@t3cloud/db/schema";
 import { purpose } from "../vault/vault.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
 import type { Actor, Services } from "./services.ts";
@@ -39,7 +39,7 @@ const owned = (owner: Owner) => and(eq(table.organizationId, owner.organizationI
 const github = "https://github.com";
 const api = "https://api.github.com";
 const fail = (message = "GitHub could not complete this request. Check the app installation and try again.") =>
-  new BerthError("provider_error", message);
+  new T3CloudError("provider_error", message);
 const encoded = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
 const state = () => randomBytes(32).toString("base64url");
 const emptyLease = (): GitHubLease => ({ tokens: {}, expiresAt: Infinity });
@@ -66,7 +66,7 @@ export class GitHub {
 
   private serial<T>(owner: Owner, task: () => Promise<T>) {
     return this.queue.run(queueKey(owner), task).catch((error) => {
-      throw error instanceof BerthError ? error : fail();
+      throw error instanceof T3CloudError ? error : fail();
     });
   }
 
@@ -219,7 +219,7 @@ export class GitHub {
   private async complete(actor: Owner, input: Request, conn: Connection | null) {
     const flow = this.flows.get(queueKey(actor));
     if (!flow || flow.state !== input.state || flow.deadline < Date.now() || !input.code || !/^[\w-]{1,512}$/.test(input.code))
-      throw new BerthError("invalid_input", "This GitHub request expired or belongs to another account. Try again.");
+      throw new T3CloudError("invalid_input", "This GitHub request expired or belongs to another account. Try again.");
     this.flows.delete(queueKey(actor));
     const auth = flow.authorization;
     if (!auth) {
@@ -250,7 +250,7 @@ export class GitHub {
   }
 
   async auth(actor: Actor, input: Request): Promise<OutputOf<typeof githubAuth>> {
-    if (actor.via === "api-key" || actor.via === "t3") throw new BerthError("forbidden", "Sign in to manage GitHub.");
+    if (actor.via === "api-key" || actor.via === "t3") throw new T3CloudError("forbidden", "Sign in to manage GitHub.");
     const { changed, ...result } = await this.step(actor, input);
     if (changed) await this.notify(actor);
     return result;
@@ -276,11 +276,11 @@ export class GitHub {
       const flow: Flow = { state: state(), deadline: Date.now() + 10 * 60_000 };
       const shared = conn ? null : await this.deploymentApp();
       if (input.action === "register" && !shared) {
-        if (conn) throw new BerthError("invalid_input", "GitHub is already configured.");
+        if (conn) throw new T3CloudError("invalid_input", "GitHub is already configured.");
         const org = input.organization?.trim();
         if (org && this.svc.config.githubAppVisibility === "public")
-          throw new BerthError("invalid_input", "Choose the account on GitHub when installing a public app.");
-        if (org && !/^[a-zA-Z0-9-]{1,39}$/.test(org)) throw new BerthError("invalid_input", "Enter a GitHub organization name.");
+          throw new T3CloudError("invalid_input", "Choose the account on GitHub when installing a public app.");
+        if (org && !/^[a-zA-Z0-9-]{1,39}$/.test(org)) throw new T3CloudError("invalid_input", "Enter a GitHub organization name.");
         flow.organization = org;
         const path = org ? "/organizations/" + org : "";
         this.flows.set(queueKey(actor), flow);
@@ -298,7 +298,7 @@ export class GitHub {
         };
       }
       const current = conn ?? (shared && { id: crypto.randomUUID(), app: shared, shared: true as const, visibility: this.svc.config.githubAppVisibility });
-      if (!current) throw new BerthError("not_found", "Connect GitHub first.");
+      if (!current) throw new T3CloudError("not_found", "Connect GitHub first.");
       if (!conn) await this.save(actor, current);
       if (input.action === "install") return { url: github + "/apps/" + current.app.slug + "/installations/new" };
       const verifier = state();

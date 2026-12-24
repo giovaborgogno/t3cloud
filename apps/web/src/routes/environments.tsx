@@ -1,4 +1,4 @@
-import { connectionsList, environmentsList } from "@berth/contract";
+import { connectionsList, environmentsList } from "@t3cloud/contract";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Box, ChevronRight, Plus } from "lucide-react";
 import { ConnectButton } from "../components/connect.tsx";

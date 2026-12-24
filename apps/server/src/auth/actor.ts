@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
-import { BerthError } from "@berth/contract";
-import type { Database } from "@berth/db";
-import * as schema from "@berth/db/schema";
+import { T3CloudError } from "@t3cloud/contract";
+import type { Database } from "@t3cloud/db";
+import * as schema from "@t3cloud/db/schema";
 import type { Actor } from "../core/services.ts";
 import type { Auth } from "./auth.ts";
 
@@ -31,12 +31,12 @@ export async function resolveActor(auth: Auth, db: Database, request: Request): 
   let active: string | null = null;
   if (key) {
     const result = await auth.api.verifyApiKey({ body: { key } }).catch(() => null);
-    if (!result?.valid || !result.key) throw new BerthError("unauthenticated", "That API key is not valid.");
+    if (!result?.valid || !result.key) throw new T3CloudError("unauthenticated", "That API key is not valid.");
     userId = result.key.referenceId;
     via = "api-key";
   } else {
     const session = await auth.api.getSession({ headers: request.headers }).catch(() => null);
-    if (!session) throw new BerthError("unauthenticated", "Sign in, or send an API key in x-api-key.");
+    if (!session) throw new T3CloudError("unauthenticated", "Sign in, or send an API key in x-api-key.");
     userId = session.user.id;
     active = (session.session as { activeOrganizationId?: string | null }).activeOrganizationId ?? null;
     via = request.headers.get("authorization")?.startsWith("Bearer ") ? "bearer" : "session";
@@ -44,8 +44,8 @@ export async function resolveActor(auth: Auth, db: Database, request: Request): 
   const found =
     (await membership(db, userId, requested ?? active)) ?? (requested ? null : await membership(db, userId, null));
   if (!found) {
-    if (requested) throw new BerthError("forbidden", "You are not a member of that organization.");
-    throw new BerthError("forbidden", "You belong to no organization.");
+    if (requested) throw new T3CloudError("forbidden", "You are not a member of that organization.");
+    throw new T3CloudError("forbidden", "You belong to no organization.");
   }
   return { userId, organizationId: found.organizationId, role: found.role, via };
 }

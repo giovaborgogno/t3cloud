@@ -1,5 +1,5 @@
 {
-  "name": "@berth/web",
+  "name": "@t3cloud/web",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
-    "@berth/contract": "workspace:*",
+    "@t3cloud/contract": "workspace:*",
     "@tanstack/react-query": "5.108.7",
     "@tanstack/react-router": "1.171.0",
     "class-variance-authority": "0.7.1",

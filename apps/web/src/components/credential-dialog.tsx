@@ -1,4 +1,4 @@
-import { credentialsList, credentialsSet, repositoriesAvailable, VariableName } from "@berth/contract";
+import { credentialsList, credentialsSet, repositoriesAvailable, VariableName } from "@t3cloud/contract";
 import { useState, type FormEvent } from "react";
 import { useOpMutation } from "../lib/api.ts";
 import { problem } from "../lib/validate.ts";

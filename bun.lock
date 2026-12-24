@@ -10,16 +10,16 @@
       },
     },
     "apps/cli": {
-      "name": "@berth/cli",
+      "name": "@t3cloud/cli",
       "bin": {
         "t3cloud": "./src/main.ts",
       },
       "dependencies": {
-        "@berth/contract": "workspace:*",
+        "@t3cloud/contract": "workspace:*",
       },
     },
     "apps/landing": {
-      "name": "@berth/landing",
+      "name": "@t3cloud/landing",
       "dependencies": {
         "next": "16.5.3",
         "react": "19.3.1",
@@ -33,13 +33,13 @@
       },
     },
     "apps/server": {
-      "name": "@berth/server",
+      "name": "@t3cloud/server",
       "dependencies": {
-        "@berth/contract": "workspace:*",
-        "@berth/db": "workspace:*",
         "@better-auth/api-key": "1.7.30",
         "@better-auth/drizzle-adapter": "1.7.30",
         "@effect/platform-bun": "4.2.0",
+        "@t3cloud/contract": "workspace:*",
+        "@t3cloud/db": "workspace:*",
         "@t3tools/contracts": "workspace:*",
         "@t3tools/shared": "workspace:*",
         "better-auth": "1.7.30",
@@ -52,10 +52,10 @@
       },
     },
     "apps/web": {
-      "name": "@berth/web",
+      "name": "@t3cloud/web",
       "dependencies": {
         "@base-ui/react": "1.9.0",
-        "@berth/contract": "workspace:*",
+        "@t3cloud/contract": "workspace:*",
         "@tanstack/react-query": "5.108.7",
         "@tanstack/react-router": "1.171.0",
         "class-variance-authority": "0.7.1",
@@ -76,15 +76,15 @@
       },
     },
     "packages/contract": {
-      "name": "@berth/contract",
+      "name": "@t3cloud/contract",
       "dependencies": {
         "effect": "4.2.0",
       },
     },
     "packages/db": {
-      "name": "@berth/db",
+      "name": "@t3cloud/db",
       "dependencies": {
-        "@berth/contract": "workspace:*",
+        "@t3cloud/contract": "workspace:*",
         "drizzle-orm": "1.0.0-rc.6",
       },
       "devDependencies": {
@@ -112,18 +112,6 @@
     "@base-ui/react": ["@base-ui/react@1.9.0", "", { "dependencies": { "@babel/runtime": "^7.29.7 || ^8.0.0", "@base-ui/utils": "0.5.0", "@floating-ui/react-dom": "^2.1.9", "@floating-ui/utils": "^0.2.12", "use-sync-external-store": "^1.7.0" }, "peerDependencies": { "@date-fns/tz": "^1.2.0", "@types/react": "^17 || ^18 || ^19", "date-fns": "^4.0.0", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@date-fns/tz", "@types/react", "date-fns"] }, "sha512-S8CSYosASBKtpL8SWUfS78rFElfLijiCgA7oHOK22jCJ95FULsYyKwBNFOgudt0RA+/7yNc7F81bOvQnRgbBiQ=="],
 
     "@base-ui/utils": ["@base-ui/utils@0.5.0", "", { "dependencies": { "@babel/runtime": "^7.29.7 || ^8.0.0", "@floating-ui/utils": "^0.2.12", "reselect": "^5.3.0", "use-sync-external-store": "^1.7.0" }, "peerDependencies": { "@types/react": "^17 || ^18 || ^19", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-dYGGcEttjkYiMoa5nHm8vLaJ2UcuTWxo3BFAwOYXeRg/q7UVVvA6cacEIXEs3FgBfK1CGtW1ptElqs7wsx+t9A=="],
-
-    "@berth/cli": ["@berth/cli@workspace:apps/cli"],
-
-    "@berth/contract": ["@berth/contract@workspace:packages/contract"],
-
-    "@berth/db": ["@berth/db@workspace:packages/db"],
-
-    "@berth/landing": ["@berth/landing@workspace:apps/landing"],
-
-    "@berth/server": ["@berth/server@workspace:apps/server"],
-
-    "@berth/web": ["@berth/web@workspace:apps/web"],
 
     "@better-auth/api-key": ["@better-auth/api-key@1.7.30", "", { "dependencies": { "zod": "^4.6.6" }, "peerDependencies": { "@better-auth/core": "^1.7.30", "@better-auth/utils": "^0.4.2 || ^0.5.0", "better-auth": "^1.7.30", "better-call": "~1.4.5" } }, "sha512-In3Wr/tRCb03TJeURpDJd2EZ1SdJhBa+xdMs4uimiw7AizjDiIpFnAbmU7blBypZ8/fcbeYQI82aO8ymM/BNfw=="],
 
@@ -318,6 +306,18 @@
     "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
 
     "@swc/helpers": ["@swc/helpers@0.5.24", "", {}, "sha512-6tcXo4kA8HgGO7AVmawB57RYi/piBPYVHVcO6dXjX+SZw8GoHmi262sp4v2Ha2kNP9Cx84qei27yT+fjS1lxgg=="],
+
+    "@t3cloud/cli": ["@t3cloud/cli@workspace:apps/cli"],
+
+    "@t3cloud/contract": ["@t3cloud/contract@workspace:packages/contract"],
+
+    "@t3cloud/db": ["@t3cloud/db@workspace:packages/db"],
+
+    "@t3cloud/landing": ["@t3cloud/landing@workspace:apps/landing"],
+
+    "@t3cloud/server": ["@t3cloud/server@workspace:apps/server"],
+
+    "@t3cloud/web": ["@t3cloud/web@workspace:apps/web"],
 
     "@t3tools/contracts": ["@t3tools/contracts@workspace:t3/contracts"],
 

@@ -1,5 +1,5 @@
 {
-  "name": "@berth/server",
+  "name": "@t3cloud/server",
   "private": true,
   "type": "module",
   "scripts": {
@@ -7,8 +7,8 @@
     "start": "bun src/main.ts"
   },
   "dependencies": {
-    "@berth/contract": "workspace:*",
-    "@berth/db": "workspace:*",
+    "@t3cloud/contract": "workspace:*",
+    "@t3cloud/db": "workspace:*",
     "@better-auth/api-key": "1.7.30",
     "@better-auth/drizzle-adapter": "1.7.30",
     "@effect/platform-bun": "4.2.0",

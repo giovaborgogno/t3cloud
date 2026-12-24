@@ -7,7 +7,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import { strictConfig } from "effect/http/FindMyWay";
 import { makeAuth, type Auth } from "./auth/auth.ts";
 import type { Config } from "./config.ts";
-import { migrateDatabase, openDatabase } from "@berth/db";
+import { migrateDatabase, openDatabase } from "@t3cloud/db";
 import { Fleet } from "./core/fleet.ts";
 import { Keys } from "./core/keys.ts";
 import type { Services } from "./core/services.ts";
@@ -20,7 +20,7 @@ import { e2bProvider } from "./sandbox/e2b.ts";
 import { localProvider } from "./sandbox/local.ts";
 import { Vault } from "./vault/vault.ts";
 
-export interface Berth {
+export interface T3Cloud {
   readonly config: Config;
   readonly services: Services;
   readonly auth: Auth;
@@ -43,18 +43,18 @@ function localBinPath() {
   return bin;
 }
 
-export async function createBerth(config: Config): Promise<Berth> {
+export async function createT3Cloud(config: Config): Promise<T3Cloud> {
   if (config.sandboxProvider === "local" && !isLoopback(config.publicUrl))
     throw new Error(
-      "BERTH_SANDBOX=local runs every setup script and terminal on this machine, so it only starts when BERTH_URL is localhost.",
+      "T3CLOUD_SANDBOX=local runs every setup script and terminal on this machine, so it only starts when T3CLOUD_URL is localhost.",
     );
   if (config.devLogin && !isLoopback(config.publicUrl))
     throw new Error(
-      "BERTH_DEV_LOGIN=1 lets anyone register an unverified email and password, so it only starts when BERTH_URL is localhost. Turn it off and use GitHub or Google sign-in.",
+      "T3CLOUD_DEV_LOGIN=1 lets anyone register an unverified email and password, so it only starts when T3CLOUD_URL is localhost. Turn it off and use GitHub or Google sign-in.",
     );
   if (config.passwordLogin && (config.signup === "open" || config.allowedEmails.length === 0))
     throw new Error(
-      "BERTH_PASSWORD_LOGIN=1 lets the addresses in BERTH_ALLOWED_EMAILS create an account with a password, so it needs that list and BERTH_SIGNUP=closed.",
+      "T3CLOUD_PASSWORD_LOGIN=1 lets the addresses in T3CLOUD_ALLOWED_EMAILS create an account with a password, so it needs that list and T3CLOUD_SIGNUP=closed.",
     );
   const vault = new Vault(config.masterKey);
   const db = openDatabase(config.databaseUrl);
@@ -94,8 +94,8 @@ const IDLE_TIMEOUT_S = 255;
 
 export const listenAddress = (config: Config) => (config.devLogin || config.sandboxProvider === "local" ? "127.0.0.1" : "0.0.0.0");
 
-export function serve(berth: Berth, port: number, hostname = listenAddress(berth.config)) {
-  const app = HttpRouter.serve(httpRoutes(berth), {
+export function serve(t3cloud: T3Cloud, port: number, hostname = listenAddress(t3cloud.config)) {
+  const app = HttpRouter.serve(httpRoutes(t3cloud), {
     routerConfig: { ...strictConfig, maxParamLength: 1024 },
     disableLogger: true,
     disableListenLog: true,

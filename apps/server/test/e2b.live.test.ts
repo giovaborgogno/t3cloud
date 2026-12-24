@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import * as Ops from "@berth/contract";
+import * as Ops from "@t3cloud/contract";
 import { startHarness, type Harness, type Member } from "./harness.ts";
 import { failureTag, type RawRpc } from "./rpc.ts";
 import { launchPayload, openRpc, pair } from "./t3.ts";
 
-const LIVE = process.env.BERTH_LIVE_E2B === "1" && Boolean(process.env.E2B_API_KEY);
+const LIVE = process.env.T3CLOUD_LIVE_E2B === "1" && Boolean(process.env.E2B_API_KEY);
 const BUILD_TIMEOUT = 20 * 60_000;
 
 let harness: Harness;
@@ -42,7 +42,7 @@ async function readFile(cwd: string, relativePath: string) {
 
 describe.skipIf(!LIVE)("E2B, live", () => {
   beforeAll(async () => {
-    harness = await startHarness({ BERTH_SANDBOX: "e2b", E2B_API_KEY: process.env.E2B_API_KEY ?? "" });
+    harness = await startHarness({ T3CLOUD_SANDBOX: "e2b", E2B_API_KEY: process.env.E2B_API_KEY ?? "" });
     owner = await harness.signUp("owner@example.com");
     const { token } = await pair(harness, owner);
     rpc = await openRpc(harness, token);
@@ -56,7 +56,7 @@ describe.skipIf(!LIVE)("E2B, live", () => {
     await harness?.close();
   }, 180_000);
 
-  test("berth reads the E2B team's limits without building anything", async () => {
+  test("t3cloud reads the E2B team's limits without building anything", async () => {
     const listed = async () =>
       (await (await fetch("https://api.e2b.app/templates", { headers: { "X-API-Key": process.env.E2B_API_KEY ?? "" } })).json()) as unknown[];
     const before = (await listed()).length;

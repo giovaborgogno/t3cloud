@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "setup": "bash scripts/setup.sh",
-    "dev": "bun run --filter @berth/server dev",
+    "dev": "bun run --filter @t3cloud/server dev",
     "t3cloud": "bun run apps/cli/src/main.ts",
     "check": "bun run scripts/check.ts",
     "typecheck": "bun check --no-script",

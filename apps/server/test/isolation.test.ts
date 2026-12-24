@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import * as Ops from "@berth/contract";
-import { BerthClient, BerthError } from "@berth/contract";
+import * as Ops from "@t3cloud/contract";
+import { T3CloudClient, T3CloudError } from "@t3cloud/contract";
 import { resetPassword } from "../src/auth/reset-password.ts";
 import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
 import { startHarness, type Harness, type Member } from "./harness.ts";
@@ -25,12 +25,12 @@ async function refused(promise: Promise<unknown>, codes: string[] = ["not_found"
     () => null,
     (failure: unknown) => failure,
   );
-  expect(error).toBeInstanceOf(BerthError);
-  expect(codes).toContain((error as BerthError).code);
+  expect(error).toBeInstanceOf(T3CloudError);
+  expect(codes).toContain((error as T3CloudError).code);
 }
 
 beforeAll(async () => {
-  harness = await startHarness({ BERTH_SIGNUP: "open", BERTH_PERSONAL_PROVIDERS: "1" });
+  harness = await startHarness({ T3CLOUD_SIGNUP: "open", T3CLOUD_PERSONAL_PROVIDERS: "1" });
   alice = await harness.signUp("alice@example.com");
   bob = await harness.signUp("bob@example.com");
   aliceOrganization = (await alice.client.call(Ops.accountGet, {})).organization.id;
@@ -73,7 +73,7 @@ describe("each sign-up gets its own organization", () => {
     const a = await alice.client.call(Ops.accountGet, {});
     const b = await bob.client.call(Ops.accountGet, {});
     expect(a.organization.id).not.toBe(b.organization.id);
-    const rows = await harness.berth.services.db.$client`select organization_id, wrapped_key from organization_key`;
+    const rows = await harness.t3cloud.services.db.$client`select organization_id, wrapped_key from organization_key`;
     expect(rows.length).toBe(2);
     expect(rows[0].wrapped_key).not.toBe(rows[1].wrapped_key);
     const bobEnvironments = await bob.client.call(Ops.environmentsList, {});
@@ -84,7 +84,7 @@ describe("each sign-up gets its own organization", () => {
   });
 
   test("open sign-up without a deployment key asks for each person's own E2B key", async () => {
-    const e2b = await startHarness({ BERTH_SIGNUP: "open", BERTH_SANDBOX: "e2b", E2B_API_KEY: "deployment-key-not-shared" });
+    const e2b = await startHarness({ T3CLOUD_SIGNUP: "open", T3CLOUD_SANDBOX: "e2b", E2B_API_KEY: "deployment-key-not-shared" });
     try {
       const carol = await e2b.signUp("carol@example.com");
       const account = await carol.client.call(Ops.accountGet, {});
@@ -137,14 +137,14 @@ describe("the REST API keeps organizations apart", () => {
   });
 
   test("Bob cannot act in Alice's organization by naming it", async () => {
-    const spoof = new BerthClient({ baseUrl: harness.url, bearer: bob.bearer, organizationId: aliceOrganization });
+    const spoof = new T3CloudClient({ baseUrl: harness.url, bearer: bob.bearer, organizationId: aliceOrganization });
     await refused(spoof.call(Ops.environmentsList, {}), ["forbidden"]);
     await refused(spoof.call(Ops.credentialsList, {}), ["forbidden"]);
   });
 
   test("an API key acts only as its owner", async () => {
     const created = await bob.client.call(Ops.apiKeysCreate, { name: "ci" });
-    const keyed = new BerthClient({ baseUrl: harness.url, apiKey: created.key });
+    const keyed = new T3CloudClient({ baseUrl: harness.url, apiKey: created.key });
     expect((await keyed.call(Ops.accountGet, {})).user.email).toBe("bob@example.com");
     await refused(keyed.call(Ops.providersList, {}), ["forbidden"]);
     await refused(keyed.call(Ops.providersAuth, { provider: "codex", action: "start" }), ["forbidden"]);
@@ -157,13 +157,13 @@ describe("the REST API keeps organizations apart", () => {
   });
 
   test("no request without a credential gets anything", async () => {
-    const anonymous = new BerthClient({ baseUrl: harness.url });
+    const anonymous = new T3CloudClient({ baseUrl: harness.url });
     for (const op of [Ops.accountGet, Ops.environmentsList, Ops.credentialsList, Ops.threadsList, Ops.connectionsList]) {
       await refused(anonymous.call(op as typeof Ops.accountGet, {}), ["unauthenticated"]);
     }
-    const forged = new BerthClient({ baseUrl: harness.url, bearer: "forged-token" });
+    const forged = new T3CloudClient({ baseUrl: harness.url, bearer: "forged-token" });
     await refused(forged.call(Ops.accountGet, {}), ["unauthenticated"]);
-    const forgedKey = new BerthClient({ baseUrl: harness.url, apiKey: "berth_forged" });
+    const forgedKey = new T3CloudClient({ baseUrl: harness.url, apiKey: "t3cloud_forged" });
     await refused(forgedKey.call(Ops.accountGet, {}), ["unauthenticated"]);
   });
 });
@@ -194,7 +194,7 @@ describe("T3 keeps organizations apart", () => {
   test("Bob cannot discover Alice's provider settings or refresh her project", async () => {
     const settings = await bobRpc.call("server.getSettings", {});
     expect(JSON.stringify(settings.exit?.value)).not.toContain(aliceProject);
-    const catalog = await bobRpc.call("server.refreshProviders", { cwd: "/berth/p/" + aliceProject });
+    const catalog = await bobRpc.call("server.refreshProviders", { cwd: "/t3cloud/p/" + aliceProject });
     expect(failureTag(catalog)).toBe("EnvironmentAuthorizationError");
   });
 
@@ -254,9 +254,9 @@ describe("T3 keeps organizations apart", () => {
 
   test("Alice's shell events never reach Bob", async () => {
     const bobShell = bobRpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 3, 4000).catch(() => null);
-    harness.berth.fleet.shells.publish(aliceOrganization, {
+    harness.t3cloud.fleet.shells.publish(aliceOrganization, {
       kind: "project.updated",
-      project: { id: "leak", title: "leak", workspaceRoot: "/berth/p/leak", defaultModelSelection: null, scripts: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
+      project: { id: "leak", title: "leak", workspaceRoot: "/t3cloud/p/leak", defaultModelSelection: null, scripts: [], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() },
     });
     expect(await bobShell).toBeNull();
   });
@@ -264,7 +264,7 @@ describe("T3 keeps organizations apart", () => {
 
 describe("secrets stay sealed", () => {
   test("credentials, secret variables, titles and tokens are encrypted at rest", async () => {
-    const db = harness.berth.services.db.$client;
+    const db = harness.t3cloud.services.db.$client;
     const dump = JSON.stringify([
       ...(await db`select * from credential`),
       ...(await db`select * from environment_variable`),
@@ -288,8 +288,8 @@ describe("secrets stay sealed", () => {
 
   test("one organization's key cannot open another's data", async () => {
     const [aliceKey, bobKey] = await Promise.all([
-      harness.berth.services.keys.cipher(aliceOrganization),
-      harness.berth.services.keys.cipher((await bob.client.call(Ops.accountGet, {})).organization.id),
+      harness.t3cloud.services.keys.cipher(aliceOrganization),
+      harness.t3cloud.services.keys.cipher((await bob.client.call(Ops.accountGet, {})).organization.id),
     ]);
     const sealed = aliceKey.seal("hello", "credential:X");
     expect(aliceKey.open(sealed, "credential:X")).toBe("hello");
@@ -298,7 +298,7 @@ describe("secrets stay sealed", () => {
   });
 
   test("the sandbox gets the secrets, and they leave no trace in the build's snapshot", async () => {
-    const db = harness.berth.services.db.$client;
+    const db = harness.t3cloud.services.db.$client;
     const [row] = await db`select root from sandbox where thread_id = ${aliceThread}`;
     const env = await Bun.file(`${row.root}/env`).text();
     expect(env).toContain("ghp_alice_secret_value");
@@ -311,14 +311,14 @@ describe("secrets stay sealed", () => {
 describe("closed sign-up", () => {
   test("social sign-up requires a verified address on the deployment allowlist", async () => {
     const closed = await startHarness({
-      BERTH_ALLOWED_EMAILS: "owner@example.com",
-      BERTH_DEV_LOGIN: "0",
-      BERTH_SANDBOX: "e2b",
+      T3CLOUD_ALLOWED_EMAILS: "owner@example.com",
+      T3CLOUD_DEV_LOGIN: "0",
+      T3CLOUD_SANDBOX: "e2b",
       GITHUB_CLIENT_ID: "test",
       GITHUB_CLIENT_SECRET: "test",
     });
     try {
-      const { internalAdapter } = await closed.berth.auth.$context;
+      const { internalAdapter } = await closed.t3cloud.auth.$context;
       const source = { method: "oauth", oauth: { providerId: "github" } } as const;
       const owner = { email: "owner@example.com", name: "Owner", emailVerified: true };
       await expect(internalAdapter.createUser({ ...owner, email: "other@example.com" }, source)).rejects.toThrow(/closed/i);
@@ -330,7 +330,7 @@ describe("closed sign-up", () => {
   }, 30_000);
 
   test("without an allowlist only the first person can sign up", async () => {
-    const closed = await startHarness({ BERTH_SIGNUP: "closed", BERTH_SANDBOX: "e2b" });
+    const closed = await startHarness({ T3CLOUD_SIGNUP: "closed", T3CLOUD_SANDBOX: "e2b" });
     try {
       const first = await Promise.allSettled(["owner@example.com", "stranger@example.com", "other@example.com"].map((email) => closed.signUp(email)));
       expect(first.filter(({ status }) => status === "fulfilled")).toHaveLength(1);
@@ -341,7 +341,7 @@ describe("closed sign-up", () => {
   });
 
   test("an explicit allowlist protects the very first registration too", async () => {
-    const closed = await startHarness({ BERTH_SIGNUP: "closed", BERTH_ALLOWED_EMAILS: "Owner@example.com, friend@example.com" });
+    const closed = await startHarness({ T3CLOUD_SIGNUP: "closed", T3CLOUD_ALLOWED_EMAILS: "Owner@example.com, friend@example.com" });
     try {
       await expect(closed.signUp("stranger@example.com")).rejects.toThrow(/403|closed/i);
       await closed.signUp("owner@example.com");
@@ -359,12 +359,12 @@ describe("closed sign-up", () => {
 describe("password sign-in", () => {
   test("only the allowlist can create an account, and a reset replaces the password and ends its sessions", async () => {
     const deployed = await startHarness({
-      BERTH_DEV_LOGIN: "0",
-      BERTH_PASSWORD_LOGIN: "1",
-      BERTH_ALLOWED_EMAILS: "Owner@example.com, friend@example.com",
-      BERTH_SANDBOX: "e2b",
+      T3CLOUD_DEV_LOGIN: "0",
+      T3CLOUD_PASSWORD_LOGIN: "1",
+      T3CLOUD_ALLOWED_EMAILS: "Owner@example.com, friend@example.com",
+      T3CLOUD_SANDBOX: "e2b",
     });
-    const signIn = (email: string, password: string) => fetch(`${deployed.url}/berth/auth/sign-in/email`, {
+    const signIn = (email: string, password: string) => fetch(`${deployed.url}/t3cloud/auth/sign-in/email`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: deployed.url },
       body: JSON.stringify({ email, password }),
@@ -374,22 +374,22 @@ describe("password sign-in", () => {
       const owner = await deployed.signUp("owner@example.com");
       await expect(deployed.signUp("owner@example.com")).rejects.toThrow(/sign-up failed/);
       expect((await owner.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["default"]);
-      const { internalAdapter } = await deployed.berth.auth.$context;
+      const { internalAdapter } = await deployed.t3cloud.auth.$context;
       await expect(internalAdapter.createUser(
         { email: "friend@example.com", name: "Friend", emailVerified: false },
         { method: "oauth", oauth: { providerId: "github" } },
       )).rejects.toThrow(/closed/i);
 
       const { key } = await owner.client.call(Ops.apiKeysCreate, { name: "script" });
-      const script = new BerthClient({ baseUrl: deployed.url, apiKey: key });
+      const script = new T3CloudClient({ baseUrl: deployed.url, apiKey: key });
       await script.call(Ops.environmentsList, {});
       const { token } = await pair(deployed, owner);
       const session = () => fetch(`${deployed.url}/api/auth/session`, { headers: { authorization: `Bearer ${token}` } }).then((response) => response.json());
       expect(await session()).toMatchObject({ authenticated: true });
 
-      const { db } = deployed.berth.services;
-      expect(await resetPassword(deployed.berth.auth, db, "nobody@example.com")).toBeNull();
-      const replacement = await resetPassword(deployed.berth.auth, db, "Owner@example.com");
+      const { db } = deployed.t3cloud.services;
+      expect(await resetPassword(deployed.t3cloud.auth, db, "nobody@example.com")).toBeNull();
+      const replacement = await resetPassword(deployed.t3cloud.auth, db, "Owner@example.com");
       await expect(script.call(Ops.environmentsList, {})).rejects.toThrow();
       expect(await session()).toMatchObject({ authenticated: false });
       await expect(owner.client.call(Ops.environmentsList, {})).rejects.toThrow();
@@ -403,12 +403,12 @@ describe("password sign-in", () => {
 
 describe("password sign-in limits", () => {
   const start = (overrides: Record<string, string> = {}) => startHarness({
-    BERTH_DEV_LOGIN: "0", BERTH_PASSWORD_LOGIN: "1", BERTH_ALLOWED_EMAILS: "owner@example.com", BERTH_SANDBOX: "e2b", ...overrides,
+    T3CLOUD_DEV_LOGIN: "0", T3CLOUD_PASSWORD_LOGIN: "1", T3CLOUD_ALLOWED_EMAILS: "owner@example.com", T3CLOUD_SANDBOX: "e2b", ...overrides,
   });
   const guesses = async (deployed: Harness, headers: (attempt: number) => Record<string, string>) => {
     const statuses: number[] = [];
     for (let attempt = 0; attempt < 5; attempt++) {
-      const response = await fetch(`${deployed.url}/berth/auth/sign-in/email`, {
+      const response = await fetch(`${deployed.url}/t3cloud/auth/sign-in/email`, {
         method: "POST",
         headers: { "content-type": "application/json", origin: deployed.url, ...headers(attempt) },
         body: JSON.stringify({ email: "owner@example.com", password: "wrong-password" }),
@@ -429,7 +429,7 @@ describe("password sign-in limits", () => {
   }, 30_000);
 
   test("behind a proxy each address has its own limit", async () => {
-    const deployed = await start({ BERTH_CLIENT_IP_HEADER: "x-real-ip" });
+    const deployed = await start({ T3CLOUD_CLIENT_IP_HEADER: "x-real-ip" });
     try {
       expect(await guesses(deployed, () => ({ "x-real-ip": "203.0.113.1" }))).toEqual([401, 401, 401, 429, 429]);
       expect((await guesses(deployed, () => ({ "x-real-ip": "203.0.113.2" })))[0]).toBe(401);
@@ -442,7 +442,7 @@ describe("password sign-in limits", () => {
 describe("from the review", () => {
   test("another site cannot drive the API with someone's cookie", async () => {
     const attempt = (headers: Record<string, string>) =>
-      fetch(`${harness.url}/berth/v1/credentials`, {
+      fetch(`${harness.url}/t3cloud/v1/credentials`, {
         method: "POST",
         headers: { cookie: alice.cookie, ...headers },
         body: JSON.stringify({ name: "GITHUB_TOKEN", value: "planted" }),
@@ -457,7 +457,7 @@ describe("from the review", () => {
 
   test("Better Auth's organization endpoints are closed", async () => {
     for (const path of ["invite-member", "accept-invitation", "remove-member", "create", "update-member-role", "list"]) {
-      const response = await fetch(`${harness.url}/berth/auth/organization/${path}`, {
+      const response = await fetch(`${harness.url}/t3cloud/auth/organization/${path}`, {
         method: "POST",
         headers: { cookie: alice.cookie, origin: harness.url, "content-type": "application/json" },
         body: JSON.stringify({ email: "bob@example.com", role: "member", organizationId: aliceOrganization }),

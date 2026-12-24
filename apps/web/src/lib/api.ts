@@ -1,4 +1,4 @@
-import { BerthClient, BerthError, type InputOf, type Operation, type OutputOf } from "@berth/contract";
+import { T3CloudClient, T3CloudError, type InputOf, type Operation, type OutputOf } from "@t3cloud/contract";
 import {
   useMutation,
   useQuery,
@@ -7,7 +7,7 @@ import {
   type UseQueryOptions,
 } from "@tanstack/react-query";
 
-const client = new BerthClient({ baseUrl: window.location.origin, credentials: "include" });
+const client = new T3CloudClient({ baseUrl: window.location.origin, credentials: "include" });
 
 export function call<Op extends Operation>(op: Op, input: InputOf<Op>) {
   return client.call(op, input);
@@ -19,7 +19,7 @@ export function errorMessage(error: unknown) {
 }
 
 export function isUnauthenticated(error: unknown) {
-  return error instanceof BerthError && error.code === "unauthenticated";
+  return error instanceof T3CloudError && error.code === "unauthenticated";
 }
 
 export function opKey<Op extends Operation>(op: Op, input?: InputOf<Op>): QueryKey {

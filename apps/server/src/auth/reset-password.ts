@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { openDatabase, type Database } from "@berth/db";
-import { apikey, connection, pairingToken } from "@berth/db/schema";
+import { openDatabase, type Database } from "@t3cloud/db";
+import { apikey, connection, pairingToken } from "@t3cloud/db/schema";
 import { eq } from "drizzle-orm";
 import { readConfig } from "../config.ts";
 import { makeAuth, type Auth } from "./auth.ts";

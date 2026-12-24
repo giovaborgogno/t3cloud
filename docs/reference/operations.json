@@ -4,7 +4,7 @@
     "summary": "Show who you are signed in as and your organization",
     "description": "Returns the signed-in person, the organization the call acts on, whether a sandbox account (an E2B API key) is set, and the largest sandbox that account may run.",
     "method": "GET",
-    "path": "/berth/v1/account",
+    "path": "/t3cloud/v1/account",
     "permission": "organization:read",
     "cli": {},
     "mcp": {
@@ -132,7 +132,7 @@
     "summary": "Set the E2B API key sandboxes run on",
     "description": "Stores the organization's E2B API key, encrypted. Builds and threads run on this account. The key is checked with E2B before it is saved and can never be read back.",
     "method": "POST",
-    "path": "/berth/v1/account/sandbox-key",
+    "path": "/t3cloud/v1/account/sandbox-key",
     "permission": "organization:admin",
     "cli": {
       "args": [
@@ -179,7 +179,7 @@
     "summary": "List your API keys",
     "description": "Lists your personal API keys by name and first characters. Keys are shown only when created.",
     "method": "GET",
-    "path": "/berth/v1/api-keys",
+    "path": "/t3cloud/v1/api-keys",
     "permission": "organization:read",
     "cli": {},
     "mcp": {
@@ -239,9 +239,9 @@
   {
     "id": "apiKeys.create",
     "summary": "Create a personal API key",
-    "description": "Creates an API key that acts as you in this organization. Use it as BERTH_API_KEY for the CLI and t3cloud mcp. The key is returned once.",
+    "description": "Creates an API key that acts as you in this organization. Use it as T3CLOUD_API_KEY for the CLI and t3cloud mcp. The key is returned once.",
     "method": "POST",
-    "path": "/berth/v1/api-keys",
+    "path": "/t3cloud/v1/api-keys",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -290,7 +290,7 @@
     "summary": "Delete an API key",
     "description": "Deletes one of your API keys. Anything using it stops working at once.",
     "method": "DELETE",
-    "path": "/berth/v1/api-keys/{id}",
+    "path": "/t3cloud/v1/api-keys/{id}",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -338,7 +338,7 @@
     "summary": "List credentials by name",
     "description": "Lists the credentials agents and git use (CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, GITHUB_TOKEN and any other). Values are write-only and never returned.",
     "method": "GET",
-    "path": "/berth/v1/credentials",
+    "path": "/t3cloud/v1/credentials",
     "permission": "organization:read",
     "cli": {},
     "mcp": {
@@ -376,7 +376,7 @@
     "summary": "Add or replace a credential",
     "description": "Stores a credential under a variable name, encrypted. Every thread gets it as an environment variable when it starts. Setting an existing name replaces its value.",
     "method": "POST",
-    "path": "/berth/v1/credentials",
+    "path": "/t3cloud/v1/credentials",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -429,7 +429,7 @@
     "summary": "Remove a credential",
     "description": "Removes a credential. Threads already running keep the value they started with.",
     "method": "DELETE",
-    "path": "/berth/v1/credentials/{name}",
+    "path": "/t3cloud/v1/credentials/{name}",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -475,7 +475,7 @@
     "summary": "List environments",
     "description": "Lists environments with their repositories, latest build and how many threads they have and how many are awake.",
     "method": "GET",
-    "path": "/berth/v1/environments",
+    "path": "/t3cloud/v1/environments",
     "permission": "organization:read",
     "cli": {},
     "mcp": {
@@ -636,7 +636,7 @@
     "summary": "Show an environment",
     "description": "Returns an environment's whole recipe. Secret variables come back with a null value; their values are write-only. `id` may be the environment's id or its name.",
     "method": "GET",
-    "path": "/berth/v1/environments/{id}",
+    "path": "/t3cloud/v1/environments/{id}",
     "permission": "organization:read",
     "cli": {
       "args": [
@@ -982,7 +982,7 @@
     "summary": "Create an environment and start its first build",
     "description": "Creates an environment from a recipe: repositories (zero or more), network, setup script, variables and secrets, and agent providers. Only the name is required. The first build starts at once; poll builds.get to follow it.",
     "method": "POST",
-    "path": "/berth/v1/environments",
+    "path": "/t3cloud/v1/environments",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -1455,7 +1455,7 @@
     "summary": "Change an environment and rebuild it",
     "description": "Changes any part of an environment's recipe. Fields left out keep their value. A secret sent without a value keeps its stored value. Changing the recipe starts a new build; threads that already exist keep their sandbox.",
     "method": "PATCH",
-    "path": "/berth/v1/environments/{id}",
+    "path": "/t3cloud/v1/environments/{id}",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -1935,7 +1935,7 @@
     "summary": "Delete an environment, its threads and their sandboxes",
     "description": "Deletes an environment with every thread, sandbox, snapshot and secret it has. The default environment cannot be deleted, even after a rename.",
     "method": "DELETE",
-    "path": "/berth/v1/environments/{id}",
+    "path": "/t3cloud/v1/environments/{id}",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -1983,7 +1983,7 @@
     "summary": "List an environment's builds",
     "description": "Lists an environment's builds, newest first.",
     "method": "GET",
-    "path": "/berth/v1/environments/{environmentId}/builds",
+    "path": "/t3cloud/v1/environments/{environmentId}/builds",
     "permission": "organization:read",
     "cli": {
       "args": [
@@ -2075,7 +2075,7 @@
     "summary": "Show a build",
     "description": "Returns a build's status, error and the providers it found.",
     "method": "GET",
-    "path": "/berth/v1/builds/{id}",
+    "path": "/t3cloud/v1/builds/{id}",
     "permission": "organization:read",
     "cli": {
       "args": [
@@ -2199,7 +2199,7 @@
     "summary": "Read a build's log after a cursor",
     "description": "Returns the build's log lines after `after` (0 for the start) and the cursor to pass next time. Poll it with builds.get until the build ends.",
     "method": "GET",
-    "path": "/berth/v1/builds/{id}/logs",
+    "path": "/t3cloud/v1/builds/{id}/logs",
     "permission": "organization:read",
     "cli": {
       "args": [
@@ -2280,7 +2280,7 @@
     "summary": "Rebuild an environment",
     "description": "Starts a build of the environment's current recipe. If a build is already queued or running, returns that one instead.",
     "method": "POST",
-    "path": "/berth/v1/environments/{environmentId}/builds",
+    "path": "/t3cloud/v1/environments/{environmentId}/builds",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -2404,7 +2404,7 @@
     "summary": "Make a link that connects T3 Code to t3cloud",
     "description": "Returns a one-time pairing link, valid for 10 minutes. Open it in T3 Code (or app.t3.codes) on the device to connect; every environment then shows up as projects.",
     "method": "POST",
-    "path": "/berth/v1/connections",
+    "path": "/t3cloud/v1/connections",
     "permission": "organization:write",
     "cli": {},
     "mcp": {},
@@ -2449,7 +2449,7 @@
     "summary": "List connected T3 Code apps",
     "description": "Lists the T3 Code apps you connected that have not been revoked.",
     "method": "GET",
-    "path": "/berth/v1/connections",
+    "path": "/t3cloud/v1/connections",
     "permission": "organization:read",
     "cli": {},
     "mcp": {
@@ -2526,7 +2526,7 @@
     "summary": "Disconnect a T3 Code app",
     "description": "Revokes a connection. The app loses access at once.",
     "method": "DELETE",
-    "path": "/berth/v1/connections/{id}",
+    "path": "/t3cloud/v1/connections/{id}",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -2574,7 +2574,7 @@
     "summary": "List threads and their sandboxes",
     "description": "Lists threads with their title and the state of their sandbox. Messages are not stored by t3cloud; they live in the thread's sandbox.",
     "method": "GET",
-    "path": "/berth/v1/threads",
+    "path": "/t3cloud/v1/threads",
     "permission": "organization:read",
     "cli": {},
     "mcp": {
@@ -2722,7 +2722,7 @@
     "summary": "Show a thread and its sandbox",
     "description": "Returns a thread's metadata and its sandbox's state, last wake and last error.",
     "method": "GET",
-    "path": "/berth/v1/threads/{id}",
+    "path": "/t3cloud/v1/threads/{id}",
     "permission": "organization:read",
     "cli": {
       "args": [
@@ -2874,7 +2874,7 @@
     "summary": "Put a thread's sandbox to sleep",
     "description": "Pauses the thread's sandbox now. Its disk is kept; the next message wakes it.",
     "method": "POST",
-    "path": "/berth/v1/threads/{id}/sleep",
+    "path": "/t3cloud/v1/threads/{id}/sleep",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -3026,7 +3026,7 @@
     "summary": "Wake a thread's sandbox",
     "description": "Resumes the thread's sandbox and waits until its T3 server answers.",
     "method": "POST",
-    "path": "/berth/v1/threads/{id}/wake",
+    "path": "/t3cloud/v1/threads/{id}/wake",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -3178,7 +3178,7 @@
     "summary": "List personal provider connections",
     "description": "Shows which providers can sign in automatically in your new threads.",
     "method": "GET",
-    "path": "/berth/v1/providers",
+    "path": "/t3cloud/v1/providers",
     "permission": "organization:read",
     "cli": {},
     "mcp": false,
@@ -3218,7 +3218,7 @@
     "summary": "Manage a personal provider login for new threads",
     "description": "Run the official CLI in a private temporary directory on the server. Only Claude takes a one-time code. Disconnect stops future use and renewal.",
     "method": "POST",
-    "path": "/berth/v1/providers/auth",
+    "path": "/t3cloud/v1/providers/auth",
     "permission": "organization:write",
     "cli": {},
     "mcp": false,
@@ -3303,7 +3303,7 @@
     "summary": "Delete a thread and its sandbox",
     "description": "Deletes the thread's sandbox and the thread. Its history is lost.",
     "method": "DELETE",
-    "path": "/berth/v1/threads/{id}",
+    "path": "/t3cloud/v1/threads/{id}",
     "permission": "organization:write",
     "cli": {
       "args": [
@@ -3351,7 +3351,7 @@
     "summary": "Show your GitHub connection",
     "description": "Returns the GitHub App, personal login and installation settings for this account.",
     "method": "GET",
-    "path": "/berth/v1/github",
+    "path": "/t3cloud/v1/github",
     "permission": "organization:read",
     "cli": {},
     "mcp": false,
@@ -3417,7 +3417,7 @@
     "summary": "Connect GitHub for your environments",
     "description": "Register a GitHub App, install it, authorize your account for all accessible repositories, or disconnect.",
     "method": "POST",
-    "path": "/berth/v1/github/auth",
+    "path": "/t3cloud/v1/github/auth",
     "permission": "organization:write",
     "cli": {},
     "mcp": false,
@@ -3469,7 +3469,7 @@
     "summary": "List available GitHub repositories",
     "description": "Lists repositories available to your GitHub App or manual GITHUB_TOKEN.",
     "method": "GET",
-    "path": "/berth/v1/repositories",
+    "path": "/t3cloud/v1/repositories",
     "permission": "organization:read",
     "cli": {},
     "mcp": {

@@ -1,5 +1,5 @@
 import { GitHubIcon } from "../components/github-icon.tsx";
-import { accountGet } from "@berth/contract";
+import { accountGet } from "@t3cloud/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { RedirectTo } from "../components/redirect.tsx";

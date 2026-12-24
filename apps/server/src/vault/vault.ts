@@ -37,7 +37,7 @@ interface AccountOwner {
 export class MasterKeyMissing extends Error {
   constructor() {
     super(
-      "BERTH_MASTER_KEY is missing or shorter than 32 characters. Make one with: openssl rand -base64 32",
+      "T3CLOUD_MASTER_KEY is missing or shorter than 32 characters. Make one with: openssl rand -base64 32",
     );
   }
 }
@@ -85,7 +85,7 @@ export class Vault {
     const [version, masterId, body] = wrapped.split(".");
     if (version !== VERSION || !body) throw new Error("unreadable organization key");
     if (masterId !== this.masterId)
-      throw new Error("an organization key was wrapped with a different BERTH_MASTER_KEY");
+      throw new Error("an organization key was wrapped with a different T3CLOUD_MASTER_KEY");
     return open(this.master, Buffer.from(body, "base64"), `organization-key:${organizationId}`);
   }
 

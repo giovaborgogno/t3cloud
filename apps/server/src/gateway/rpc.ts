@@ -5,8 +5,8 @@ import * as Stream from "effect/Stream";
 import { and, eq } from "drizzle-orm";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
-import { errorText } from "@berth/contract";
-import * as schema from "@berth/db/schema";
+import { errorText } from "@t3cloud/contract";
+import * as schema from "@t3cloud/db/schema";
 import { isMember } from "../auth/actor.ts";
 import { threadIdFromPath, threadWorkspace, type Fleet, type ProviderStatus } from "../core/fleet.ts";
 import { assetThread, wrapAssetUrl } from "./assets.ts";
@@ -16,8 +16,8 @@ import type { ShellItem } from "../core/shell.ts";
 import { purpose } from "../vault/vault.ts";
 import { T3_AUTH } from "./http.ts";
 import { McpServers, toSignInError } from "./mcp.ts";
-import { forBerth, providerCatalog } from "./providers.ts";
-import { berthOwned } from "../core/t3settings.ts";
+import { forT3Cloud, providerCatalog } from "./providers.ts";
+import { t3cloudOwned } from "../core/t3settings.ts";
 import { fromJson, toJson } from "../core/t3codec.ts";
 import inventory from "./inventory.json" with { type: "json" };
 import { descriptor } from "./descriptor.ts";
@@ -285,14 +285,14 @@ export class Gateway {
       ...(fallback ? { scratchWorkspaceRoot: fallback } : {}),
       environment: descriptor(this.svc.config, settings.environmentName),
       auth: T3_AUTH,
-      cwd: "/berth",
-      keybindingsConfigPath: "/berth/keybindings.json",
+      cwd: "/t3cloud",
+      keybindingsConfigPath: "/t3cloud/keybindings.json",
       keybindings: [],
       issues: [],
       providers,
       availableEditors: [],
       observability: {
-        logsDirectoryPath: "/berth/logs",
+        logsDirectoryPath: "/t3cloud/logs",
         localTracingEnabled: false,
         otlpTracesEnabled: false,
         otlpMetricsEnabled: false,
@@ -473,7 +473,7 @@ export class Gateway {
           const { environmentName } = await this.fleet.settings.read(session);
           const environment = descriptor(this.svc.config, environmentName);
           return Stream.fromIterable([
-            { version: 1, sequence: 0, type: "welcome", payload: { environment, cwd: "/berth", projectName: "t3cloud" } },
+            { version: 1, sequence: 0, type: "welcome", payload: { environment, cwd: "/t3cloud", projectName: "t3cloud" } },
             { version: 1, sequence: 1, type: "ready", payload: { at: new Date().toISOString(), environment } },
           ]);
         });
@@ -483,7 +483,7 @@ export class Gateway {
         return Effect.promise(() => this.fleet.settings.forClient(session));
       case "server.updateSettings": {
         const patch = (payload.patch ?? {}) as ServerSettingsPatch;
-        if (payload.providerInstanceMutation !== undefined || berthOwned(patch))
+        if (payload.providerInstanceMutation !== undefined || t3cloudOwned(patch))
           return Effect.fail(denied(`t3cloud: agents and their accounts belong to the environment. Change them at ${this.svc.config.publicUrl}.`));
         return Effect.tryPromise({ try: () => this.fleet.updateSettings(session, patch), catch: toDenied });
       }
@@ -604,7 +604,7 @@ export class Gateway {
       const visible = { providers: answer.providers.filter((provider) => enabled.has(provider.instanceId)) };
       if (payload.fresh === true && !payload.workspaceSnapshotsOnDemand)
         this.fleet.recordProviders(threadId, (toJson("server.refreshProviders", visible) as { providers: ProviderStatus[] }).providers);
-      return { providers: visible.providers.map((provider) => forBerth(this.svc.config, provider)) };
+      return { providers: visible.providers.map((provider) => forT3Cloud(this.svc.config, provider)) };
     });
   }
 
@@ -639,7 +639,7 @@ export class Gateway {
     path?: string,
   ) {
     if (!policy.beforeThread) return this.deny(stream, `t3cloud needs a thread for ${method}.`);
-    if (path !== undefined && path !== "/berth" && projectIdFromPath(path) === null)
+    if (path !== undefined && path !== "/t3cloud" && projectIdFromPath(path) === null)
       return this.deny(stream, `t3cloud needs a thread for ${method}.`);
     const answer = beforeThreadAnswer(method, payload);
     return answer ? this.static(method, answer, stream) : this.deny(stream, `t3cloud needs a thread for ${method}.`);

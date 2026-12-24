@@ -31,9 +31,9 @@ function templateRecipe(t3Version: string) {
     .fromNodeImage("24")
     .aptInstall(["git", "curl", "ca-certificates", "procps", "ripgrep", "sudo"])
     .runCmd(installGitHubCli, { user: "root" })
-    .runCmd("echo 'user ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/berth-user && chmod 440 /etc/sudoers.d/berth-user", { user: "root" })
+    .runCmd("echo 'user ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/t3cloud-user && chmod 440 /etc/sudoers.d/t3cloud-user", { user: "root" })
     .npmInstall([`t3@${t3Version}`, "@anthropic-ai/claude-code", "@openai/codex", "opencode-ai"], { g: true })
-    .runCmd("mkdir -p /berth && chmod 777 /berth", { user: "root" })
+    .runCmd("mkdir -p /t3cloud && chmod 777 /t3cloud", { user: "root" })
     .runCmd("t3 --version");
 }
 
@@ -43,7 +43,7 @@ const IMPOSSIBLE_DISK_MB = 100 * 1024 * 1024;
 
 async function refusalOf(apiKey: string, size: { cpuCount: number; memoryMB: number; minFreeDiskMb?: number }) {
   try {
-    await Template.build(Template().fromBaseImage().runCmd("true"), "berth-limits-probe", { apiKey, ...size } as never);
+    await Template.build(Template().fromBaseImage().runCmd("true"), "t3cloud-limits-probe", { apiKey, ...size } as never);
   } catch (error) {
     return String(error instanceof Error ? error.message : error);
   }
@@ -85,7 +85,7 @@ export function e2bProvider(options: { domain?: string } = {}): SandboxProvider 
     Sandbox.connect(ref, { ...opts(account), timeoutMs: SANDBOX_TIMEOUT_MS });
 
   return {
-    root: () => "/berth",
+    root: () => "/t3cloud",
     limits(account) {
       const key = createHash("sha256").update(account.apiKey).digest("hex");
       const known = limits.get(key);

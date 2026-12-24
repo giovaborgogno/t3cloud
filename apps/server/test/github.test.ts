@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import * as Ops from "@berth/contract";
-import { githubName } from "@berth/contract";
+import * as Ops from "@t3cloud/contract";
+import { githubName } from "@t3cloud/contract";
 import { chmodSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,15 +16,15 @@ test("GitHub names are exact and never match other hosts or URL credentials", ()
     expect(githubName(url)).toBeUndefined();
 });
 
-test("the gh shim never runs itself when BERTH_GH points back at it", () => {
-  const dir = mkdtempSync(join(tmpdir(), "berth-gh-"));
+test("the gh shim never runs itself when T3CLOUD_GH points back at it", () => {
+  const dir = mkdtempSync(join(tmpdir(), "t3cloud-gh-"));
   try {
     const gh = join(dir, "gh");
     cpSync(new URL("../src/sandbox/agents/github.mjs", import.meta.url), gh);
     chmodSync(gh, 0o700);
     writeFileSync(join(dir, "tokens"), JSON.stringify({ "*": "ghu_token" }));
     const result = Bun.spawnSync(["node", gh, "config", "get", "http_unix_socket"], {
-      env: { ...process.env, BERTH_GH: gh },
+      env: { ...process.env, T3CLOUD_GH: gh },
       timeout: 3_000,
     });
     expect(result.exitedDueToTimeout).toBeFalsy();
@@ -35,10 +35,10 @@ test("the gh shim never runs itself when BERTH_GH points back at it", () => {
 }, 10_000);
 
 test("private app registration, one personal login, read-only clone and personal Git and gh after wake", async () => {
-  const h = await startHarness({ BERTH_SIGNUP: "open" });
+  const h = await startHarness({ T3CLOUD_SIGNUP: "open" });
   try {
     const mock = mockGitHub();
-    Object.assign(h.berth.fleet.github, { request: mock.request });
+    Object.assign(h.t3cloud.fleet.github, { request: mock.request });
     const alice = await h.signUp("octo@example.com");
     const bob = await h.signUp("bob@example.com");
     const { client } = alice;
@@ -54,7 +54,7 @@ test("private app registration, one personal login, read-only clone and personal
     });
     const complete = { action: "complete" as const, state, code: "registration" };
     await expect(bob.client.call(Ops.githubAuth, complete)).rejects.toMatchObject({ code: "invalid_input" });
-    expect(await auth(complete)).toEqual({ url: "https://github.com/apps/berth-demo/installations/new" });
+    expect(await auth(complete)).toEqual({ url: "https://github.com/apps/t3cloud-demo/installations/new" });
     await expect(auth(complete)).rejects.toMatchObject({ code: "invalid_input" });
     expect(await bob.client.call(Ops.repositoriesAvailable, {})).toEqual([]);
     expect(await client.call(Ops.repositoriesAvailable, {})).toEqual([]);
@@ -72,7 +72,7 @@ test("private app registration, one personal login, read-only clone and personal
     expect(status).toMatchObject({ login: "octo", manageUrl: "https://github.com/settings/installations/27" });
     expect((await bob.client.call(Ops.githubStatus, {})).login).toBeNull();
     await bob.client.call(Ops.githubAuth, { action: "disconnect" });
-    const { db, provider } = h.berth.services;
+    const { db, provider } = h.t3cloud.services;
     expect(JSON.stringify(await db.$client`select * from github_account`)).not.toMatch(/ghu_|ghr_|client-secret|PRIVATE KEY/);
     await client.call(Ops.credentialsSet, { name: "GITHUB_TOKEN", value: "ghp_manual" });
     const exec = provider.exec.bind(provider);
@@ -96,11 +96,11 @@ echo "$GITHUB_TOKEN"`,
     expect(mock.tokenRequests.at(-1)).toEqual({ repository_ids: [41], permissions: { contents: "read" } });
     const org = (await client.call(Ops.accountGet, {})).organization.id;
     const threadId = crypto.randomUUID();
-    const started = await h.berth.fleet.startThread({
+    const started = await h.t3cloud.fleet.startThread({
       userId: alice.userId, organizationId: org, environmentId: env.id, projectId: env.repositories[0].id, threadId,
     });
-    const account = await h.berth.fleet.account(org);
-    const ref = (await provider.list(account)).find((item) => item.metadata.berthThread === threadId)!.ref;
+    const account = await h.t3cloud.fleet.account(org);
+    const ref = (await provider.list(account)).find((item) => item.metadata.t3cloudThread === threadId)!.ref;
     const root = provider.root(ref);
     expect(readFileSync(root + "/env", "utf8")).not.toMatch(/gh[upsr]_/);
     expect(JSON.parse(readFileSync(root + "/github/tokens", "utf8"))).toEqual({ "*": "ghu_renewed" });
@@ -114,7 +114,7 @@ printf 'protocol=https\\nhost=github.com\\npath=octo/demo.git\\n\\n' | git crede
 printf 'protocol=https\\nhost=github.com\\npath=octo/other.git\\n\\n' | git credential fill | grep -q password=ghu_renewed
 ! printf 'protocol=https\\nhost=example.org\\npath=octo/demo.git\\n\\n' | git credential fill 2>/dev/null
 cd /
-export BERTH_GH=/usr/bin/env
+export T3CLOUD_GH=/usr/bin/env
 gh | grep '^GH_TOKEN='`);
       expect(result.stderr).toBe("");
       expect(result.exitCode).toBe(0);
@@ -153,10 +153,10 @@ test("a private app can be registered in an organization as an advanced option",
 }, 60_000);
 
 test("one public app login covers all user installations while builds stay scoped", async () => {
-  const h = await startHarness({ BERTH_GITHUB_APP_VISIBILITY: "public" });
+  const h = await startHarness({ T3CLOUD_GITHUB_APP_VISIBILITY: "public" });
   try {
     const mock = mockGitHub();
-    const { github } = h.berth.fleet;
+    const { github } = h.t3cloud.fleet;
     Object.assign(github, { request: mock.request });
     const { client, userId } = await h.signUp("owner@example.com");
     const { organization } = await client.call(Ops.accountGet, {});
@@ -198,18 +198,18 @@ test("one public app login covers all user installations while builds stay scope
 test("one deployment GitHub App serves every person without registering their own", async () => {
   const mock = mockGitHub();
   const h = await startHarness({
-    BERTH_SIGNUP: "open",
-    BERTH_GITHUB_APP_VISIBILITY: "public",
-    BERTH_GITHUB_APP_CLIENT_ID: "Iv1.demo",
-    BERTH_GITHUB_APP_CLIENT_SECRET: "client-secret",
-    BERTH_GITHUB_APP_PRIVATE_KEY: mock.pem.replaceAll("\n", "\\n"),
+    T3CLOUD_SIGNUP: "open",
+    T3CLOUD_GITHUB_APP_VISIBILITY: "public",
+    T3CLOUD_GITHUB_APP_CLIENT_ID: "Iv1.demo",
+    T3CLOUD_GITHUB_APP_CLIENT_SECRET: "client-secret",
+    T3CLOUD_GITHUB_APP_PRIVATE_KEY: mock.pem.replaceAll("\n", "\\n"),
   });
   try {
-    Object.assign(h.berth.fleet.github, { request: mock.request });
+    Object.assign(h.t3cloud.fleet.github, { request: mock.request });
     const alice = await h.signUp("octo@example.com");
     const bob = await h.signUp("bob@example.com");
     for (const person of [alice, bob])
-      expect(await person.client.call(Ops.githubStatus, {})).toEqual({ app: "berth-demo", login: null, manageUrl: null, visibility: "public" });
+      expect(await person.client.call(Ops.githubStatus, {})).toEqual({ app: "t3cloud-demo", login: null, manageUrl: null, visibility: "public" });
     const start = await alice.client.call(Ops.githubAuth, { action: "register" });
     expect(start.manifest).toBeUndefined();
     const params = new URL(start.url!).searchParams;
@@ -218,27 +218,27 @@ test("one deployment GitHub App serves every person without registering their ow
     const oauth = { action: "complete" as const, state: params.get("state")!, code: "sample" };
     await expect(bob.client.call(Ops.githubAuth, oauth)).rejects.toMatchObject({ code: "invalid_input" });
     expect(await alice.client.call(Ops.githubAuth, oauth)).toEqual({});
-    expect((await alice.client.call(Ops.githubAuth, { action: "install" })).url).toBe("https://github.com/apps/berth-demo/installations/new");
+    expect((await alice.client.call(Ops.githubAuth, { action: "install" })).url).toBe("https://github.com/apps/t3cloud-demo/installations/new");
     expect((await alice.client.call(Ops.repositoriesAvailable, {})).map((repo) => repo.fullName))
       .toEqual(["octo/demo", "octo/other", "team/private"]);
-    expect(await alice.client.call(Ops.githubStatus, {})).toMatchObject({ app: "berth-demo", login: "octo" });
+    expect(await alice.client.call(Ops.githubStatus, {})).toMatchObject({ app: "t3cloud-demo", login: "octo" });
     expect(await bob.client.call(Ops.repositoriesAvailable, {})).toEqual([]);
     expect((await bob.client.call(Ops.githubStatus, {})).login).toBeNull();
-    const { db } = h.berth.services;
+    const { db } = h.t3cloud.services;
     expect(JSON.stringify(await db.$client`select * from github_account`)).not.toMatch(/ghu_|ghr_|client-secret|PRIVATE KEY/);
     expect(mock.appLookups).toBe(1);
     await alice.client.call(Ops.githubAuth, { action: "disconnect" });
     expect(mock.revoked).toBe(true);
-    expect(await alice.client.call(Ops.githubStatus, {})).toMatchObject({ app: "berth-demo", login: null });
+    expect(await alice.client.call(Ops.githubStatus, {})).toMatchObject({ app: "t3cloud-demo", login: null });
   } finally {
     await h.close();
   }
 }, 60_000);
 
 test("the deployment GitHub App needs its client ID, secret and private key together", () => {
-  expect(() => readConfig({ BERTH_GITHUB_APP_CLIENT_ID: "Iv1.demo" })).toThrow("BERTH_GITHUB_APP_PRIVATE_KEY");
+  expect(() => readConfig({ T3CLOUD_GITHUB_APP_CLIENT_ID: "Iv1.demo" })).toThrow("T3CLOUD_GITHUB_APP_PRIVATE_KEY");
   expect(readConfig({}).githubApp).toBeNull();
   expect(readConfig({
-    BERTH_GITHUB_APP_CLIENT_ID: "Iv1.demo", BERTH_GITHUB_APP_CLIENT_SECRET: "secret", BERTH_GITHUB_APP_PRIVATE_KEY: "-----BEGIN\\nKEY",
+    T3CLOUD_GITHUB_APP_CLIENT_ID: "Iv1.demo", T3CLOUD_GITHUB_APP_CLIENT_SECRET: "secret", T3CLOUD_GITHUB_APP_PRIVATE_KEY: "-----BEGIN\\nKEY",
   }).githubApp?.privateKey).toBe("-----BEGIN\nKEY");
 });
