@@ -206,6 +206,12 @@ export class PersonalProviders {
     }
   }
 
+  async accountIds(owner: Owner) {
+    if (!this.svc.config.personalProviders) return [];
+    const rows = await this.svc.db.select({ id: providerAccount.id }).from(providerAccount).where(owned(owner)).orderBy(providerAccount.id);
+    return rows.map(({ id }) => id);
+  }
+
   async install(owner: Owner & { environmentId: string }, account: SandboxAccount, ref: string, enabled: readonly string[]): Promise<Installed> {
     const claude = { ref, owner: { organizationId: owner.organizationId, userId: owner.userId }, expiresAt: Infinity };
     const none = { codex: null, claude, profile: "" };

@@ -28,6 +28,7 @@ export interface Config {
   readonly t3Version: string;
   readonly webRoot: string | null;
   readonly clientIpHeader: string | null;
+  readonly prewarm: boolean;
 }
 
 const pair = (id: string | undefined, secret: string | undefined) =>
@@ -81,6 +82,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     imageBase: env.T3CLOUD_E2B_TEMPLATE ?? `t3cloud-t3-${T3_VERSION.replace(/[^a-z0-9]+/g, "-")}`,
     localSandboxBase: env.T3CLOUD_LOCAL_SANDBOX_DIR ?? "/tmp/t3cloud-local-sandboxes",
     t3Version: T3_VERSION,
+    prewarm: env.T3CLOUD_PREWARM !== "0",
     webRoot: env.T3CLOUD_WEB_ROOT ?? (existsSync(BUILT_WEB) ? BUILT_WEB : null),
     clientIpHeader: env.T3CLOUD_CLIENT_IP_HEADER?.trim() || (env.RAILWAY_ENVIRONMENT_ID ? "x-real-ip" : null),
   };
