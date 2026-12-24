@@ -3,7 +3,6 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { stripVTControlCharacters } from "node:util";
 import type { ProviderModel } from "@berth/db/schema";
 import { BerthError } from "@berth/contract";
 
@@ -11,6 +10,8 @@ export type Lease = { accessToken: string; chatgptAccountId: string; chatgptPlan
 type Result = { phase: "succeeded"; credential: string; lease?: Lease; models?: ProviderModel[] } | { phase: "failed"; message: string };
 type Status = { phase: "starting" | "verifying" } | { phase: "waiting"; url: string; deviceCode?: string } | Result;
 export const codexPrefix = "codex-file-v1:";
+export const claudePrefix = "claude-file-v1:";
+export type ClaudeLogin = { accessToken: string; refreshToken: string; expiresAt: number; scopes: string[] };
 const genericError = "Could not complete sign-in. Check your account settings and try again.";
 
 export class ProviderLogin {
@@ -34,7 +35,7 @@ export class ProviderLogin {
   constructor(provider: "claudeAgent" | "codex", saved?: string, refresh = true) {
     try {
       this.deadline(saved ? 35_000 : 25_000, "The provider took too long to respond. Try again.");
-      if (provider === "claudeAgent") this.claude();
+      if (provider === "claudeAgent") this.claude(saved);
       else this.codex(saved, refresh);
     } catch {
       this.fail("Could not start the provider CLI. Check that it is installed on the t3cloud server.");
@@ -92,32 +93,44 @@ export class ProviderLogin {
     this.submit(code);
   }
 
-  private claude() {
-    let output = "";
-    const decoder = new TextDecoder();
-    const receive = (text: string) => {
-      output = (output + text).slice(-65536);
-      if (this.status.phase === "starting") {
-        const link = output.match(/https:\/\/claude\.ai\/oauth\/authorize[^\s\x00-\x1f]+(?=[\s\x00-\x1f])/u);
-        if (link) this.waiting(link[0]);
-      } else if (this.status.phase === "verifying") {
-        const plain = stripVTControlCharacters(output);
-        const token = plain.match(/sk-ant-oat[0-9]+-[A-Za-z0-9_-]{40,}(?=\s)/)?.[0];
-        if (token) return this.finish({ phase: "succeeded", credential: token });
-        if (/oautherror|pressentertoretry|invalidcode|codewasn.taccepted|authenticationfailed/i.test(plain.replace(/\s/g, "")))
-          this.fail("Claude could not verify the code. Restart sign-in and paste the complete new code from Claude.");
+  private claude(saved: string | undefined) {
+    const command = ["claude", "auth", "login"];
+    const env = { ...this.env, PATH: this.claudePath() };
+    const finish = () => {
+      try {
+        this.finish({ phase: "succeeded", credential: claudePrefix + this.claudeCredential() });
+      } catch {
+        this.fail();
       }
     };
-    const child = Bun.spawn(["claude", "setup-token"], {
-      env: this.env,
+    if (saved) {
+      const { refreshToken, scopes } = JSON.parse(saved.slice(claudePrefix.length)) as ClaudeLogin;
+      const child = Bun.spawn(command, {
+        env: { ...env, CLAUDE_CODE_OAUTH_REFRESH_TOKEN: refreshToken, CLAUDE_CODE_OAUTH_SCOPES: scopes.join(" ") },
+        cwd: this.home, stdin: "ignore", stdout: "ignore", stderr: "ignore",
+        onExit: (_, code) => code === 0 ? finish() : this.fail(),
+      });
+      this.stop = () => child.kill("SIGKILL");
+      return;
+    }
+    let output = "";
+    const decoder = new TextDecoder();
+    const child = Bun.spawn([...command, "--claudeai"], {
+      env,
       cwd: this.home,
+      onExit: (_, code) => {
+        if (this.status.phase !== "verifying") return this.fail();
+        if (code === 0) return finish();
+        this.fail("Claude could not verify the code. Restart sign-in and paste the complete new code from Claude.");
+      },
       terminal: {
         cols: 2048,
         rows: 40,
-        data: (_, bytes) => receive(decoder.decode(bytes, { stream: true })),
-        exit: () => {
-          receive("\n");
-          this.fail();
+        data: (_, bytes) => {
+          if (this.status.phase !== "starting") return;
+          output = (output + decoder.decode(bytes, { stream: true })).slice(-65536);
+          const link = output.match(/https:\/\/claude\.ai\/oauth\/authorize[^\s\x00-\x1f]+(?=[\s\x00-\x1f])/u);
+          if (link) this.waiting(link[0]);
         },
       },
     });
@@ -126,12 +139,27 @@ export class ProviderLogin {
       child.terminal?.close();
     };
     this.submit = (code) => {
-      output = "";
       child.terminal!.write(code);
       setTimeout(() => {
         if (this.status.phase === "verifying") child.terminal!.write("\r");
       }, 150);
     };
+  }
+
+  private claudePath() {
+    if (process.platform !== "darwin") return this.env.PATH;
+    const bin = join(this.home, "bin");
+    mkdirSync(bin, { mode: 0o700 });
+    writeFileSync(join(bin, "security"), "#!/bin/sh\nexit 36\n", { mode: 0o700 });
+    return bin + ":" + this.env.PATH;
+  }
+
+  private claudeCredential() {
+    const file = readFileSync(join(this.env.CLAUDE_CONFIG_DIR, ".credentials.json"), "utf8");
+    const login = JSON.parse(file).claudeAiOauth as ClaudeLogin;
+    if (!login.accessToken || !login.refreshToken || !Number.isFinite(login.expiresAt) || !Array.isArray(login.scopes))
+      throw new Error("Claude saved an incomplete login.");
+    return JSON.stringify(login);
   }
 
   private codex(saved: string | undefined, refresh: boolean) {

@@ -6,7 +6,7 @@ import type { SandboxAccount } from "../sandbox/provider.ts";
 import { shellQuote } from "../sandbox/upstream.ts";
 import { purpose } from "../vault/vault.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
-import { codexPrefix, ProviderLogin, type Lease } from "./provider-login.ts";
+import { claudePrefix, codexPrefix, ProviderLogin, type ClaudeLogin, type Lease } from "./provider-login.ts";
 import type { Actor, Services } from "./services.ts";
 
 type Request = InputOf<typeof providersAuth>;
@@ -15,7 +15,8 @@ type Owner = Pick<Actor, "organizationId" | "userId">;
 type Account = typeof providerAccount.$inferSelect;
 type Flow = { id: string; owner: Owner; provider: Request["provider"]; login: ProviderLogin };
 export type CodexBinding = { id: string; ref: string; owner: Owner; expiresAt: number };
-export type Installed = { codex: CodexBinding | null; profile: string };
+export type ClaudeBinding = { ref: string; owner: Owner; expiresAt: number };
+export type Installed = { codex: CodexBinding | null; claude: ClaudeBinding; profile: string };
 
 const wrapper = Bun.file(new URL("../sandbox/agents/codex.mjs", import.meta.url)).text();
 const owned = ({ organizationId, userId }: Owner) =>
@@ -44,9 +45,20 @@ const CLAUDE_LAUNCHER = [
   '  CLAUDE_CODE_OAUTH_TOKEN=$(cat "$dir/claude-token")',
   "  export CLAUDE_CODE_OAUTH_TOKEN",
   "  unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN",
+  'elif [ -r "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json" ]; then',
+  "  unset CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN",
   "fi",
   'exec "$BERTH_CLAUDE" "$@"',
 ].join("\n");
+
+const CLAUDE_CREDENTIALS = 'file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"';
+const CLAUDE_OWN_LOGIN = `grep -q '"refreshToken"' "$file" 2>/dev/null`;
+
+function claudeLease(saved: string) {
+  const { refreshToken: _, refreshTokenExpiresAt: __, ...lease } =
+    JSON.parse(saved.slice(claudePrefix.length)) as ClaudeLogin & { refreshTokenExpiresAt?: number };
+  return lease;
+}
 
 function validLease(value: Lease): Lease {
   if (!value || !Number.isFinite(value.expiresAt) || value.expiresAt <= Date.now() ||
@@ -217,7 +229,8 @@ export class PersonalProviders {
   }
 
   async install(owner: Owner & { environmentId: string }, account: SandboxAccount, ref: string, enabled: readonly string[]): Promise<Installed> {
-    const none = { codex: null, profile: "" };
+    const claude = { ref, owner: { organizationId: owner.organizationId, userId: owner.userId }, expiresAt: Infinity };
+    const none = { codex: null, claude, profile: "" };
     if (!this.svc.config.personalProviders) return none;
     const [rows, [current]] = await Promise.all([
       this.svc.db.select().from(providerAccount).where(owned(owner)),
@@ -237,27 +250,63 @@ export class PersonalProviders {
       }
     }
     await installScripts(this.svc.provider, account, ref, dir, scripts);
-    if (scripts.claude) await this.syncClaude(owner, account, ref);
+    if (scripts.claude) {
+      claude.expiresAt = 0;
+      await this.updateClaude(claude, account).catch((error) => console.error("[t3cloud] could not lease Claude to a new thread", error));
+    }
     const row = offered.find((candidate) => candidate.provider === "codex");
     const codex = row ? { id: row.id, ref, owner: { organizationId: owner.organizationId, userId: owner.userId }, expiresAt: 0 } : null;
     if (codex) await this.update(codex, account).catch((error) => console.error("[t3cloud] could not lease Codex to a new thread", error));
-    return { codex, profile: launcherProfile(dir, Object.keys(scripts).filter((name) => !name.includes("."))) };
+    return { codex, claude, profile: launcherProfile(dir, Object.keys(scripts).filter((name) => !name.includes("."))) };
   }
 
-  async syncClaude(owner: Owner, account: SandboxAccount, ref: string) {
-    if (!this.svc.config.personalProviders) return;
+  async updateClaude(binding: ClaudeBinding, account: SandboxAccount) {
+    if (!this.svc.config.personalProviders || binding.expiresAt > Date.now() + refreshMargin) return;
+    const { owner, ref } = binding;
     const sandbox = this.svc.provider;
     const dir = this.agentsDir(ref);
-    const shim = await sandbox.exec(account, ref, "test -x " + shellQuote(dir + "/claude"));
-    if (shim.exitCode) return;
-    const [row] = await this.svc.db.select().from(providerAccount)
-      .where(and(owned(owner), eq(providerAccount.provider, "claudeAgent")));
-    if (!row) {
-      await execOk(sandbox, account, ref, "remove the Claude sign-in", "rm -f " + shellQuote(dir + "/claude-token"));
+    const token = dir + "/claude-token";
+    const found = await sandbox.exec(account, ref, `test -x ${shellQuote(dir + "/claude")} && { test ! -e ${shellQuote(token)} || echo token; }`);
+    if (found.exitCode) {
+      binding.expiresAt = Infinity;
       return;
     }
-    const cipher = await this.svc.keys.cipher(owner.organizationId);
-    await replaceSecretFile(sandbox, account, ref, dir + "/claude-token", cipher.open(row.secret, purpose.providerAccount(owner, "claudeAgent")));
+    const renewed = await this.queue.run(queueKey(owner, "claudeAgent"), async () => {
+      const match = and(owned(owner), eq(providerAccount.provider, "claudeAgent"));
+      const [row] = await this.svc.db.select().from(providerAccount).where(match);
+      if (!row) {
+        await execOk(sandbox, account, ref, "remove the Claude sign-in",
+          `rm -f ${shellQuote(token)}; ${CLAUDE_CREDENTIALS}; ${CLAUDE_OWN_LOGIN} || rm -f "$file"`);
+        binding.expiresAt = Infinity;
+        return false;
+      }
+      const key = purpose.providerAccount(owner, "claudeAgent");
+      const cipher = await this.svc.keys.cipher(owner.organizationId);
+      const saved = cipher.open(row.secret, key);
+      if (!saved.startsWith(claudePrefix)) {
+        await replaceSecretFile(sandbox, account, ref, token, saved);
+        binding.expiresAt = Infinity;
+        return false;
+      }
+      let lease = claudeLease(saved);
+      const expiring = lease.expiresAt <= Date.now() + refreshMargin;
+      if (expiring) {
+        const result = await new ProviderLogin("claudeAgent", saved).result;
+        if (result.phase !== "succeeded") throw unavailable();
+        await this.svc.db.update(providerAccount).set({ secret: cipher.seal(result.credential, key) })
+          .where(and(match, eq(providerAccount.id, row.id)));
+        lease = claudeLease(result.credential);
+      }
+      if (found.stdout.trim()) await installScripts(sandbox, account, ref, dir, { claude: CLAUDE_LAUNCHER });
+      const next = dir + "/claude-login";
+      await sandbox.writeFile(account, ref, next, JSON.stringify({ claudeAiOauth: lease }));
+      await execOk(sandbox, account, ref, "write the Claude sign-in",
+        `rm -f ${shellQuote(token)}; ${CLAUDE_CREDENTIALS}; if ${CLAUDE_OWN_LOGIN}; then rm -f ${shellQuote(next)}; ` +
+        `else mkdir -p "$(dirname "$file")" && chmod 600 ${shellQuote(next)} && mv ${shellQuote(next)} "$file"; fi`);
+      binding.expiresAt = lease.expiresAt;
+      return expiring;
+    });
+    if (renewed) void this.notify(owner, true).catch((error) => console.error("[t3cloud] could not share a renewed Claude sign-in", error));
   }
 
   async update(binding: CodexBinding, account: SandboxAccount) {

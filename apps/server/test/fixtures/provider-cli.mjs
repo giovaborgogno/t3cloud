@@ -1,14 +1,27 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 
 const provider = basename(process.argv[1]);
 const token = "sk-ant-oat01-" + "m".repeat(64);
+const claudeFile = join(process.env.CLAUDE_CONFIG_DIR ?? join(process.env.HOME, ".claude"), ".credentials.json");
+const claudeLogin = (name, seconds) => {
+  mkdirSync(dirname(claudeFile), { recursive: true });
+  writeFileSync(claudeFile, JSON.stringify({ claudeAiOauth: {
+    accessToken: "sk-ant-oat01-" + name, refreshToken: "private-refresh-" + name, refreshTokenExpiresAt: Date.now() + 86400000,
+    expiresAt: Date.now() + seconds * 1000, scopes: ["user:inference", "user:mcp_servers"], subscriptionType: "pro",
+  } }));
+};
+const claudeSignedIn = () => {
+  if (process.env.ANTHROPIC_API_KEY) return false;
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) return process.env.CLAUDE_CODE_OAUTH_TOKEN === token;
+  return existsSync(claudeFile) && JSON.parse(readFileSync(claudeFile, "utf8")).claudeAiOauth.expiresAt > Date.now();
+};
 let external = false;
 let externalLogin;
 const saved = () => provider === "codex" && existsSync(join(process.env.HOME, ".codex", "auth.json"));
-const signedIn = () => saved() || external || (provider === "claude" && process.env.CLAUDE_CODE_OAUTH_TOKEN === token);
+const signedIn = () => saved() || external || (provider === "claude" && claudeSignedIn());
 const credentials = (seconds) => {
   const dir = join(process.env.HOME, ".codex");
   mkdirSync(dir, { recursive: true });
@@ -18,17 +31,24 @@ const credentials = (seconds) => {
 };
 const send = (value) => console.log(JSON.stringify(value));
 const args = process.argv.slice(2);
-if (args[0] === "setup-token") {
+if (args[0] === "auth" && args[1] === "login") {
+  const refresh = process.env.CLAUDE_CODE_OAUTH_REFRESH_TOKEN;
+  if (refresh) {
+    const used = join(dirname(process.argv[1]), "claude-renewals");
+    const seen = existsSync(used) ? readFileSync(used, "utf8") : "";
+    if (!process.env.CLAUDE_CODE_OAUTH_SCOPES.includes("user:mcp_servers") || seen.includes(refresh + "\n")) process.exit(1);
+    appendFileSync(used, refresh + "\n");
+    claudeLogin("renewed", 3600);
+    process.exit(0);
+  }
   if (!process.stdin.isTTY) process.exit(1);
   console.log("https://claude.ai/oauth/authorize?state=test");
   createInterface({ input: process.stdin }).once("line", (code) => {
-    if (code === "rejected#code") {
-      console.log("OAuth error: That code wasn't accepted. Press Enter to retry");
-      setInterval(() => {}, 1000);
-      return;
+    if (code !== "one-time#code") {
+      console.log("Couldn't log in: That code wasn't accepted.");
+      process.exit(1);
     }
-    if (code !== "one-time#code") process.exit(1);
-    console.log(token);
+    claudeLogin("first", 60);
     process.exit(0);
   });
 } else if (args.includes("--help")) {

@@ -13,7 +13,7 @@ import { connectUpstream, shellQuote, untilHttp, type T3Client, type Upstream } 
 import { purpose } from "../vault/vault.ts";
 import { GitHub, type GitHubBinding } from "./github.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
-import { PersonalProviders, type CodexBinding } from "./personal-providers.ts";
+import { PersonalProviders, type ClaudeBinding, type CodexBinding } from "./personal-providers.ts";
 import { allowOut } from "./network.ts";
 import { environmentFolders, publishProjects } from "./projects.ts";
 import { toJson } from "./t3codec.ts";
@@ -60,6 +60,7 @@ interface Connected {
   readonly endpoint: SandboxEndpoint;
   readonly token: string;
   readonly codex: CodexBinding | null;
+  readonly claude: ClaudeBinding;
   readonly github: GitHubSession | null;
 }
 
@@ -561,12 +562,13 @@ export class Fleet {
   }
 
   private async refreshPersonal(owner: Owner) {
-    await this.refreshOwned(owner, async ({ codex, ref }, account) => {
+    await this.refreshOwned(owner, async ({ codex, claude }, account) => {
       if (codex) {
         codex.expiresAt = 0;
         await this.providers.update(codex, account);
       }
-      await this.providers.syncClaude(owner, account, ref);
+      claude.expiresAt = 0;
+      await this.providers.updateClaude(claude, account);
     });
   }
 
@@ -853,7 +855,7 @@ export class Fleet {
         await execOk(provider, account, ref, "prepare the thread workspace",
           `mkdir -p ${threadRoot(root, input.threadId)} && mv ${root}/build/workspace ${workspace} && git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`);
         const env = await this.sandboxEnv(input.organizationId, build.settings, input.environmentId);
-        const { codex, profile } = await this.providers.install(input, account, ref, build.settings.providers.enabled);
+        const { codex, claude, profile } = await this.providers.install(input, account, ref, build.settings.providers.enabled);
         const binding = await this.github.bind(input, env);
         const github = binding ? { binding, organizationId: input.organizationId, userId: input.userId, ref, expiresAt: 0 } : null;
         if (github) await this.updateGitHub(github, account, true);
@@ -879,7 +881,7 @@ export class Fleet {
             }) as Effect.Effect<unknown>,
           );
         }
-        this.attach({ threadId: input.threadId, sandboxId: row!.id, ref, thread: inserted[0]!, upstream, endpoint, token, codex, github });
+        this.attach({ threadId: input.threadId, sandboxId: row!.id, ref, thread: inserted[0]!, upstream, endpoint, token, codex, claude, github });
         await this.markAwake(row!.id);
         const folder = folders.find((candidate) => candidate.id === input.projectId)?.folder ?? folders[0]!.folder;
         return { client: upstream.client, worktreePath: `${workspace}/${folder}` };
@@ -1075,10 +1077,11 @@ export class Fleet {
         const owner = { organizationId: row.organizationId, userId: thread.ownerUserId };
         const github = row.githubBinding ? { ...owner, binding: row.githubBinding, ref, expiresAt: 0 } : null;
         const codex = row.codexAccountId ? { owner, ref, id: row.codexAccountId, expiresAt: 0 } : null;
+        const claude = { owner, ref, expiresAt: 0 };
         const credentials = await Promise.allSettled([
           github && this.updateGitHub(github, account),
           codex && this.providers.update(codex, account),
-          this.providers.syncClaude(owner, account, ref),
+          this.providers.updateClaude(claude, account),
         ]);
         for (const result of credentials)
           if (result.status === "rejected") console.error("[t3cloud] could not refresh a thread's sign-ins on wake", result.reason);
@@ -1091,7 +1094,7 @@ export class Fleet {
         const cipher = await this.svc.keys.cipher(row.organizationId);
         const token = cipher.open(row.t3Token, purpose.sandboxToken(row.id));
         const upstream = await this.connect(account, ref, endpoint, token, row.root, thread);
-        this.attach({ threadId, sandboxId: row.id, ref, thread, upstream, endpoint, token, codex, github });
+        this.attach({ threadId, sandboxId: row.id, ref, thread, upstream, endpoint, token, codex, claude, github });
         await this.markAwake(row.id);
       } catch (error) {
         if (running) await provider.pause(account, row.providerRef).catch(() => undefined);
@@ -1187,6 +1190,7 @@ export class Fleet {
             if (this.awake.get(awake.threadId) !== awake) return;
             if (awake.github) await this.updateGitHub(awake.github, account);
             if (awake.codex) await this.providers.update(awake.codex, account);
+            await this.providers.updateClaude(awake.claude, account);
           }).catch((error) => console.error("[t3cloud] could not renew a thread's sign-ins", error));
         }
         await this.svc.db

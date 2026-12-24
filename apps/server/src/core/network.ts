@@ -19,7 +19,7 @@ export const PACKAGE_MANAGER_HOSTS = [
 ];
 
 export const PROVIDER_HOSTS: Record<string, readonly string[]> = {
-  claudeAgent: ["api.anthropic.com", "claude.ai", "statsig.anthropic.com", "console.anthropic.com"],
+  claudeAgent: ["api.anthropic.com", "mcp-proxy.anthropic.com", "claude.ai", "statsig.anthropic.com", "console.anthropic.com"],
   codex: ["api.openai.com", "chatgpt.com", "auth.openai.com"],
   opencode: ["opencode.ai", "api.anthropic.com", "api.openai.com", "openrouter.ai"],
 };

@@ -42,7 +42,7 @@ The regular Docker target omits the login binaries.
 3. Start two threads in T3 Code in a ready environment with the providers enabled.
    Choose a model available to your account. A prompt uses your provider plan.
    Existing threads keep their original setup.
-4. Manage accounts from **Credentials → Personal accounts**. **Disconnect** stops automatic use in future threads and stops Codex renewal.
+4. Manage accounts from **Credentials → Personal accounts**. **Disconnect** stops automatic use in future threads and stops renewal.
    Existing sandboxes may retain access. Delete those sandboxes or revoke the
    credential at the provider to end access. Disabling the flag alone leaves stored
    accounts intact.
@@ -57,10 +57,15 @@ t3cloud removes the temporary home on normal completion, failure, timeout or can
 The UI receives a provider link, a temporary device code when applicable and status
 updates. Sign-in expires after eight minutes.
 
-- Claude Code runs `claude setup-token` in a pseudoterminal. t3cloud encrypts the resulting
-  long-lived token with the organization's key, scoped to the user and provider.
-  New eligible threads receive `CLAUDE_CODE_OAUTH_TOKEN`. Reconnect when the token
-  expires. The terminal integration depends on CLI output.
+- Claude Code runs `claude auth login` in a pseudoterminal. t3cloud encrypts the resulting
+  login with the organization's key, scoped to the user and provider. The refresh token
+  stays on the server, which renews the login with the same CLI. Each new eligible thread
+  gets the access token in `~/.claude/.credentials.json`, and a fresh one before it expires.
+  A login you make inside a sandbox with `/login` is left alone.
+- Threads can use your [claude.ai connectors](https://code.claude.com/docs/en/mcp#use-mcp-servers-from-claude-ai).
+  To turn them off in an environment, add the variable `ENABLE_CLAUDEAI_MCP_SERVERS=false`.
+- Accounts connected before this used `claude setup-token`. They keep working without
+  connectors. Disconnect and sign in again to replace them.
 - For new connections, t3cloud encrypts the Codex CLI auth file, including the refresh
   token, in the same vault. Only the server CLI receives a temporary copy for renewal.
   t3cloud reseals rotated credentials before issuing access. Accounts created with the

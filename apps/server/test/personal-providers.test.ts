@@ -7,7 +7,7 @@ import * as Ops from "@berth/contract";
 import { launchPayload, openRpc, pair, readyEnvironment } from "./t3.ts";
 import { startHarness, until } from "./harness.ts";
 
-test("one private login serves two T3 launches with one Codex renewal and independent thread sandboxes", async () => {
+test("one private login serves two T3 launches with one renewal per account and independent thread sandboxes", async () => {
   const h = await startHarness({ BERTH_PERSONAL_PROVIDERS: "1", BERTH_ALLOWED_EMAILS: "owner@example.com,bob@example.com" });
   const bin = mkdtempSync(join(tmpdir(), "berth-providers-"));
   const path = process.env.PATH;
@@ -50,7 +50,7 @@ test("one private login serves two T3 launches with one Codex renewal and indepe
     const setups = (await list()).filter((s) => s.metadata.berth === "provider");
     expect(setups).toHaveLength(0);
     const env = await readyEnvironment(owner, "after-login", {
-      setupScript: 'test -z "$CLAUDE_CODE_OAUTH_TOKEN" && test ! -e "$HOME/.codex/auth.json" && test ! -e ../agents/lease',
+      setupScript: 'test -z "$CLAUDE_CODE_OAUTH_TOKEN" && test ! -e "$HOME/.codex/auth.json" && test ! -e "$HOME/.claude/.credentials.json" && test ! -e ../agents/lease',
     });
     const { token } = await pair(h, owner);
     const rpc = await openRpc(h, token);
@@ -99,21 +99,29 @@ test("one private login serves two T3 launches with one Codex renewal and indepe
     const threads = (await list()).filter((s) => s.metadata.berth === "thread");
     expect(threads).toHaveLength(2);
     expect(readFileSync(join(bin, "renewals"), "utf8")).toBe("1");
+    expect(readFileSync(join(bin, "claude-renewals"), "utf8")).toBe("private-refresh-first\n");
     for (const { ref } of threads) {
       const root = sandbox.root(ref);
       const lease = readFileSync(join(root, "agents/lease"), "utf8");
       expect(lease).not.toContain("private-refresh");
       expect(JSON.parse(lease).accessToken).toStartWith("mock.");
       expect(existsSync(join(root, "user/.codex/auth.json"))).toBe(false);
-      expect(readFileSync(join(root, "agents/claude-token"), "utf8")).toStartWith("sk-ant-");
+      const login = readFileSync(join(root, "user/.claude/.credentials.json"), "utf8");
+      expect(login).not.toContain("private-refresh");
+      expect(JSON.parse(login).claudeAiOauth).toMatchObject({ accessToken: "sk-ant-oat01-renewed", scopes: ["user:inference", "user:mcp_servers"] });
+      expect(existsSync(join(root, "agents/claude-token"))).toBe(false);
     }
+    const own = join(sandbox.root(threads[1]!.ref), "user/.claude/.credentials.json");
+    const ownLogin = JSON.stringify({ claudeAiOauth: { accessToken: "own", refreshToken: "own" } });
+    writeFileSync(own, ownLogin);
     for (const provider of providers) await auth({ provider, action: "disconnect" });
     expect((await client.call(Ops.providersList, {})).connected).toEqual([]);
     for (const { ref } of threads) {
       const root = sandbox.root(ref);
       expect(existsSync(join(root, "agents/lease"))).toBe(false);
-      expect(existsSync(join(root, "agents/claude-token"))).toBe(false);
+      expect(existsSync(join(root, "user/.claude/.credentials.json"))).toBe(ref === threads[1]!.ref);
     }
+    expect(readFileSync(own, "utf8")).toBe(ownLogin);
     expect((await list()).filter((s) => s.metadata.berth === "provider")).toHaveLength(0);
     const clean = await openRpc(h, token);
     const id = crypto.randomUUID();
@@ -157,6 +165,36 @@ test("an existing sandbox-backed Codex account still renews without a new sign-i
     expect((await client.call(Ops.providersList, {})).connected).toEqual(["codex"]);
     await client.call(Ops.providersAuth, { provider: "codex", action: "disconnect" });
     expect(await provider.state(account, setup)).toBe("gone");
+  } finally {
+    await h.close();
+  }
+}, 90_000);
+
+test("a Claude token saved before the full login keeps working and is replaced by a new sign-in", async () => {
+  const h = await startHarness({ BERTH_PERSONAL_PROVIDERS: "1" });
+  try {
+    const { client, userId } = await h.signUp("claude@example.com");
+    const organizationId = (await client.call(Ops.accountGet, {})).organization.id;
+    const { db, keys, provider } = h.berth.services;
+    const account = { provider: "local" as const, apiKey: "" };
+    const ref = await provider.create(account, {
+      source: { kind: "template", name: "test" }, metadata: { berth: "thread" }, network: { allowOut: null },
+    });
+    const root = provider.root(ref);
+    const binding = { owner: { organizationId, userId }, ref, expiresAt: 0 };
+    const cipher = await keys.cipher(organizationId);
+    const seal = (secret: string) => cipher.seal(secret, JSON.stringify([organizationId, userId, "claudeAgent"]));
+    await db.$client`insert into provider_account (id, organization_id, user_id, provider, secret)
+      values (${crypto.randomUUID()}, ${organizationId}, ${userId}, 'claudeAgent', ${seal("sk-ant-oat01-old")})`;
+    await provider.exec(account, ref, "mkdir agents && touch agents/claude && chmod 700 agents/claude");
+    await h.berth.fleet.providers.updateClaude(binding, account);
+    expect(readFileSync(join(root, "agents/claude-token"), "utf8")).toBe("sk-ant-oat01-old");
+    const login = { accessToken: "sk-ant-oat01-new", refreshToken: "private-refresh", expiresAt: Date.now() + 3_600_000, scopes: ["user:inference"] };
+    await db.$client`update provider_account set secret = ${seal("claude-file-v1:" + JSON.stringify(login))} where user_id = ${userId}`;
+    await h.berth.fleet.providers.updateClaude({ ...binding, expiresAt: 0 }, account);
+    expect(existsSync(join(root, "agents/claude-token"))).toBe(false);
+    expect(readFileSync(join(root, "agents/claude"), "utf8")).toContain("unset CLAUDE_CODE_OAUTH_TOKEN");
+    expect(JSON.parse(readFileSync(join(root, "user/.claude/.credentials.json"), "utf8")).claudeAiOauth.accessToken).toBe("sk-ant-oat01-new");
   } finally {
     await h.close();
   }
