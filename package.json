@@ -19,9 +19,7 @@
     "db:up": "docker compose up -d --wait",
     "t3:vendor": "bun run scripts/t3-vendor.ts",
     "t3:check": "bun run scripts/t3-vendor.ts --check",
-    "t3:inventory": "bun run scripts/t3-inventory.ts",
-    "skills:install": "npx --yes skills@1.5.21 experimental_install",
-    "skills:update": "npx --yes skills@1.5.21 update --project --yes"
+    "t3:inventory": "bun run scripts/t3-inventory.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.5",

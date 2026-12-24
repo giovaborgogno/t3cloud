@@ -63,7 +63,3 @@ Anthropic API key by default. Threads still run on E2B.
 ## License
 
 [MIT](LICENSE). The T3 Code files in `t3/` have their own [MIT license](t3/LICENSE).
-
-The [agent skills](.agents/skills) come from [emilkowalski/skills](https://github.com/emilkowalski/skills)
-and [jakubkrehel/make-interfaces-feel-better](https://github.com/jakubkrehel/make-interfaces-feel-better).
-Both MIT licenses are in that folder. [skills-lock.json](skills-lock.json) lists each skill’s source.
