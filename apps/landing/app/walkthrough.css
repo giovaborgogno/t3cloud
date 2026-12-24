@@ -26,7 +26,7 @@
 .steps article > span::after { content: ""; width: 48px; height: 1px; background: #648bb9; transform-origin: left; transform: scaleX(.25); transition: transform .5s var(--ease) }
 .steps article[aria-current="step"] { opacity: 1 }
 .steps article[aria-current="step"] > span::after { transform: none }
-h3 { font-size: clamp(26px, 2.6vw, 36px); font-weight: 560; line-height: 1.12; letter-spacing: -.048em; margin: 18px 0 14px; text-wrap: balance }
+h3 { font-size: clamp(26px, 2.6vw, 36px); font-weight: 600; line-height: 1.12; letter-spacing: -.03em; margin: 18px 0 14px; text-wrap: balance }
 article p { font-size: clamp(16px, 1.36vw, 19px) }
 .scene {
   position: relative;
