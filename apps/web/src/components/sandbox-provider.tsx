@@ -4,7 +4,7 @@ import {
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { useOpMutation } from "../lib/api.ts";
-import { keyInput, largestOf, warningsFor, type Provider } from "../lib/sandbox-provider.ts";
+import { keyInput, type Provider } from "../lib/sandbox-provider.ts";
 import { Button } from "./ui/button.tsx";
 import { Field } from "./ui/field.tsx";
 import { Input, Select } from "./ui/input.tsx";
@@ -28,11 +28,6 @@ export function SandboxProviderForm({ providers, onSaved }: {
     },
   });
   const input = keyInput(provider, values);
-  const group = (label: string, tested: boolean) => (
-    <optgroup label={label}>
-      {choices.filter((choice) => choice.tested === tested).map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-    </optgroup>
-  );
   return (
     <form
       noValidate
@@ -42,7 +37,7 @@ export function SandboxProviderForm({ providers, onSaved }: {
         if (input && !save.isPending) save.mutate(input);
       }}
     >
-      <Field label="Provider" htmlFor="sandbox-provider" hint={largestOf(provider)}>
+      <Field label="Provider" htmlFor="sandbox-provider">
         <Select
           id="sandbox-provider"
           value={provider.id}
@@ -53,8 +48,7 @@ export function SandboxProviderForm({ providers, onSaved }: {
             save.reset();
           }}
         >
-          {group("Tested", true)}
-          {group("Experimental", false)}
+          {choices.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </Select>
       </Field>
       {provider.credentials.map((field, index) => (
@@ -84,9 +78,6 @@ export function SandboxProviderForm({ providers, onSaved }: {
           />
         </div>
       ))}
-      <ul className="grid list-disc gap-1 pl-4 text-xs text-muted-foreground">
-        {warningsFor(provider).map((warning) => <li key={warning}>{warning}</li>)}
-      </ul>
       {save.error ? <ErrorState error={save.error} /> : null}
       <Button type="submit" variant="primary" pending={save.isPending} disabled={!input}>
         {save.isPending ? "Checking key" : <>{provider.configured ? `Replace ${provider.name} key` : `Connect ${provider.name}`} <ArrowRight /></>}

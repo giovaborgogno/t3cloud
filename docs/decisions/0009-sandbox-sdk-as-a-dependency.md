@@ -30,7 +30,7 @@ t3cloud refuses what a provider can't do instead of ignoring it. An environment 
 its hosts never runs where the limit would not hold.
 
 A provider is `tested` once `sandbox.live.test.ts` has passed against its real service. The
-others are written from their documentation and shown as experimental.
+others are written from their documentation and listed as experimental in the docs.
 
 An organization can save a key for several providers and uses one at a time. Every build and
 sandbox records its provider, so existing threads stay where they started.

@@ -23,7 +23,7 @@ import { Input } from "../components/ui/input.tsx";
 import { Empty, ErrorState, Loading } from "../components/ui/states.tsx";
 import { Badge, Status } from "../components/ui/status.tsx";
 import { useOp, useOpMutation } from "../lib/api.ts";
-import { largestOf, type Provider } from "../lib/sandbox-provider.ts";
+import type { Provider } from "../lib/sandbox-provider.ts";
 import { ago, exactTime } from "../lib/time.ts";
 import { problem } from "../lib/validate.ts";
 
@@ -53,7 +53,7 @@ function SandboxAccount() {
     <Card>
       <CardHeader
         title="Sandbox provider"
-        description="Where your builds and threads run. A key is checked with its provider, stored encrypted and never shown again."
+        description="Where your builds and threads run."
         action={
           sandbox ? (
             sandbox.configured ? (
@@ -74,9 +74,7 @@ function SandboxAccount() {
             <ul className="divide-y border-b">
               {ready.map((provider) => (
                 <li key={provider.id} className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
-                  <span className="font-medium">{provider.name}</span>
-                  {provider.tested ? null : <Badge>experimental</Badge>}
-                  <span className="mr-auto text-muted-foreground">{largestOf(provider)}</span>
+                  <span className="mr-auto font-medium">{provider.name}</span>
                   {provider.active ? (
                     <Status tone="success">In use</Status>
                   ) : (
@@ -94,7 +92,7 @@ function SandboxAccount() {
               </p>
             ) : null}
             <SandboxProviderForm providers={providers.data} onSaved={(provider) => setSaved(provider.name)} />
-            {saved ? <Status tone="success">Saved. New builds and threads run on {saved}.</Status> : null}
+            {saved ? <Status tone="success">{saved} saved</Status> : null}
           </div>
         </>
       )}

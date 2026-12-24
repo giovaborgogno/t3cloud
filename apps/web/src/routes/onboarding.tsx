@@ -159,7 +159,7 @@ export function OnboardingPage() {
     ready: paired ? "You’re all set" : "Your environment is ready",
   }[stage.step];
   const description = {
-    cloud: "Each thread gets its own sandbox at the provider you pick. You can change it later in Settings.",
+    cloud: "Each thread gets its own sandbox.",
     agent: !canChoose ? "Enable Codex or Claude Code in your environment, then come back to finish setup."
       : personal ? "Sign in once for all your new T3 Code threads."
       : "Choose an agent and add its API key.",

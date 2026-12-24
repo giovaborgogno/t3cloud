@@ -656,16 +656,7 @@ function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly o
     onChange({ ...draft.resources, cpus: next, memoryGb: memory });
   };
   const refusal = sizeProblem(limits, draft.resources, provider);
-  const providerName = SANDBOX_PROVIDERS[provider].name;
   const fixed = fixedSizes(provider, limits);
-  const explanation = refusal ? (
-    <FieldError>{refusal}</FieldError>
-  ) : (
-    <p className="text-xs text-muted-foreground">
-      {known ? `Each new thread gets this size. Larger sandboxes cost more on ${providerName}.`
-        : `The limits of your account are unavailable. Confirm that your ${providerName} plan allows this size.`}
-    </p>
-  );
   if (fixed) {
     const current = fixed.findIndex((size) => size.cpus === cpus && size.memoryGb === memoryGb && size.diskGb === diskGb);
     return (
@@ -676,7 +667,7 @@ function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly o
             {fixed.map((size, index) => <option key={index} value={index}>{describeSize(size)}</option>)}
           </Select>
         </Field>
-        {explanation}
+        {refusal ? <FieldError>{refusal}</FieldError> : null}
       </div>
     );
   }
@@ -706,7 +697,7 @@ function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly o
           onChange={(value) => onChange({ ...draft.resources, diskGb: value })}
         />
       </Field>
-      {explanation}
+      {refusal ? <FieldError>{refusal}</FieldError> : null}
     </div>
   );
 }
