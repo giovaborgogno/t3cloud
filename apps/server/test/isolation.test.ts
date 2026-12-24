@@ -123,6 +123,10 @@ describe("the REST API keeps organizations apart", () => {
     expect((await alice.client.call(Ops.environmentsGet, { id: aliceEnvironment.id })).name).toBe("alice-app");
   });
 
+  test("Bob cannot start an agent in Alice's environment", async () => {
+    await refused(bob.client.call(Ops.environmentsSetUpWithAgent, { id: aliceEnvironment.id }));
+  });
+
   test("Bob cannot touch Alice's thread", async () => {
     await refused(bob.client.call(Ops.threadsGet, { id: aliceThread }));
     await refused(bob.client.call(Ops.threadsSleep, { id: aliceThread }));

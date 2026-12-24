@@ -33,6 +33,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" />
       <div className="grid gap-6">
         <SandboxAccount />
+        <Agents />
         <ApiKeys />
         <Connections />
       </div>
@@ -109,6 +110,26 @@ function SandboxAccount() {
   );
 }
 
+function Agents() {
+  const url = `${window.location.origin}/t3cloud/mcp`;
+  return (
+    <Card>
+      <CardHeader title="Agents on your machines" description="Let Codex, Claude Code or any MCP client manage your environments and threads." />
+      <div className="grid grid-cols-1 gap-4 px-4 py-4">
+        <Field label="Claude Code">
+          <CopyField value={`claude mcp add --transport http t3cloud ${url}`} label="Claude Code command" />
+        </Field>
+        <Field label="Codex">
+          <CopyField value={`codex mcp add t3cloud --url ${url}`} label="Codex command" />
+        </Field>
+        <Field label="Any other client" hint="It signs in through your browser, or with an API key as a bearer token. Agents in t3cloud threads already have these tools.">
+          <CopyField value={url} label="MCP address" />
+        </Field>
+      </div>
+    </Card>
+  );
+}
+
 function ApiKeys() {
   const keys = useOp(apiKeysList, {});
   const [creating, setCreating] = useState(false);
@@ -118,7 +139,7 @@ function ApiKeys() {
     <Card>
       <CardHeader
         title="API keys"
-        description="Keys act as you in this organization, for the CLI (T3CLOUD_API_KEY), the API and t3cloud mcp."
+        description="Keys act as you in this organization, for the CLI (T3CLOUD_API_KEY), the API and agents."
         action={
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus />

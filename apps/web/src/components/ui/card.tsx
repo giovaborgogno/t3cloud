@@ -24,7 +24,7 @@ export function PageHeader({ title, description, action }: { readonly title: Rea
         <h1 className="truncate text-xl font-semibold tracking-[-0.01em]">{title}</h1>
         {description ? <div className="text-[13px] text-muted-foreground">{description}</div> : null}
       </div>
-      {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
+      {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
     </header>
   );
 }

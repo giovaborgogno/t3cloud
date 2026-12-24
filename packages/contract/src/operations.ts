@@ -106,7 +106,7 @@ export const apiKeysCreate = operation({
   id: "apiKeys.create",
   summary: "Create a personal API key",
   description:
-    "Creates an API key that acts as you in this organization. Use it as T3CLOUD_API_KEY for the CLI and t3cloud mcp. The key is returned once.",
+    "Creates an API key that acts as you in this organization. Use it as T3CLOUD_API_KEY for the CLI, or as a bearer token for the MCP server at /t3cloud/mcp. The key is returned once.",
   method: "POST",
   path: "/api-keys",
   input: Schema.Struct({ name: Name }),
@@ -251,6 +251,20 @@ export const environmentsDelete = operation({
   permission: "organization:write",
   cli: { args: ["id"] },
   mcp: { destructive: true, idempotent: true },
+});
+
+export const environmentsSetUpWithAgent = operation({
+  id: "environments.setUpWithAgent",
+  summary: "Start a thread where an agent works out an environment's setup",
+  description:
+    "Starts a T3 Code thread in the environment and asks its agent to get the project running and add what it needs to the environment. The environment needs a repository, a ready build and a connected agent. The agent asks in that thread before it changes anything.",
+  method: "POST",
+  path: "/environments/{id}/agent-setup",
+  input: IdInput,
+  output: Schema.Struct({ threadId: Id }),
+  permission: "organization:write",
+  cli: { args: ["id"] },
+  mcp: {},
 });
 
 export const buildsList = operation({
@@ -536,6 +550,7 @@ export const operations = [
   environmentsCreate,
   environmentsUpdate,
   environmentsDelete,
+  environmentsSetUpWithAgent,
   buildsList,
   buildsGet,
   buildsLogs,

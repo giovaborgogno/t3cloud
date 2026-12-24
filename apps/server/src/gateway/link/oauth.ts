@@ -1,8 +1,8 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
 import { mcpClientScopes, MCP_PEER_LINK_SOFTWARE_ID } from "@t3tools/contracts/auth";
 import { and, eq, isNotNull } from "drizzle-orm";
 import * as schema from "@t3cloud/db/schema";
 import type { LinkAccess } from "@t3cloud/db/schema";
+import { isLoopbackRedirect, OAuthClients } from "../../core/oauth-clients.ts";
 import { challengeOf } from "../../core/pkce.ts";
 import type { Services } from "../../core/services.ts";
 import { hashToken, newToken } from "../../core/usecases.ts";
@@ -10,16 +10,8 @@ import { claimPairingCode, openConnection } from "../connections.ts";
 import { LINK_ACCESS } from "./limits.ts";
 
 const CODE_TTL_MS = 60_000;
-const MAX_REDIRECTS = 10;
-const MAX_REDIRECT_CHARS = 512;
-const MAX_NAME_CHARS = 100;
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const VERIFIER = /^[A-Za-z0-9\-._~]{43,128}$/;
-
-interface Client {
-  readonly name: string;
-  readonly redirects: readonly string[];
-}
 
 interface ApprovedCode {
   readonly clientId: string;
@@ -43,36 +35,16 @@ const field = (value: unknown, name: string) => {
 
 const codeInPairingLink = (pasted: string) => new URLSearchParams(URL.parse(pasted)?.hash.slice(1)).get("token") ?? pasted;
 
-function isLoopbackRedirect(uri: unknown): uri is string {
-  if (typeof uri !== "string" || uri.length > MAX_REDIRECT_CHARS || uri.includes("#")) return false;
-  const url = URL.parse(uri);
-  return url !== null && url.protocol === "http:" && !url.username && !url.password && ["127.0.0.1", "[::1]", "localhost"].includes(url.hostname);
-}
-
 export class LinkOAuth {
   private readonly codes = new Map<string, ApprovedCode>();
+
+  private readonly clients: OAuthClients;
 
   constructor(
     private readonly svc: Services,
     private readonly onRevoked: (connectionId: string) => void,
-  ) {}
-
-  private signature(payload: string) {
-    return createHmac("sha256", `t3cloud-link-client:${this.svc.config.masterKey ?? ""}`).update(payload).digest("base64url");
-  }
-
-  private clientId(client: Client) {
-    const payload = Buffer.from(JSON.stringify({ v: 1, n: client.name, r: client.redirects })).toString("base64url");
-    return `${payload}.${this.signature(payload)}`;
-  }
-
-  private client(id: string): Client | null {
-    const [payload = "", signature = "", ...rest] = id.split(".");
-    const given = Buffer.from(signature);
-    const expected = Buffer.from(this.signature(payload));
-    if (rest.length || given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
-    const { n, r } = JSON.parse(Buffer.from(payload, "base64url").toString()) as { n: string; r: string[] };
-    return { name: n, redirects: r };
+  ) {
+    this.clients = new OAuthClients("t3cloud-link-client", svc.config.masterKey, isLoopbackRedirect);
   }
 
   private isOwnResource(resource: string | null) {
@@ -82,15 +54,13 @@ export class LinkOAuth {
   private async register(request: Request) {
     const body: unknown = await request.json().catch(() => null);
     if (field(body, "software_id") !== MCP_PEER_LINK_SOFTWARE_ID)
-      return refused("invalid_client_metadata", "Only T3 Code environments can link here. Give other agents `t3cloud mcp`.");
-    const redirects = (body as { redirect_uris?: unknown }).redirect_uris;
-    if (!Array.isArray(redirects) || !redirects.length || redirects.length > MAX_REDIRECTS || !redirects.every(isLoopbackRedirect))
-      return refused("invalid_redirect_uri", "A link needs loopback redirect addresses.");
-    const name = [...(field(body, "client_name") ?? "").trim()].slice(0, MAX_NAME_CHARS).join("") || "T3 Code";
+      return refused("invalid_client_metadata", "Only T3 Code environments can link here. Other agents connect at /t3cloud/mcp.");
+    const registered = this.clients.register(field(body, "client_name"), (body as { redirect_uris?: unknown }).redirect_uris, "T3 Code");
+    if (!registered) return refused("invalid_redirect_uri", "A link needs loopback redirect addresses.");
     return reply({
-      client_id: this.clientId({ name, redirects }),
-      client_name: name,
-      redirect_uris: redirects,
+      client_id: registered.id,
+      client_name: registered.client.name,
+      redirect_uris: registered.client.redirects,
       grant_types: ["authorization_code"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
@@ -101,7 +71,7 @@ export class LinkOAuth {
     const body = (await request.json().catch(() => null)) as { authorization?: unknown; decision?: unknown } | null;
     const { authorization, decision } = body ?? {};
     const clientId = field(authorization, "client_id") ?? "";
-    const client = this.client(clientId);
+    const client = this.clients.read(clientId);
     const redirectUri = field(authorization, "redirect_uri");
     if (!client || !redirectUri || !client.redirects.includes(redirectUri)) return notApproved("This link request is not valid. Start it again.");
     const answer = (result: Record<string, string>) => {

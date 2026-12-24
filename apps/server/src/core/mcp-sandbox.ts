@@ -3,7 +3,7 @@ import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/set
 import { execOk } from "../sandbox/commands.ts";
 import type { SandboxAccount, SandboxProvider } from "../sandbox/provider.ts";
 import { shellQuote } from "../sandbox/shell-quote.ts";
-import { serversIn } from "./mcp-servers.ts";
+import { serversIn, type McpServer } from "./mcp-servers.ts";
 import { grantKey, type McpLease, type McpSignIns } from "./mcp-sign-in.ts";
 
 const SERVER_NAME = /^[a-z][a-z0-9_-]{0,47}$/;
@@ -12,6 +12,7 @@ const MARK = `"t3cloud":true`;
 type Sent = { readonly transport: McpServerTransport; readonly file: { name: string; content: string } | null };
 
 export interface McpBinding {
+  readonly reachesServer: boolean;
   renewAt: number;
   names: ReadonlySet<string>;
   sent: ReadonlyMap<string, Sent>;
@@ -31,8 +32,8 @@ const namesFile = (root: string) => `${root}/mcp-servers`;
 
 export const readMcpNames = (root: string) => `head -c 65536 ${shellQuote(namesFile(root))} 2>/dev/null || true`;
 
-export const newMcpBinding = (names: readonly string[]): McpBinding =>
-  ({ renewAt: Infinity, names: new Set(names.filter((name) => SERVER_NAME.test(name))), sent: new Map(), files: "[]", patch: "" });
+export const newMcpBinding = (names: readonly string[], reachesServer = false): McpBinding =>
+  ({ reachesServer, renewAt: Infinity, names: new Set(names.filter((name) => SERVER_NAME.test(name))), sent: new Map(), files: "[]", patch: "" });
 
 function signedIn(name: string, transport: McpServerTransport, lease: McpLease): Sent {
   const { accessToken, expiresAt, tokenEndpoint, clientId, issuer, url } = lease;
@@ -55,14 +56,16 @@ export async function syncMcp(
   settings: ServerSettings,
   projectId: string,
   binding: McpBinding,
+  ownServer: McpServer | null,
   { provider, account, ref, root, push }: McpTarget,
 ) {
-  const servers = serversIn(settings, projectId);
+  const chosen = serversIn(settings, projectId);
+  const servers = ownServer && !chosen.some(({ name }) => name === ownServer.name) ? [...chosen, ownServer] : chosen;
   if (!servers.length && !binding.names.size) return;
   let renewAt = Infinity;
   const sent = new Map(await Promise.all(servers.map(async (server): Promise<[string, Sent]> => {
     const { name, transport } = server;
-    if (!signIns.handles(server)) return [name, { transport, file: null }];
+    if (server === ownServer || !signIns.handles(server)) return [name, { transport, file: null }];
     try {
       const lease = await signIns.lease(owner, server);
       if (!lease) return [name, signedOut(transport)];

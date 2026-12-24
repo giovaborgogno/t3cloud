@@ -4,6 +4,7 @@ import { isSameOriginPath } from "./lib/paths.ts";
 import { AppShell } from "./routes/shell.tsx";
 import { CredentialsPage } from "./routes/credentials.tsx";
 import { GitHubPage } from "./routes/github.tsx";
+import { ConnectAgentPage } from "./routes/connect-agent.tsx";
 import { DevicePage } from "./routes/device.tsx";
 import { EnvironmentPage } from "./routes/environment.tsx";
 import { EnvironmentsPage } from "./routes/environments.tsx";
@@ -34,6 +35,8 @@ const deviceRoute = createRoute({
   path: "/device",
   component: DevicePage,
 });
+
+const connectAgentRoute = createRoute({ getParentRoute: () => rootRoute, path: "/connect-agent", component: ConnectAgentPage });
 
 const githubRoute = createRoute({ getParentRoute: () => rootRoute, path: "/github", component: GitHubPage });
 
@@ -72,6 +75,7 @@ const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: "/sett
 const routeTree = rootRoute.addChildren([
   signInRoute,
   deviceRoute,
+  connectAgentRoute,
   pairRoute,
   githubRoute,
   appRoute.addChildren([indexRoute, onboardingRoute, environmentsRoute, newEnvironmentRoute, environmentRoute, credentialsRoute, settingsRoute]),

@@ -4,11 +4,13 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { and, eq } from "drizzle-orm";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { SourceControlRepositoryError } from "@t3tools/contracts/sourceControl";
 import { errorText } from "@t3cloud/contract";
 import * as schema from "@t3cloud/db/schema";
 import { isMember } from "../auth/actor.ts";
+import type { Approvals } from "../core/approvals.ts";
 import { repositoryFailure, type ProjectClones, type StartInput } from "../core/clones.ts";
 import { threadIdFromPath, threadWorkspace, type Fleet, type ProviderStatus } from "../core/fleet.ts";
 import { assetThread, wrapAssetUrl } from "./assets.ts";
@@ -122,6 +124,16 @@ export function modelProviders(value: unknown, found: Set<string> = new Set(), d
   return found;
 }
 
+const FROM_AN_AGENT = ["senderThreadId", "linkedSender", "answeredBy", "scheduledTaskId"];
+
+function personReply(command: Record<string, unknown>) {
+  const { type, createdBy = "user", requestId = null, decision, answers, text } = command;
+  if (createdBy !== "user" || FROM_AN_AGENT.some((field) => command[field] !== undefined)) return null;
+  if (type === "message.dispatch") return { requestId: null, decision: null, text: String(text) };
+  if (type !== "runtime-request.respond") return null;
+  return { requestId, decision: typeof decision === "string" ? decision : null, text: Object.values(answers ?? {}).flat().join(" ") };
+}
+
 const ORDERED_PREFIXES = ["terminal.", "orchestration.dispatchCommand"];
 
 function awakeOrGone(fleet: Fleet, threadId: string) {
@@ -208,9 +220,13 @@ export class Gateway {
     private readonly fleet: Fleet,
     private readonly clones: ProjectClones,
     readonly forge: Forge,
+    private readonly approvals: Approvals,
   ) {
     this.mcp = new McpServers(fleet);
-    fleet.onThreadGone((threadId) => this.forgetThread(threadId));
+    fleet.onThreadGone((threadId) => {
+      this.forgetThread(threadId);
+      approvals.forget(threadId);
+    });
   }
 
   private async allowedProviders(environmentId: string) {
@@ -703,6 +719,27 @@ export class Gateway {
     return answer ? this.static(method, answer, stream) : this.deny(stream, `t3cloud needs a thread for ${method}.`);
   }
 
+  private async hearPerson(threadId: string, command: Record<string, unknown>) {
+    const reply = personReply(command);
+    if (!reply) return;
+    try {
+      const client = await this.fleet.clientFor(threadId);
+      const { messages, turnItems } = (await Effect.runPromise(
+        client["orchestration.getThreadProjection"]!({ threadId }) as Effect.Effect<unknown, unknown>,
+      )) as OrchestrationV2ThreadProjection;
+      const request = turnItems.find((item) => "requestId" in item && item.requestId === reply.requestId);
+      if (request?.type === "approval_request") {
+        if (reply.decision && request.prompt) this.approvals.answerCard(threadId, request.prompt, reply.decision.startsWith("accept"));
+        return;
+      }
+      const sinceLastMessage = messages.slice(messages.findLastIndex(({ role }) => role === "user") + 1).map(({ text }) => text);
+      const questions = request?.type === "user_input_request" ? request.questions.map(({ question }) => question) : [];
+      this.approvals.personWrote(threadId, [...sinceLastMessage, ...questions].join("\n"), reply.text);
+    } catch (error) {
+      console.error("[t3cloud] could not read what the person answered", errorText(error));
+    }
+  }
+
   private guardThread(
     session: GatewaySession,
     threadId: string,
@@ -756,7 +793,10 @@ export class Gateway {
         const answer = beforeThreadAnswer(method, payload);
         return Effect.sync(() => fromJson(method, answer && "answer" in answer ? answer.answer : null));
       }
-      return this.forward(session, threadId, method, payload, false, Boolean(passive)) as Effect.Effect<unknown, unknown>;
+      const forward = this.forward(session, threadId, method, payload, false, Boolean(passive)) as Effect.Effect<unknown, unknown>;
+      return method === "orchestration.dispatchCommand" && this.approvals.waits(threadId)
+        ? Effect.andThen(Effect.promise(() => this.hearPerson(threadId, payload)), forward)
+        : forward;
     });
     return keepsOrder(method) ? this.lane(session, threadId).withPermits(1)(call) : call;
   }

@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as HttpRouter from "effect/http/HttpRouter";
 import { strictConfig } from "effect/http/FindMyWay";
+import { makeHandlers, type Handlers } from "./api/handlers.ts";
 import { makeAuth, type Auth } from "./auth/auth.ts";
 import { MAX_UPLOAD_BYTES } from "./body.ts";
 import { SANDBOX_PROVIDERS } from "@t3cloud/contract";
@@ -14,14 +15,18 @@ import { migrateDatabase, openDatabase } from "@t3cloud/db";
 import { ProjectClones } from "./core/clones.ts";
 import { Fleet } from "./core/fleet.ts";
 import { Keys } from "./core/keys.ts";
+import { Approvals } from "./core/approvals.ts";
 import type { Services } from "./core/services.ts";
 import { ShellHub } from "./core/shell.ts";
 import { UseCases } from "./core/usecases.ts";
+import { AgentSetup } from "./gateway/agent-setup.ts";
 import { T3Http } from "./gateway/http.ts";
 import { Forge } from "./gateway/forge.ts";
 import { LinkServer } from "./gateway/link/server.ts";
 import { Gateway } from "./gateway/rpc.ts";
 import { httpRoutes } from "./http.ts";
+import { AgentOAuth } from "./mcp/oauth.ts";
+import { McpServer } from "./mcp/server.ts";
 import { sandboxGate, type GateEntries } from "./sandbox/gate.ts";
 import { databaseImages } from "./sandbox/image-store.ts";
 import { localSandboxes } from "./sandbox/local.ts";
@@ -36,6 +41,8 @@ export interface T3Cloud {
   readonly usecases: UseCases;
   readonly gateway: Gateway;
   readonly t3: T3Http;
+  readonly handlers: Handlers;
+  readonly mcp: McpServer;
   readonly stop: () => Promise<void>;
 }
 
@@ -79,7 +86,10 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
   const fleet = new Fleet(services, shells);
   const usecases = new UseCases(services, fleet);
   const auth = makeAuth(config, db, { onUserCreated: (user) => usecases.provisionOrganization(user).then(() => undefined) });
-  const gateway = new Gateway(services, fleet, new ProjectClones(services, fleet, usecases), new Forge(services, fleet));
+  const approvals = new Approvals();
+  const gateway = new Gateway(services, fleet, new ProjectClones(services, fleet, usecases), new Forge(services, fleet), approvals);
+  const handlers = makeHandlers(services, auth, usecases, new AgentSetup(services, fleet, usecases, gateway));
+  const mcp = new McpServer(services, auth, fleet, approvals, handlers, new AgentOAuth(services, auth));
   const links = new LinkServer(services, fleet, gateway, (id) => t3.closeConnection(id));
   const t3 = new T3Http(services, fleet, gateway, links);
   usecases.onConnectionRevoked = (id) => t3.closeConnection(id);
@@ -94,6 +104,8 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
     usecases,
     gateway,
     t3,
+    handlers,
+    mcp,
     stop: async () => {
       await links.stop();
       await fleet.stop();

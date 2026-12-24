@@ -2,7 +2,6 @@
 import { accountGet, T3CloudClient, T3CloudError, ErrorCodes, errorText, operations, type Operation } from "@t3cloud/contract";
 import { commandOf, inputFrom, parseArgs, printable, usageOf } from "./args.ts";
 import { readSaved, writeSaved } from "./config.ts";
-import { serveMcp } from "./mcp.ts";
 
 const DEFAULT_URL = "http://localhost:8787";
 const CLIENT_ID = "t3cloud-cli";
@@ -18,7 +17,6 @@ function help() {
     "",
     "  t3cloud login [--url <server>]     sign in with a code shown in your browser",
     "  t3cloud logout",
-    "  t3cloud mcp                        serve t3cloud's tools over MCP on stdin/stdout",
     "",
     ...operations.map((op) => `  ${usageOf(op as Operation).padEnd(70)} ${op.summary}`),
     "",
@@ -93,13 +91,6 @@ async function main(argv: string[]) {
     bearer,
     organizationId: typeof parsed.flags.org === "string" ? parsed.flags.org : undefined,
   });
-  if (first === "mcp") {
-    const decoder = new TextDecoder();
-    const input = (async function* () {
-      for await (const chunk of Bun.stdin.stream()) yield decoder.decode(chunk, { stream: true });
-    })();
-    return serveMcp(client, input, (line) => process.stdout.write(`${line}\n`));
-  }
   const op = operations.find((candidate) => {
     const [group, action] = commandOf(candidate as Operation);
     return group === first && action === second;

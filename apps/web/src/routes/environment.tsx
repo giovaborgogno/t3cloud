@@ -19,6 +19,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { Box, Check, ChevronRight, Moon, Pencil, Plus, RotateCw, Sun, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AgentSetupNotice, useAgentSetup } from "../components/agent-setup.tsx";
 import { ConnectButton } from "../components/connect.tsx";
 import { EnvironmentForm } from "../components/environment-form.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -134,6 +135,7 @@ function EnvironmentView({ environment }: { readonly environment: EnvironmentVal
   const [deleting, setDeleting] = useState(false);
   const [panel, setPanel] = useState("config");
   const connections = useOp(connectionsList, {});
+  const setup = useAgentSetup(environment.id);
   const refresh = () => queryClient.invalidateQueries({ queryKey: [environmentsGet.id] });
   const rebuild = useOpMutation(buildsStart, { invalidates: [environmentsGet, environmentsList] });
   const update = useOpMutation(environmentsUpdate, {
@@ -165,6 +167,7 @@ function EnvironmentView({ environment }: { readonly environment: EnvironmentVal
         }
         action={
           <>
+            {environment.repositories.length > 0 && environment.readyBuild && setup.button()}
             <Button onClick={() => rebuild.mutate({ environmentId: environment.id })} pending={rebuild.isPending} disabled={isBuilding(environment.build)}>
               {rebuild.isPending ? null : <RotateCw />}
               Rebuild
@@ -174,6 +177,8 @@ function EnvironmentView({ environment }: { readonly environment: EnvironmentVal
         }
       />
       {rebuild.error ? <ErrorState className="mb-4" error={rebuild.error} /> : null}
+      {setup.error ? <ErrorState className="mb-4" error={setup.error} /> : null}
+      {setup.started && <AgentSetupNotice name={environment.name} />}
       {build?.status === "failed" && panel !== "logs" && (
         <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-danger-soft px-4 py-3 text-[13px]">
           Build #{build.number} failed.

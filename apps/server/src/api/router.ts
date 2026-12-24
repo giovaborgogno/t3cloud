@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import type * as Exit from "effect/Exit";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
@@ -6,9 +7,8 @@ import { T3CloudError, jsonCodec, operations, type AnyOperation, type InputOf, t
 import { resolveActor } from "../auth/actor.ts";
 import type { Auth } from "../auth/auth.ts";
 import { withinBodyLimit } from "../body.ts";
-import type { Services } from "../core/services.ts";
-import type { UseCases } from "../core/usecases.ts";
-import { makeHandlers, type Operations } from "./handlers.ts";
+import type { Actor, Services } from "../core/services.ts";
+import type { Handlers } from "./handlers.ts";
 
 const ROLE_PERMISSIONS: Record<string, readonly Permission[]> = {
   owner: ["organization:read", "organization:write", "organization:admin"],
@@ -16,6 +16,7 @@ const ROLE_PERMISSIONS: Record<string, readonly Permission[]> = {
   member: ["organization:read", "organization:write"],
 };
 
+type Handler = (actor: Actor, input: unknown) => Promise<unknown>;
 type Params = Readonly<Record<string, string | undefined>>;
 
 function errorResponse(error: unknown) {
@@ -24,17 +25,21 @@ function errorResponse(error: unknown) {
   return HttpServerResponse.jsonUnsafe(new T3CloudError("internal", "Something went wrong on the server.").toBody(), { status: 500 });
 }
 
-export function apiRoutes(svc: Services, auth: Auth, usecases: UseCases) {
-  const handlers = makeHandlers(svc, auth, usecases);
+export function requirePermission(op: AnyOperation, actor: Actor) {
+  const allowed = ROLE_PERMISSIONS[actor.role] ?? [];
+  if (!allowed.includes(op.permission)) throw new T3CloudError("forbidden", `This needs the ${op.permission} permission.`);
+}
 
-  async function execute<Id extends keyof Operations>(op: Operations[Id] & { id: Id }, request: Request, params: Params) {
+export async function runOperation(handlers: Handlers, op: AnyOperation, actor: Actor, input: unknown) {
+  requirePermission(op, actor);
+  return Schema.encodeUnknownSync(jsonCodec(op.output))(await (handlers[op.id] as Handler)(actor, input));
+}
+
+export function apiRoutes(svc: Services, auth: Auth, handlers: Handlers) {
+  async function execute(op: AnyOperation, request: Request, params: Params) {
     if (request.method !== "GET") refuseCrossSite(request, svc.config.publicUrl);
     const actor = await resolveActor(auth, svc.db, request);
-    const allowed = ROLE_PERMISSIONS[actor.role] ?? [];
-    if (!allowed.includes(op.permission)) throw new T3CloudError("forbidden", `This needs the ${op.permission} permission.`);
-    const input = await decodeInput(op, request, params);
-    const output = await handlers[op.id](actor, input);
-    const encoded = Schema.encodeUnknownSync(jsonCodec(op.output))(output);
+    const encoded = await runOperation(handlers, op, actor, await decodeInput(op, request, params));
     return HttpServerResponse.jsonUnsafe(encoded, { headers: { "cache-control": "no-store" } });
   }
 
@@ -63,8 +68,17 @@ function parseValue(value: string) {
   }
 }
 
+const decoderOf = (op: Pick<AnyOperation, "input">) => Schema.decodeUnknownExit(jsonCodec(op.input), { onExcessProperty: "error" });
+
+function decodedOr400<Value>(decoded: Exit.Exit<Value, unknown>) {
+  if (decoded._tag === "Success") return decoded.value;
+  throw new T3CloudError("invalid_input", String(decoded.cause).replace(/^SchemaError\(/, "").replace(/\)$/, "").slice(0, 1000));
+}
+
+export const decodeJsonInput = <Op extends Pick<AnyOperation, "input">>(op: Op, input: unknown) => decodedOr400(decoderOf(op)(input));
+
 async function decodeInput<Op extends AnyOperation>(op: Op, request: Request, params: Params): Promise<InputOf<Op>> {
-  const decode = Schema.decodeUnknownExit(jsonCodec(op.input), { onExcessProperty: "error" });
+  const decode = decoderOf(op);
   let decoded;
   if (request.method === "GET" || request.method === "DELETE") {
     const query = [...new URL(request.url).searchParams];
@@ -87,12 +101,10 @@ async function decodeInput<Op extends AnyOperation>(op: Op, request: Request, pa
       throw new T3CloudError("invalid_input", "The body must be a JSON object.");
     decoded = decode({ ...body, ...params });
   }
-  if (decoded._tag === "Failure")
-    throw new T3CloudError("invalid_input", String(decoded.cause).replace(/^SchemaError\(/, "").replace(/\)$/, "").slice(0, 1000));
-  return decoded.value as InputOf<Op>;
+  return decodedOr400(decoded) as InputOf<Op>;
 }
 
-function refuseCrossSite(request: Request, publicUrl: string) {
+export function refuseCrossSite(request: Request, publicUrl: string) {
   const usesCookie = !request.headers.has("x-api-key") && !request.headers.has("authorization") && request.headers.has("cookie");
   if (!usesCookie) return;
   const origin = request.headers.get("origin");

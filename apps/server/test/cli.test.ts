@@ -85,50 +85,6 @@ describe("t3cloud CLI", () => {
     expect(result.stdout).not.toContain("sk-x");
   });
 
-  test("t3cloud mcp lists tools and calls them", async () => {
-    const proc = Bun.spawn(["bun", CLI, "mcp"], {
-      env: { PATH: process.env.PATH!, HOME: home, T3CLOUD_URL: harness.url, T3CLOUD_API_KEY: apiKey },
-      stdin: "pipe",
-      stdout: "pipe",
-    });
-    const send = (message: unknown) => proc.stdin.write(`${JSON.stringify(message)}\n`);
-    const reader = proc.stdout.getReader();
-    let buffered = "";
-    const next = async () => {
-      for (;;) {
-        const newline = buffered.indexOf("\n");
-        if (newline >= 0) {
-          const line = buffered.slice(0, newline);
-          buffered = buffered.slice(newline + 1);
-          return JSON.parse(line);
-        }
-        const { value, done } = await reader.read();
-        if (done) throw new Error("mcp closed");
-        buffered += new TextDecoder().decode(value);
-      }
-    };
-    send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
-    expect((await next()).result.serverInfo.name).toBe("t3cloud");
-    send({ jsonrpc: "2.0", method: "notifications/initialized" });
-    send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
-    const tools = (await next()).result.tools as Array<{ name: string; inputSchema: { type: string }; annotations: { readOnlyHint: boolean } }>;
-    expect(tools.map((tool) => tool.name)).toContain("environments_list");
-    expect(tools.map((tool) => tool.name)).not.toContain("apiKeys_create");
-    for (const tool of tools) expect(tool.inputSchema.type).toBe("object");
-    expect(tools.find((tool) => tool.name === "environments_list")!.annotations.readOnlyHint).toBe(true);
-    send({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "environments_list", arguments: {} } });
-    const listed = (await next()).result;
-    expect(listed.isError).toBeUndefined();
-    expect(listed.structuredContent.items.map((environment: { name: string }) => environment.name)).toContain("default");
-    send({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "environments_get", arguments: { id: "nope" } } });
-    const missing = (await next()).result;
-    expect(missing.isError).toBe(true);
-    expect(missing.content[0].text).toContain("not_found");
-    send({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "nope", arguments: {} } });
-    expect((await next()).error.code).toBe(-32602);
-    proc.kill();
-  });
-
   test("t3cloud login signs in with a device code that a signed-in person approves", async () => {
     const proc = Bun.spawn(["bun", CLI, "login", "--url", harness.url], {
       env: { PATH: process.env.PATH!, HOME: home, XDG_CONFIG_HOME: join(home, "login-config") },
