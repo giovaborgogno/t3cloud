@@ -147,12 +147,11 @@ export function OnboardingPage() {
   const rebuild = useOpMutation(buildsStart, { invalidates: [environmentsGet, environmentsList] });
   const failed = [account, environment, accounts, credentials, connections].find((query) => query.isError);
   const dismiss = () => { if (account.data) skip(account.data.user.id); };
-  const exit = <Link to="/environments" onClick={dismiss} className={buttonVariants({ variant: "ghost", className: "mt-5 h-11" })}>Skip setup</Link>;
 
   if (failed) return (
     <main className="mx-auto w-full max-w-md px-6 pt-[12vh] text-center">
       <ErrorState error={failed.error} onRetry={() => failed.refetch()} />
-      {exit}
+      <Link to="/environments" onClick={dismiss} className={buttonVariants({ variant: "ghost", className: "mt-5 h-11" })}>Skip setup</Link>
     </main>
   );
   if (!account.data || !environment.data || !accounts.data || !credentials.data || !connections.data || github.isPending) {
@@ -252,7 +251,6 @@ export function OnboardingPage() {
           Build failed. <Link className="underline" to="/environments/$environmentId" params={{ environmentId: env.id }}>View logs</Link>
         </div>
       )}
-      {canChoose && exit}
     </main>
   );
 }
