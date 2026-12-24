@@ -1,4 +1,6 @@
+import { posix } from "node:path";
 import type { SandboxImage, SandboxResources } from "./sdk/adapter.ts";
+import { SANDBOX_USER } from "./sdk/user.ts";
 
 export const SANDBOX_ROOT = "/t3cloud";
 
@@ -20,7 +22,18 @@ export function imageName(base: string, resources: SandboxResources) {
 
 export const sizeOfImage = (name: string) => /-r\d+(-\d+cpu-\d+gb-\d+gbdisk)$/.exec(name)?.[1] ?? null;
 
-export function sandboxImage(base: string, t3Version: string, resources: SandboxResources): SandboxImage {
+const HOMES = ["/root", `/home/${SANDBOX_USER}`];
+
+function rootStep(root: string) {
+  const make = `mkdir -p ${root} && chmod 777 ${root}`;
+  const disk = posix.dirname(root);
+  if (disk === "/") return make;
+  const homes = `${root}-homes`;
+  const move = `for home in ${HOMES.join(" ")}; do [ -L $home ] || { mv $home ${homes}$home && ln -s ${homes}$home $home; } || exit 1; done`;
+  return `${make} && chmod a+x ${disk} && mkdir -p ${homes}/home && ${move}`;
+}
+
+export function sandboxImage(base: string, t3Version: string, resources: SandboxResources, root = SANDBOX_ROOT): SandboxImage {
   const asRoot = (command: string) => ({ command, root: true });
   return {
     name: imageName(base, resources),
@@ -33,7 +46,7 @@ export function sandboxImage(base: string, t3Version: string, resources: Sandbox
       asRoot(installGitHubCli),
       asRoot("echo 'user ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/t3cloud-user && chmod 440 /etc/sudoers.d/t3cloud-user"),
       asRoot(`npm install -g t3@${t3Version} @anthropic-ai/claude-code @openai/codex opencode-ai`),
-      asRoot(`mkdir -p ${SANDBOX_ROOT} && chmod 777 ${SANDBOX_ROOT}`),
+      asRoot(rootStep(root)),
       { command: "t3 --version", root: false },
     ],
   };

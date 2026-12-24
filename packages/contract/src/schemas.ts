@@ -136,7 +136,7 @@ export const EnvironmentSummary = Schema.Struct({
 export const Resources = Schema.Struct({
   cpus: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 32 })),
   memoryGb: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 128 })),
-  diskGb: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })),
+  diskGb: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 256 })),
 }).annotate({
   description:
     "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused.",

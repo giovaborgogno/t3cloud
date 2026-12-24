@@ -8,7 +8,9 @@ import {
   diskChoices,
   environmentsCreate,
   environmentsUpdate,
+  describeShape,
   describeSize,
+  disksOf,
   fixedSizes,
   folderFromUrl,
   githubName,
@@ -17,7 +19,10 @@ import {
   ProviderKinds,
   repositoriesAvailable,
   SANDBOX_PROVIDERS,
+  sameSize,
+  shapesOf,
   sizeProblem,
+  withShape,
 } from "@t3cloud/contract";
 import { BookMarked, Bot, ChevronRight, Cpu, Globe, Lock, Plus, SquareTerminal, Variable, X, type LucideIcon } from "lucide-react";
 import { useId, useMemo, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
@@ -658,15 +663,31 @@ function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly o
   const refusal = sizeProblem(limits, draft.resources, provider);
   const fixed = fixedSizes(provider, limits);
   if (fixed) {
-    const current = fixed.findIndex((size) => size.cpus === cpus && size.memoryGb === memoryGb && size.diskGb === diskGb);
+    const shapes = shapesOf(fixed);
+    const disks = disksOf(fixed, draft.resources);
+    const picksDisk = shapes.length < fixed.length;
+    const describe = picksDisk ? describeShape : describeSize;
+    const current = picksDisk
+      ? shapes.findIndex((shape) => shape.cpus === cpus && shape.memoryGb === memoryGb)
+      : shapes.findIndex((shape) => sameSize(shape, draft.resources));
     return (
       <div className="grid gap-4">
         <Field label="Size" htmlFor="sandbox-size">
-          <Select id="sandbox-size" className="max-w-sm" value={current} onChange={(event) => onChange({ ...fixed[Number(event.target.value)]! })}>
-            {current < 0 ? <option value={-1} disabled>{describeSize(draft.resources)}</option> : null}
-            {fixed.map((size, index) => <option key={index} value={index}>{describeSize(size)}</option>)}
+          <Select id="sandbox-size" className="max-w-sm" value={current} onChange={(event) => onChange(withShape(fixed, shapes[Number(event.target.value)]!, diskGb))}>
+            {current < 0 ? <option value={-1} disabled>{describe(draft.resources)}</option> : null}
+            {shapes.map((shape, index) => <option key={index} value={index}>{describe(shape)}</option>)}
           </Select>
         </Field>
+        {picksDisk && disks.length ? (
+          <Field label="Disk">
+            <Segmented
+              label="Disk"
+              options={withCurrent(disks, diskGb).map((value) => ({ value, label: `${value} GB` }))}
+              value={diskGb}
+              onChange={(value) => onChange({ ...draft.resources, diskGb: value })}
+            />
+          </Field>
+        ) : null}
         {refusal ? <FieldError>{refusal}</FieldError> : null}
       </div>
     );

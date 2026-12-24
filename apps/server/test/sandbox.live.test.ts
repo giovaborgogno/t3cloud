@@ -11,6 +11,7 @@ const { name, credentials } = SANDBOX_PROVIDERS[id];
 const keys = Object.fromEntries(credentials.map((field) => [field.name, process.env[field.env] ?? ""]));
 const LIVE = chosen === id && Object.values(keys).every(Boolean);
 const [cpus = 2, memoryGb = 4, diskGb = 10] = (process.env.T3CLOUD_LIVE_SIZE ?? "").split(",").filter(Boolean).map(Number);
+const resources = { cpus, memoryGb, diskGb };
 const MINUTE = 60_000;
 
 let harness: Harness;
@@ -70,8 +71,9 @@ describe.skipIf(!LIVE)(`${name}, live`, () => {
       setupScript: 'echo "$GREETING" > Hello-World/greeting.txt; id -u > Hello-World/setup-user.txt; free -g | awk "NR==2{print \\$2}" > Hello-World/memory.txt',
       variables: [{ name: "GREETING", value: "hola", secret: true }],
       providers: ["codex"],
-      resources: { cpus, memoryGb, diskGb },
+      ...(credentials.length ? {} : { resources }),
     });
+    if (credentials.length) await harness.t3cloud.services.db.$client`update environment set resources = ${JSON.stringify(resources)}::text::jsonb`;
     if (credentials.length) await owner.client.call(Ops.accountSetSandboxKey, { ...(keys as { apiKey: string }), provider: id });
     const started = Date.now();
     const took = (what: string) => console.log(`[live] ${name}: ${what} after ${((Date.now() - started) / 1000).toFixed(0)} s`);
@@ -84,6 +86,17 @@ describe.skipIf(!LIVE)(`${name}, live`, () => {
     const launched = works(await rpc.call("orchestration.launchThread", launchPayload(projects[0]!.id, threadId), 1, 5 * MINUTE));
     took("the thread started");
     const tree = (launched.exit!.value as { projection: { thread: { worktreePath: string } } }).projection.thread.worktreePath;
+    const { provider, db } = harness.t3cloud.services;
+    const account = { provider: id, credentials: keys };
+    const [{ organization_id: organization }] = await db.$client`select organization_id from environment`;
+    const mine = async () => (await provider.list(account)).filter(({ metadata }) => metadata.t3cloudOrganization === organization);
+    const [{ ref }] = await db.$client`select provider_ref as ref from sandbox where thread_id = ${threadId}`;
+    const measured = await provider.exec(account, ref, `nproc; free -g | awk 'NR==2{print $2}'; df -BG --output=size ${provider.root(account, ref)} | tail -1; df -BG --output=size ~/ | tail -1`);
+    const [realCpus = 0, realMemoryGb = 0, realDiskGb = 0, homeDiskGb = 0] = measured.stdout.trim().split("\n").map((line) => parseInt(line, 10));
+    console.log(`[live] ${name}: asked for ${cpus}/${memoryGb}/${diskGb}, the thread sees ${realCpus}/${realMemoryGb}/${realDiskGb}`);
+    expect(realCpus).toBeGreaterThanOrEqual(cpus);
+    expect(realDiskGb).toBeGreaterThanOrEqual(Math.floor(diskGb * 0.9) - 1);
+    expect(homeDiskGb).toBe(realDiskGb);
     expect(await readFile(tree, "greeting.txt")).toBe("hola");
     expect(await readFile(tree, "README")).toContain("Hello World");
     expect(await readFile(tree, "setup-user.txt")).toBe("0");
@@ -97,10 +110,6 @@ describe.skipIf(!LIVE)(`${name}, live`, () => {
     took("it woke up");
 
     await owner.client.call(Ops.threadsDelete, { id: threadId });
-    const { provider } = harness.t3cloud.services;
-    const [{ organization_id: organization }] = await harness.t3cloud.services.db.$client`select organization_id from environment`;
-    const mine = async () =>
-      (await provider.list({ provider: id, credentials: keys })).filter(({ metadata }) => metadata.t3cloudOrganization === organization);
     expect(await until(mine, (left) => left.length === 0, MINUTE)).toEqual([]);
   }, 30 * MINUTE);
 });

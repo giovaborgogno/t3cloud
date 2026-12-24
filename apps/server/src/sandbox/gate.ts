@@ -7,7 +7,7 @@ import { isNotFound } from "./sdk/errors.ts";
 
 export interface GateEntry {
   readonly label: string;
-  readonly root: (ref: string) => string;
+  readonly root: string | ((ref: string) => string);
   readonly open: (options: AdapterOptions) => SandboxAdapter;
 }
 
@@ -51,7 +51,10 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
   const adapterOf = (account: SandboxAccount) => opened(account).adapter;
 
   return {
-    root: (account, ref) => entryFor(account).root(ref),
+    root(account, ref) {
+      const { root } = entryFor(account);
+      return typeof root === "string" ? root : root(ref);
+    },
     async limits(account) {
       const session = opened(account);
       if (session.limits && session.limits.expires > Date.now()) return session.limits.value;
@@ -64,6 +67,7 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
     },
     async prepare(account, base, t3Version, resources, log, onBuilder) {
       const { adapter, images, label } = opened(account);
+      const { root } = entryFor(account);
       const name = imageName(base, resources);
       const known = images.get(name);
       if (known) return known;
@@ -72,7 +76,7 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
         log(
           `Building the ${label} template ${name} (${describeSize(resources)}) in this ${label} account. This happens once per size.`,
         );
-        await adapter.buildImage(sandboxImage(base, t3Version, resources), log, onBuilder);
+        await adapter.buildImage(sandboxImage(base, t3Version, resources, typeof root === "string" ? root : undefined), log, onBuilder);
         log(`${label} template ${name} is ready`);
         return name;
       })();

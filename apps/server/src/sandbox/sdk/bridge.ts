@@ -26,6 +26,7 @@ export interface SdkBinding {
   readonly limits?: () => Promise<SandboxResources>;
   readonly size?: (resources: SandboxResources) => CreateInput["size"];
   readonly sizeOnRestore?: boolean;
+  readonly resizeBuilder?: (id: string, resources: SandboxResources) => Promise<unknown>;
   readonly lifetime?: Pick<CreateInput, "idleTimeoutMs" | "timeoutMs">;
   readonly longestCommandMs?: number;
   readonly images?: NativeImages;
@@ -236,6 +237,7 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
         const id = await start(bases, { labels: { t3cloud: "image" }, network: "all", size: size(image.resources) }, image.resources);
         try {
           await onBuilder(id);
+          await guard(async () => binding.resizeBuilder?.(id, image.resources), id);
           for (const step of [{ command: PREPARE_BASE, root: true }, ...image.steps, { command: `rm -rf ${NPM_CACHE}`, root: true }]) {
             const lines = lineReader(onLog);
             const tail: string[] = [];

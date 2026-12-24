@@ -63,9 +63,9 @@ Other agents can’t link. They can use [`t3cloud mcp`](development.md#cli-and-m
 ## Sandbox size
 
 Choose **Sandbox size** before building. New environments default to 4 vCPUs,
-8 GB of memory and 20 GB of free disk, subject to your provider account's limits.
-If those limits are unavailable, t3cloud requests 10 GB of free disk. Some
-[providers](sandbox-providers.md) only offer fixed sizes.
+16 GB of memory and 30 GB of disk, or the nearest size your provider account allows. Some
+[providers](sandbox-providers.md) don't report your plan, so there the default is what their
+free plan allows and you can raise it. A large monorepo usually needs 8 vCPUs and 50 GB.
 
 The first build for each size prepares an image in your provider account. Later builds
 reuse it until its name or version changes.

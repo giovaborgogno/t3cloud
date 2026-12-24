@@ -117,9 +117,10 @@ describe("paths", () => {
 });
 
 describe("sandbox size", () => {
-  test("starter sizes fit the team and only choose extra disk when available", () => {
+  test("a new environment starts with 4 vCPUs, 16 GB and 30 GB of disk, or the nearest the account allows", () => {
     expect(initialResources(null)).toEqual({ cpus: 4, memoryGb: 8, diskGb: 10 });
-    expect(initialResources({ cpus: 16, memoryGb: 32, diskGb: 50 })).toEqual({ cpus: 4, memoryGb: 8, diskGb: 20 });
+    expect(initialResources({ cpus: 16, memoryGb: 32, diskGb: 50 })).toEqual({ cpus: 4, memoryGb: 16, diskGb: 30 });
+    expect(initialResources({ cpus: 8, memoryGb: 8, diskGb: 25 })).toEqual({ cpus: 4, memoryGb: 8, diskGb: 25 });
     expect(initialResources({ cpus: 1, memoryGb: 8, diskGb: 10 })).toEqual({ cpus: 1, memoryGb: 4, diskGb: 10 });
     expect(initialResources({ cpus: 2, memoryGb: 4, diskGb: 5 })).toEqual({ cpus: 2, memoryGb: 4, diskGb: 5 });
   });
@@ -142,7 +143,7 @@ describe("sandbox size", () => {
     const raised = { cpus: 16, memoryGb: 32, diskGb: 50 };
     expect(cpuChoices(raised)).toEqual([1, 2, 4, 8, 16]);
     expect(memoryChoices(raised, 16)).toEqual([8, 16, 32]);
-    expect(diskChoices(raised)).toEqual([5, 10, 20, 25, 50]);
+    expect(diskChoices(raised)).toEqual([5, 10, 20, 25, 30, 50]);
     expect(sizeProblem(hobby, { cpus: 2, memoryGb: 4, diskGb: 10 })).toBeNull();
     expect(sizeProblem(hobby, { cpus: 8, memoryGb: 16, diskGb: 10 })).toContain("16 GB");
     expect(sizeProblem(hobby, { cpus: 3, memoryGb: 4, diskGb: 10 })).toContain("3 vCPUs");

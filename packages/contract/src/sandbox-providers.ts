@@ -39,8 +39,8 @@ export interface SandboxProviderInfo {
 
 const key = (label: string, env: string): CredentialField => ({ name: "apiKey", label, env });
 
-const fixed = (...list: readonly (readonly [cpus: number, memoryGb: number, diskGb: number])[]) => {
-  const sizes = list.map(([cpus, memoryGb, diskGb]) => ({ cpus, memoryGb, diskGb }));
+const fixed = (...list: readonly (readonly [cpus: number, memoryGb: number, ...disksGb: number[]])[]) => {
+  const sizes = list.flatMap(([cpus, memoryGb, ...disksGb]) => disksGb.map((diskGb) => ({ cpus, memoryGb, diskGb })));
   return { sizes, limits: sizes.at(-1)! };
 };
 
@@ -79,12 +79,13 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     website: "https://www.freestyle.sh",
     keyUrl: "https://dash.freestyle.sh",
     credentials: [key("API key", "FREESTYLE_API_KEY")],
-    ...fixed([2, 4, 16], [4, 8, 32], [8, 16, 64], [16, 32, 128], [32, 64, 128]),
+    ...fixed([2, 4, 16, 32, 64], [4, 8, 32, 64, 128], [4, 16, 32, 64, 128], [8, 16, 64, 128, 256], [16, 32, 128, 256], [32, 64, 128, 256]),
+    startsAt: { cpus: 4, memoryGb: 8, diskGb: 32 },
     network: "open",
     preview: "public",
     sleep: "memory",
     tested: true,
-    notes: ["The free plan stops at 4 vCPUs and 8 GB of memory, and Hobby at 8 vCPUs and 16 GB."],
+    notes: ["The free plan stops at 4 vCPUs, 8 GB of memory and 32 GB of disk, and Hobby at 8 vCPUs, 16 GB and 64 GB."],
   },
   upstash: {
     name: "Upstash Box",
@@ -108,6 +109,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
       { name: "projectId", label: "Project ID", env: "VERCEL_PROJECT_ID" },
     ],
     ...fixed([2, 4, 64], [4, 8, 64], [8, 16, 64], [16, 32, 64], [32, 64, 64]),
+    startsAt: { cpus: 4, memoryGb: 8, diskGb: 64 },
     network: "wildcards",
     preview: "public",
     sleep: "disk",
@@ -146,12 +148,12 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     website: "https://www.agent37.com",
     keyUrl: "https://www.agent37.com/dashboard/cloud/api-keys",
     credentials: [key("API key", "AGENT37_API_KEY")],
-    ...fixed([2, 4, 12], [4, 8, 20], [4, 16, 40], [4, 32, 80]),
+    ...fixed([2, 4, 20, 30, 50], [4, 8, 20, 30, 50, 100], [4, 16, 20, 30, 50, 100], [4, 32, 30, 50, 100], [8, 32, 30, 50, 100], [8, 64, 50, 100]),
     network: "open",
     preview: "private",
     sleep: "memory",
-    tested: false,
-    notes: [],
+    tested: true,
+    notes: ["Before the first top-up, Agent37 runs up to 32 GB of memory at once across all your sandboxes."],
   },
   styne: {
     name: "Styne",
@@ -183,12 +185,15 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     website: "https://instabox.sh",
     keyUrl: "https://dashboard.instabox.sh/api-keys",
     credentials: [key("API key", "INSTABOX_API_KEY")],
-    ...fixed([2, 4, 20], [4, 8, 20], [8, 16, 20], [16, 32, 20], [32, 64, 20]),
+    ...fixed(
+      [2, 4, 20, 30, 50, 100, 200], [4, 8, 20, 30, 50, 100, 200], [8, 16, 20, 30, 50, 100, 200],
+      [16, 32, 20, 30, 50, 100, 200], [32, 64, 20, 30, 50, 100, 200],
+    ),
     network: "open",
     preview: "public",
     sleep: "memory",
     tested: false,
-    notes: ["Free stops at 4 vCPUs, Pro at 8, Builder at 16 and Team at 32. The key needs the images:write and images:delete scopes."],
+    notes: ["Free only runs 4 vCPUs with 8 GB of memory and 20 GB of disk. Pro stops at 8 vCPUs, Builder at 16 and Team at 32. The key needs the images:write and images:delete scopes."],
   },
   buddy: {
     name: "Buddy",

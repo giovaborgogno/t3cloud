@@ -34,6 +34,9 @@ bun run t3cloud account use-sandbox-provider e2b
 - **Size.** Your plan at the provider can stop below the largest size in the comparison. If
   an environment asks for a size your account doesn’t have, the build log says which size
   t3cloud used instead.
+- **Disk.** Most providers let you choose it. Upstash, Vercel, Styne and Buddy give one disk
+  with each size. Some charge for the disk while a thread sleeps, so check the price before
+  you choose a large one.
 - **Internet access.** Some providers can’t limit which hosts a sandbox reaches. There
   t3cloud refuses an environment with a host allowlist instead of running it without one.
 - **Sandbox URLs.** With public URLs, only T3 Code’s own sign-in protects a sandbox.

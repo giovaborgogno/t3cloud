@@ -9,7 +9,7 @@ import { e2bProvider as officialE2b } from "./fixtures/official-e2b.ts";
 const key = `e2b_${"0123456789abcdef".repeat(2)}01234567`;
 const account: SandboxAccount = { provider: "e2b", credentials: { apiKey: key } };
 const size = { cpus: 2, memoryGb: 4, diskGb: 10 };
-const gate = () => sandboxGate({ e2b: { label: "E2B", root: () => "/t3cloud", open: e2b } });
+const gate = () => sandboxGate({ e2b: { label: "E2B", root: "/t3cloud", open: e2b } });
 const template = { source: { kind: "template", name: "tpl" }, metadata: { t3cloud: "build" }, network: { allowOut: null }, resources: size } as const;
 
 const environment = ["E2B_API_URL", "E2B_SANDBOX_URL", "E2B_DOMAIN"] as const;

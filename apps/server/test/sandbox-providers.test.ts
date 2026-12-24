@@ -3,16 +3,19 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  fixedSizes, initialResources, networkProblem, offeredSize, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, sizeProblem, type SandboxProviderId,
+  disksOf, fixedSizes, initialResources, networkProblem, offeredSize, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, shapesOf, sizeProblem,
+  withShape, type SandboxProviderId,
 } from "@t3cloud/contract";
 import { readConfig } from "../src/config.ts";
 import { endpointUrl, socketUrl } from "../src/sandbox/endpoint.ts";
 import { sandboxGate } from "../src/sandbox/gate.ts";
+import { sandboxImage } from "../src/sandbox/image.ts";
 import { memoryImages } from "../src/sandbox/image-store.ts";
 import type { SandboxAccount } from "../src/sandbox/provider.ts";
 import { SANDBOX_ENTRIES, SDK_PROVIDERS } from "../src/sandbox/providers.ts";
 import { bridge, type SdkBinding } from "../src/sandbox/sdk/bridge.ts";
 import { SandboxError } from "../src/sandbox/sdk/errors.ts";
+import { instaboxLimits } from "../src/sandbox/sdk/instabox.ts";
 import { createT3Cloud } from "../src/server.ts";
 import { fakeSdkProvider } from "./fixtures/sdk-provider.ts";
 
@@ -83,6 +86,124 @@ describe("the provider registry", () => {
     }
   });
 
+  const answering = async <T>(answer: (method: string, path: string, body: unknown) => unknown, work: () => Promise<T>) => {
+    const real = globalThis.fetch;
+    const sent: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const path = new URL(request.url).pathname;
+      const text = await request.text();
+      const body = text ? JSON.parse(text) : undefined;
+      sent.push([request.method, path, ...(text ? [JSON.stringify(body)] : [])].join(" "));
+      return Response.json(answer(request.method, path, body));
+    }) as typeof fetch;
+    try {
+      return { sent, result: await work() };
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+
+  test("Freestyle grows the image's machine only when the size is not its base's", async () => {
+    const { resizeBuilder } = SDK_PROVIDERS.freestyle(dummy, 600_000);
+    const { sent } = await answering(() => ({}), async () => {
+      await resizeBuilder!("vm-1", { cpus: 4, memoryGb: 8, diskGb: 32 });
+      await resizeBuilder!("vm-1", { cpus: 4, memoryGb: 16, diskGb: 64 });
+    });
+    expect(sent).toEqual(['POST /v5/vms/vm-1/resize {"cpu":4,"memory":16384,"storage":65536}']);
+  });
+
+  test("Agent37 grows a virtual machine past what it can be created with, and waits for it", async () => {
+    const { size, resizeBuilder } = SDK_PROVIDERS.agent37(dummy, 600_000);
+    const wanted = { cpus: 8, memoryGb: 64, diskGb: 100 };
+    expect(size!(wanted)).toEqual({ cpu: 4, memoryMb: 32_768 });
+    let resources = { cpu: 4, memory: 32, disk: 24 };
+    const { sent } = await answering((method, _, body) => {
+      if (method === "POST") resources = body as typeof resources;
+      return { id: "vm-1", status: "running", resources };
+    }, async () => {
+      await resizeBuilder!("vm-1", wanted);
+      await resizeBuilder!("vm-1", wanted);
+    });
+    expect(sent).toEqual([
+      "GET /v1/instances/vm-1", 'POST /v1/instances/vm-1/resize {"cpu":8,"memory":64,"disk":100}', "GET /v1/instances/vm-1", "GET /v1/instances/vm-1",
+    ]);
+  });
+
+  test("Agent37 only offers sizes that fit in the memory the account may run at once", async () => {
+    const { sent, result } = await answering(() => ({ memory_limit_gb: 32 }), () => SDK_PROVIDERS.agent37(dummy, 600_000).limits!());
+    expect(sent).toEqual(["GET /v1/billing"]);
+    expect(Math.max(...fixedSizes("agent37", result)!.map(({ memoryGb }) => memoryGb))).toBe(32);
+    expect(initialResources(result, "agent37")).toEqual({ cpus: 4, memoryGb: 16, diskGb: 30 });
+  });
+
+  test("Agent37 saves an image as a template instead of a second machine", async () => {
+    const { sandboxes, deleteSnapshot } = SDK_PROVIDERS.agent37(dummy, 600_000);
+    const { sent, result } = await answering(() => ({ status: "ready" }), async () => {
+      const saved = await sandboxes.snapshot!("vm-1");
+      await deleteSnapshot!(saved.id);
+      return saved.id;
+    });
+    expect(result).toMatch(/^t3cloud-[a-z0-9-]{36}$/);
+    expect(sent).toEqual([`POST /v1/instances/vm-1/snapshot {"name":"${result}"}`, `GET /v1/templates/${result}`, `DELETE /v1/templates/${result}`]);
+  });
+
+  test("Agent37 removes an image it could not finish saving", async () => {
+    const { sandboxes } = SDK_PROVIDERS.agent37(dummy, 600_000);
+    const { sent, result } = await answering(() => ({ status: "failed" }), () => sandboxes.snapshot!("vm-1").then(() => "saved", (error: Error) => error.message));
+    expect(result).toContain("the snapshot did not finish: it is failed");
+    expect(sent.map((call) => call.split(" ")[0])).toEqual(["POST", "GET", "DELETE"]);
+  });
+
+  test("Agent37 starts a thread from its saved template", async () => {
+    const { sandboxes } = SDK_PROVIDERS.agent37(dummy, 600_000);
+    const created: unknown[] = [];
+    await answering((method, path, body) => {
+      if (method === "POST" && path === "/v1/instances") created.push(body);
+      const metadata = (created[0] as { metadata?: object } | undefined)?.metadata ?? {};
+      return { id: "vm-2", status: "running", metadata: { ...metadata, sandbox_sdk_id: "vm-2" }, created: 1_764_662_400, data: [], exit_code: 0, stdout: "", stderr: "", truncated: false };
+    }, () => sandboxes.create({ from: "t3cloud-saved", labels: { t3cloud: "thread" }, network: "all" }));
+    expect(created).toMatchObject([{ template: "t3cloud-saved", type: "vm" }]);
+  });
+
+  test("Instabox grows the disk of the image's machine when more than 20 GB are asked for", async () => {
+    const { resizeBuilder } = SDK_PROVIDERS.instabox(dummy, 600_000);
+    const { sent } = await answering(() => ({}), async () => {
+      await resizeBuilder!("m-1", { cpus: 4, memoryGb: 8, diskGb: 20 });
+      await resizeBuilder!("m-1", { cpus: 8, memoryGb: 16, diskGb: 100 });
+    });
+    expect(sent).toEqual(['PATCH /v1/machines/m-1 {"persistentDiskGiB":100}']);
+  });
+
+  test("Instabox offers what the personal org's plan allows", async () => {
+    const spec = (vcpus: number) => ({ vcpus, memMiB: vcpus * 2048 });
+    const orgs = [
+      { personal: false, allowedSpecs: [spec(32)], limits: { maxDiskGiB: 1024 } },
+      { personal: true, allowedSpecs: [spec(4), spec(2), spec(8)], limits: { maxDiskGiB: 200 } },
+    ];
+    const { sent, result } = await answering(() => ({ orgs }), () => SDK_PROVIDERS.instabox(dummy, 600_000).limits!());
+    expect(sent).toEqual(["GET /v1/orgs"]);
+    expect(result).toEqual({ cpus: 8, memoryGb: 16, diskGb: 200 });
+    const free = instaboxLimits([{ personal: true, allowedSpecs: [spec(4)], limits: { maxDiskGiB: 20 } }]);
+    expect(initialResources(free, "instabox")).toEqual({ cpus: 4, memoryGb: 8, diskGb: 20 });
+    expect(initialResources(result, "instabox")).toEqual({ cpus: 8, memoryGb: 16, diskGb: 30 });
+    expect(instaboxLimits([])).toEqual(SANDBOX_PROVIDERS.instabox.limits);
+  });
+
+  test("the image moves the home folders to the disk that holds the workspace, and only where that is another disk", () => {
+    const steps = (root?: string) => sandboxImage("base", "0.1.0", { cpus: 4, memoryGb: 16, diskGb: 30 }, root).steps.map(({ command }) => command);
+    expect(steps()).toContain("mkdir -p /t3cloud && chmod 777 /t3cloud");
+    expect(steps().join()).not.toContain("ln -s");
+    const step = steps("/data/t3cloud").find((command) => command.includes("ln -s"));
+    expect(step).toContain("for home in /root /home/user;");
+    expect(step).toContain("ln -s /data/t3cloud-homes$home $home");
+  });
+
+  test("workspaces live on the disk a person pays for", () => {
+    const roots = Object.fromEntries(SANDBOX_PROVIDER_IDS.map((id) => [id, SANDBOX_ENTRIES[id].root]));
+    expect(roots).toMatchObject({ agent37: "/home/node/t3cloud", instabox: "/data/t3cloud", e2b: "/t3cloud", daytona: "/t3cloud", docker: "/t3cloud" });
+  });
+
   test("Luxor sandboxes last an hour past the last time t3cloud looked", () => {
     const { lifetime, extendLife } = SDK_PROVIDERS.tenki(dummy, 600_000);
     expect(lifetime).toEqual({ timeoutMs: 60 * 60_000 });
@@ -108,8 +229,23 @@ describe("sizes", () => {
 
   test("the account's plan hides the sizes above it", () => {
     const plan = { cpus: 4, memoryGb: 8, diskGb: 32 };
-    expect(fixedSizes("freestyle", plan)!.map((size) => size.memoryGb)).toEqual([4, 8]);
-    expect(offeredSize("freestyle", plan, { cpus: 16, memoryGb: 32, diskGb: 20 }).memoryGb).toBe(8);
+    expect(fixedSizes("freestyle", plan)).toEqual([
+      { cpus: 2, memoryGb: 4, diskGb: 16 }, { cpus: 2, memoryGb: 4, diskGb: 32 }, { cpus: 4, memoryGb: 8, diskGb: 32 },
+    ]);
+    expect(offeredSize("freestyle", plan, { cpus: 16, memoryGb: 32, diskGb: 20 })).toEqual({ cpus: 4, memoryGb: 8, diskGb: 32 });
+  });
+
+  test("a disk larger than any keeps the vCPUs and memory that were asked for", () => {
+    expect(offeredSize("agent37", null, { cpus: 4, memoryGb: 16, diskGb: 200 })).toEqual({ cpus: 4, memoryGb: 16, diskGb: 100 });
+    expect(offeredSize("vercel", null, { cpus: 8, memoryGb: 16, diskGb: 100 })).toEqual({ cpus: 8, memoryGb: 16, diskGb: 64 });
+  });
+
+  test("changing the shape keeps the disk when that shape has it", () => {
+    const sizes = fixedSizes("agent37", null)!;
+    expect(shapesOf(sizes)).toHaveLength(6);
+    expect(withShape(sizes, { cpus: 8, memoryGb: 32, diskGb: 0 }, 50)).toEqual({ cpus: 8, memoryGb: 32, diskGb: 50 });
+    expect(withShape(sizes, { cpus: 8, memoryGb: 64, diskGb: 0 }, 20)).toEqual({ cpus: 8, memoryGb: 64, diskGb: 50 });
+    expect(disksOf(sizes, { cpus: 2, memoryGb: 4, diskGb: 0 })).toEqual([20, 30, 50]);
   });
 
   test("other providers clamp each part to the account", () => {
@@ -121,7 +257,9 @@ describe("sizes", () => {
   test("a refusal names the provider and the sizes to pick from", () => {
     const refusal = sizeProblem(SANDBOX_PROVIDERS.upstash.limits, { cpus: 1, memoryGb: 1, diskGb: 5 }, "upstash");
     expect(refusal).toContain("Upstash Box has no sandbox with 1 vCPU");
-    expect(refusal).toContain("8 vCPUs, 16 GB of memory");
+    expect(refusal).toContain("8 vCPUs and 16 GB of memory with 30 GB of disk");
+    expect(sizeProblem(SANDBOX_PROVIDERS.agent37.limits, { cpus: 8, memoryGb: 32, diskGb: 20 }, "agent37"))
+      .toContain("Pick one of 30, 50, 100 GB");
   });
 });
 
@@ -174,7 +312,7 @@ describe("the bridge to the SDK", () => {
     const open = () => sandboxGate({
       daytona: {
         label: "Fake",
-        root: () => "/t3cloud",
+        root: "/t3cloud",
         open: bridge(rules, () => ({ sandboxes: fake.provider, ...extra })),
       },
     }, images);
@@ -218,6 +356,16 @@ describe("the bridge to the SDK", () => {
     const ref = await gate.create(account, template(name));
     expect(fake.created.at(-1)).toMatchObject({ from: [...fake.snapshots][0], labels: { t3cloud: "build" }, network: "all", ports: [3773] });
     expect(await gate.state(account, ref)).toBe("running");
+  });
+
+  test("an image's machine gets its size before anything is installed, and is removed when that fails", async () => {
+    const steps: string[] = [];
+    const { fake, gate } = start({ resizeBuilder: async (id, { diskGb }) => steps.push(`${id} ${diskGb}`, String(fake.calls.includes("snapshot"))) });
+    await prepare(gate);
+    expect(steps).toEqual(["box-1 10", "false"]);
+    const failing = start({ resizeBuilder: async () => { throw new Error("no room"); } });
+    expect((await refusal(prepare(failing.gate))).message).toContain("no room");
+    expect(failing.fake.sandboxes.size).toBe(0);
   });
 
   test("a failed image step leaves no builder and no image", async () => {

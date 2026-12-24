@@ -81,9 +81,9 @@ describe("environments", () => {
     expect((await alice.client.call(Ops.environmentsList, {})).map((environment) => environment.name)).toEqual(["default"]);
   });
 
-  test("an environment's sandbox size is kept, defaults to 4 vCPUs, 8 GB and 20 GB, and changing it rebuilds", async () => {
+  test("an environment's sandbox size is kept, defaults to what the account allows, and changing it rebuilds", async () => {
     const plain = await readyEnvironment(alice, "sized-default");
-    expect(plain.resources).toEqual({ cpus: 4, memoryGb: 8, diskGb: 20 });
+    expect(plain.resources).toEqual({ cpus: 4, memoryGb: 8, diskGb: 25 });
     const big = { cpus: 8, memoryGb: 8, diskGb: 25 };
     const updated = await alice.client.call(Ops.environmentsUpdate, { id: plain.id, resources: big });
     expect(updated.resources).toEqual(big);

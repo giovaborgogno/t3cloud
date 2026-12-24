@@ -18,7 +18,7 @@ export function asSandboxUser(command: string, timeoutMs?: number) {
 
 export function asRoot(command: string, timeoutMs?: number) {
   const login = `${within(timeoutMs)}bash -l -c ${shellQuote(`umask 022\n${command}`)}`;
-  return `if [ "$(id -u)" = 0 ]; then exec env HOME=/root USER=root ${login}; else exec sudo -n -H ${login}; fi`;
+  return `if [ "$(id -u)" = 0 ]; then exec env -u NPM_CONFIG_PREFIX HOME=/root USER=root ${login}; else exec sudo -n -H ${login}; fi`;
 }
 
 const NODE_VERSION = "v24.24.0";

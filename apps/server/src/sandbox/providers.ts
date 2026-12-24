@@ -20,8 +20,13 @@ export const SDK_PROVIDERS: Readonly<Record<Exclude<SandboxProviderId, "e2b">, O
   daytona, freestyle, upstash, vercel, superserve, tenki, agent37, styne, maritime, instabox, buddy, docker,
 };
 
+const ROOTS_ON_THE_PAID_DISK: Partial<Record<SandboxProviderId, string>> = {
+  agent37: "/home/node/t3cloud",
+  instabox: "/data/t3cloud",
+};
+
 const entry = (id: SandboxProviderId): GateEntry => ({
-  label: SANDBOX_PROVIDERS[id].name, root: () => SANDBOX_ROOT, open: id === "e2b" ? e2b : bridge(id, SDK_PROVIDERS[id]),
+  label: SANDBOX_PROVIDERS[id].name, root: ROOTS_ON_THE_PAID_DISK[id] ?? SANDBOX_ROOT, open: id === "e2b" ? e2b : bridge(id, SDK_PROVIDERS[id]),
 });
 
 export const SANDBOX_ENTRIES = Object.fromEntries(SANDBOX_PROVIDER_IDS.map((id) => [id, entry(id)])) as Record<SandboxProviderId, GateEntry>;
