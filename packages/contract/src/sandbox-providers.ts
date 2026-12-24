@@ -111,7 +111,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     network: "wildcards",
     preview: "public",
     sleep: "disk",
-    tested: false,
+    tested: true,
     notes: ["Hobby stops at 4 vCPUs and 45 minutes per run, and Pro at 8 vCPUs and 24 hours. A longer run restarts from its disk."],
   },
   superserve: {

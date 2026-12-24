@@ -6,7 +6,7 @@
 | [Daytona](https://www.daytona.io) | `daytona` | 4 vCPUs, 8 GB | Exact names only | Private | Files | Tested | `DAYTONA_API_KEY` |
 | [Freestyle](https://www.freestyle.sh) | `freestyle` | 32 vCPUs, 64 GB, 5 fixed sizes | No | Public | Processes and files | Tested | `FREESTYLE_API_KEY` |
 | [Upstash Box](https://upstash.com/box) | `upstash` | 8 vCPUs, 16 GB, 3 fixed sizes | Exact names only | Public | Files | Tested | `UPSTASH_BOX_API_KEY` |
-| [Vercel Sandbox](https://vercel.com/sandbox) | `vercel` | 32 vCPUs, 64 GB, 5 fixed sizes | Yes, with wildcards | Public | Files | Experimental | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` |
+| [Vercel Sandbox](https://vercel.com/sandbox) | `vercel` | 32 vCPUs, 64 GB, 5 fixed sizes | Yes, with wildcards | Public | Files | Tested | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` |
 | [Superserve](https://www.superserve.ai) | `superserve` | 16 vCPUs, 64 GB | Yes, with wildcards | Private | Processes and files | Tested | `SUPERSERVE_API_KEY` |
 | [Luxor](https://luxor.ai) | `tenki` | 16 vCPUs, 64 GB | Yes, with wildcards | Public | Processes and files | Experimental | `TENKI_API_KEY` |
 | [boxd](https://boxd.sh) | `boxd` | 8 vCPUs, 32 GB, 4 fixed sizes | Yes, with wildcards | Public | Processes and files | Experimental | `BOXD_API_KEY` |

@@ -48,6 +48,38 @@ describe("the provider registry", () => {
     }
   });
 
+  test("removing a thread at Vercel deletes the snapshots of its sleeps, and a build keeps its own", async () => {
+    const real = globalThis.fetch;
+    const removed: string[] = [];
+    const now = Date.now();
+    const session = {
+      id: "session", memory: 4096, vcpus: 2, region: "iad1", timeout: 600_000, status: "running", requestedAt: now, createdAt: now, updatedAt: now, cwd: "/",
+    };
+    const saved = (id: string, status: string) => ({ id, status, sourceSessionId: "session", region: "iad1", sizeBytes: 1, createdAt: now, updatedAt: now });
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { method, url } = new Request(input, init);
+      const path = new URL(url).pathname.split("/v2/sandboxes/")[1]!;
+      if (method === "DELETE") removed.push(path);
+      if (path === "snapshots")
+        return Response.json({ snapshots: [saved("slept", "created"), saved("gone", "created"), saved("old", "deleted")], pagination: { count: 3, next: null } });
+      if (path === "snapshots/gone") return Response.json({ error: { code: "not_found", message: "gone" } }, { status: 404 });
+      if (path.startsWith("snapshots/")) return Response.json({ snapshot: saved(path.slice("snapshots/".length), "created") });
+      const sandbox = {
+        name: path, persistent: true, status: "running", createdAt: now, updatedAt: now, currentSessionId: "session", tags: { "sandbox-sdk": "1", t3cloud: path },
+      };
+      return Response.json({ sandbox, session, routes: [] });
+    }) as typeof fetch;
+    try {
+      const { sandboxes } = SDK_PROVIDERS.vercel(dummy, 600_000);
+      await sandboxes.destroy("thread");
+      expect(removed).toEqual(["snapshots/slept", "thread"]);
+      await sandboxes.destroy("build");
+      expect(removed.slice(2)).toEqual(["build"]);
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+
   test("Luxor sandboxes last an hour past the last time t3cloud looked", () => {
     const { lifetime, extendLife } = SDK_PROVIDERS.tenki(dummy, 600_000);
     expect(lifetime).toEqual({ timeoutMs: 60 * 60_000 });
