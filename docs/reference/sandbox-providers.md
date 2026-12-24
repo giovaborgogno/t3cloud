@@ -9,7 +9,6 @@
 | [Vercel Sandbox](https://vercel.com/sandbox) | `vercel` | 32 vCPUs, 64 GB, 5 fixed sizes | Yes, with wildcards | Public | Files | Tested | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` |
 | [Superserve](https://www.superserve.ai) | `superserve` | 16 vCPUs, 64 GB | Yes, with wildcards | Private | Processes and files | Tested | `SUPERSERVE_API_KEY` |
 | [Luxor](https://luxor.ai) | `tenki` | 16 vCPUs, 64 GB | Yes, with wildcards | Public | Processes and files | Experimental | `TENKI_API_KEY` |
-| [boxd](https://boxd.sh) | `boxd` | 8 vCPUs, 32 GB, 4 fixed sizes | Yes, with wildcards | Public | Processes and files | Experimental | `BOXD_API_KEY` |
 | [Agent37](https://www.agent37.com) | `agent37` | 4 vCPUs, 32 GB, 4 fixed sizes | No | Private | Processes and files | Experimental | `AGENT37_API_KEY` |
 | [Styne](https://styne.ai) | `styne` | 16 vCPUs, 32 GB, 4 fixed sizes | No | Private | Processes and files | Experimental | `STYNE_API_KEY` |
 | [Maritime](https://maritime.sh) | `maritime` | 16 vCPUs, 64 GB | No | Private | Files | Experimental | `MARITIME_API_KEY` |

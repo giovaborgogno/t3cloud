@@ -2,7 +2,7 @@
 
 t3cloud is a self-hosted server that adds cloud environments to [T3 Code](https://github.com/pingdotgg/t3code).
 Each thread runs in its own cloud sandbox, at [E2B](https://e2b.dev) or one of
-[13 other providers](docs/sandbox-providers.md). You can close your laptop while the agent works.
+[12 other providers](docs/sandbox-providers.md). You can close your laptop while the agent works.
 
 t3cloud is unofficial and independent of T3 Tools, Inc.
 

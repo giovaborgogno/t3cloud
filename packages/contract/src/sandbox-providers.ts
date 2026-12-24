@@ -1,6 +1,6 @@
 export const SANDBOX_PROVIDER_IDS = [
   "e2b", "daytona", "freestyle", "upstash", "vercel", "superserve", "tenki",
-  "boxd", "agent37", "styne", "maritime", "instabox", "buddy", "docker",
+  "agent37", "styne", "maritime", "instabox", "buddy", "docker",
 ] as const;
 
 export type SandboxProviderId = (typeof SANDBOX_PROVIDER_IDS)[number];
@@ -140,18 +140,6 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     sleep: "memory",
     tested: false,
     notes: ["Luxor was called Tenki before.", "Luxor pauses a sandbox an hour after t3cloud stops looking after it, and deletes a paused one when your workspace's pause retention ends."],
-  },
-  boxd: {
-    name: "boxd",
-    website: "https://boxd.sh",
-    keyUrl: "https://boxd.sh",
-    credentials: [key("API key", "BOXD_API_KEY")],
-    ...fixed([1, 4, 100], [2, 8, 100], [4, 16, 100], [8, 32, 100]),
-    network: "wildcards",
-    preview: "public",
-    sleep: "memory",
-    tested: false,
-    notes: [],
   },
   agent37: {
     name: "Agent37",

@@ -2,7 +2,6 @@ import { SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, type SandboxProviderId } from 
 import type { GateEntry } from "./gate.ts";
 import { SANDBOX_ROOT } from "./image.ts";
 import { agent37 } from "./sdk/agent37.ts";
-import { boxd } from "./sdk/boxd.ts";
 import { bridge, type OpenSdk } from "./sdk/bridge.ts";
 import { buddy } from "./sdk/buddy.ts";
 import { daytona } from "./sdk/daytona.ts";
@@ -18,7 +17,7 @@ import { upstash } from "./sdk/upstash.ts";
 import { vercel } from "./sdk/vercel.ts";
 
 export const SDK_PROVIDERS: Readonly<Record<Exclude<SandboxProviderId, "e2b">, OpenSdk>> = {
-  daytona, freestyle, upstash, vercel, superserve, tenki, boxd, agent37, styne, maritime, instabox, buddy, docker,
+  daytona, freestyle, upstash, vercel, superserve, tenki, agent37, styne, maritime, instabox, buddy, docker,
 };
 
 const entry = (id: SandboxProviderId): GateEntry => ({
