@@ -42,6 +42,9 @@ function kindOf(property: Property | undefined): string {
   return Array.isArray(property.type) ? (property.type.find((type) => type !== "null") ?? "string") : (property.type ?? "string");
 }
 
+const isNullable = (property: Property | undefined): boolean =>
+  property?.anyOf?.some(isNullable) ?? (Array.isArray(property?.type) ? property.type.includes("null") : property?.type === "null");
+
 export function inputFrom(op: Operation, parsed: Parsed, stdinJson: Record<string, unknown> | null) {
   const schema = inputSchemaOf(op.input) as { properties?: Record<string, Property> };
   const properties = schema.properties ?? {};
@@ -57,7 +60,7 @@ export function inputFrom(op: Operation, parsed: Parsed, stdinJson: Record<strin
     if (["json", "org", "url", "input", "help", "follow"].includes(flag)) continue;
     const name = flag.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
     if (!(name in properties)) throw new Error(`unknown option --${flag}`);
-    input[name] = value === true ? true : coerce(kindOf(properties[name]), value, name);
+    input[name] = value === true ? true : value === "null" && isNullable(properties[name]) ? null : coerce(kindOf(properties[name]), value, name);
   }
   return input;
 }

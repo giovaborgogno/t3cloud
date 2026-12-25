@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { normalizeRepositoryUrl } from "@t3cloud/contract";
+import { normalizeRepositoryUrl, SANDBOX_PROVIDERS } from "@t3cloud/contract";
 import type { AnyOperation, environmentsCreate, environmentsGet, environmentsUpdate, InputOf, OutputOf } from "@t3cloud/contract";
 import type { Handlers } from "../api/handlers.ts";
 import { diffLines } from "../core/diff.ts";
@@ -7,7 +7,7 @@ import type { Actor } from "../core/services.ts";
 
 type Environment = OutputOf<typeof environmentsGet>;
 type Recipe = Pick<Environment, "name" | "setupScript" | "repositories" | "network" | "variables">
-  & Partial<Pick<Environment, "providers" | "resources" | "idleMinutes">>;
+  & Partial<Pick<Environment, "providers" | "resources" | "idleMinutes" | "sandboxProvider">>;
 type Change = Partial<InputOf<typeof environmentsCreate>> & Partial<InputOf<typeof environmentsUpdate>>;
 
 const EMPTY: Recipe = { name: "", setupScript: "", repositories: [], network: { mode: "full", hosts: [], packageManagers: true }, variables: [] };
@@ -15,6 +15,7 @@ const HIDDEN = /^(value|apiKey)$/;
 const SIGNS = { added: "+", removed: "-", same: " " } as const;
 
 const plain = (value: unknown) => (typeof value === "string" && !/[\p{Cc}]/u.test(value) ? value : JSON.stringify(value));
+const hostName = (provider: Environment["sandboxProvider"] | undefined) => (provider ? SANDBOX_PROVIDERS[provider].name : provider === null ? "the default" : undefined);
 const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 function listChange(title: string, before: readonly string[], after: readonly string[]) {
@@ -67,6 +68,7 @@ function recipeChanges(before: Recipe, change: Change) {
       ...setting("Package registries allowed", before.network.packageManagers, network.packageManagers),
     ] : []),
     ...setting("Agents", before.providers, change.providers),
+    ...setting("Sandbox provider", hostName(before.sandboxProvider), hostName(change.sandboxProvider)),
     ...setting("Size", before.resources, change.resources),
     ...setting("Minutes before sleeping", before.idleMinutes, change.idleMinutes),
   ];

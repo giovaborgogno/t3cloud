@@ -53,8 +53,8 @@ function SandboxAccount() {
   return (
     <Card>
       <CardHeader
-        title="Sandbox provider"
-        description="Where your builds and threads run."
+        title="Sandbox providers"
+        description="Where your builds and threads run. Each environment can choose one, or follow the default."
         action={
           sandbox ? (
             sandbox.configured ? (
@@ -77,9 +77,9 @@ function SandboxAccount() {
                 <li key={provider.id} className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
                   <span className="mr-auto font-medium">{provider.name}</span>
                   {provider.active ? (
-                    <Status tone="success">In use</Status>
+                    <Status tone="success">Default</Status>
                   ) : (
-                    <Button size="sm" onClick={() => { setSaved(null); setSwitching(provider); }}>Use</Button>
+                    <Button size="sm" onClick={() => { setSaved(null); setSwitching(provider); }}>Make default</Button>
                   )}
                 </li>
               ))}
@@ -88,8 +88,8 @@ function SandboxAccount() {
           <div className="grid max-w-md gap-3 px-4 py-4">
             {sandbox.fromDeployment ? (
               <p className="text-[13px] text-muted-foreground">
-                This t3cloud runs sandboxes on an account its operator set up, so you don't need a key. Setting your own makes your
-                sandboxes run on it instead.
+                This t3cloud runs sandboxes on an account its operator set up, so you don't need a key. A key of your own for the
+                same provider replaces it, and a key for another provider lets your environments choose that one.
               </p>
             ) : null}
             <SandboxProviderForm providers={providers.data} onSaved={(provider) => setSaved(provider.name)} />
@@ -100,9 +100,9 @@ function SandboxAccount() {
       <ConfirmDialog
         open={switching !== null}
         onOpenChange={(open) => { if (!open) setSwitching(null); }}
-        title={`Run new threads on ${switching?.name}?`}
-        description="Every environment is built again there. Threads you already have stay where they are."
-        confirmLabel="Switch"
+        title={`Make ${switching?.name} the default?`}
+        description="Environments that follow the default are built again there. Threads you already have stay where they are."
+        confirmLabel="Make default"
         confirmVariant="primary"
         onConfirm={async () => switching && change.mutateAsync({ provider: switching.id })}
       />

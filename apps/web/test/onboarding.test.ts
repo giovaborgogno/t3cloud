@@ -4,7 +4,7 @@ import * as Schema from "effect/Schema";
 import { agents, isDefaultEnvironment, isFirstEnvironment, setupStage } from "../src/lib/onboarding.ts";
 
 const first: typeof EnvironmentSummary.Type = {
-  id: "env", name: "default", isDefault: true, threads: 0, awake: 0, repositories: [], build: null, createdAt: new Date().toISOString(),
+  id: "env", name: "default", isDefault: true, threads: 0, awake: 0, repositories: [], sandboxProvider: null, build: null, createdAt: new Date().toISOString(),
 };
 const build = (status: typeof BuildSummary.Type.status): typeof BuildSummary.Type => ({
   id: "build", number: 1, status, createdAt: first.createdAt, finishedAt: null, error: null,

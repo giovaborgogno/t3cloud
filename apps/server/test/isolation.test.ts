@@ -143,10 +143,13 @@ describe("the REST API keeps organizations apart", () => {
   });
 
   test("Bob cannot see or use Alice's sandbox provider key", async () => {
-    await alice.client.call(Ops.accountSetSandboxKey, { provider: "superserve", apiKey: "alice-superserve-key" });
+    await alice.client.call(Ops.accountSetSandboxKey, { provider: "superserve", apiKey: "alice-superserve-key", makeDefault: false });
     const bobs = await bob.client.call(Ops.accountSandboxProviders, {});
     expect(bobs.filter((provider) => provider.configured || provider.active)).toEqual([]);
     await refused(bob.client.call(Ops.accountUseSandboxProvider, { provider: "superserve" }), ["precondition_failed"]);
+    await refused(bob.client.call(Ops.environmentsUpdate, { id: "default", sandboxProvider: "superserve" }), ["precondition_failed"]);
+    await refused(bob.client.call(Ops.environmentsCreate, { name: "borrowed", sandboxProvider: "superserve" }), ["precondition_failed"]);
+    await refused(bob.client.call(Ops.environmentsUpdate, { id: aliceEnvironment.id, sandboxProvider: null }));
     const spoof = new T3CloudClient({ baseUrl: harness.url, bearer: bob.bearer, organizationId: aliceOrganization });
     await refused(spoof.call(Ops.accountSandboxProviders, {}), ["forbidden"]);
     await refused(spoof.call(Ops.accountUseSandboxProvider, { provider: "superserve" }), ["forbidden"]);

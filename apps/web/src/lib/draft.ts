@@ -1,7 +1,9 @@
 import {
   initialResources,
+  movedSize,
   type SandboxLimitsValue,
   type SandboxProviderId,
+  type SizeOffer,
   environmentsCreate,
   environmentsUpdate,
   Folder,
@@ -49,6 +51,7 @@ export interface Draft {
   readonly variables: readonly VariableDraft[];
   readonly providers: readonly ProviderKind[];
   readonly resources: { readonly cpus: number; readonly memoryGb: number; readonly diskGb: number };
+  readonly sandboxProvider: SandboxProviderId | null;
 }
 
 let counter = 0;
@@ -63,7 +66,12 @@ export function emptyDraft(limits: SandboxLimitsValue | null = null, provider?: 
     variables: [],
     providers: ["claudeAgent", "codex"],
     resources: initialResources(limits, provider),
+    sandboxProvider: null,
   };
+}
+
+export function moveDraft(draft: Draft, chosen: SandboxProviderId | null, offerOf: (chosen: SandboxProviderId | null) => SizeOffer): Draft {
+  return { ...draft, sandboxProvider: chosen, resources: movedSize(offerOf(draft.sandboxProvider), offerOf(chosen), draft.resources) };
 }
 
 export function draftFrom(environment: EnvironmentValue): Draft {
@@ -90,6 +98,7 @@ export function draftFrom(environment: EnvironmentValue): Draft {
     })),
     providers: [...environment.providers],
     resources: { ...environment.resources },
+    sandboxProvider: environment.sandboxProvider,
   };
 }
 
@@ -116,6 +125,7 @@ function recipe(draft: Draft) {
     ),
     providers: [...draft.providers],
     resources: { ...draft.resources },
+    sandboxProvider: draft.sandboxProvider,
   };
 }
 

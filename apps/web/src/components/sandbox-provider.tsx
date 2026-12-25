@@ -34,7 +34,7 @@ export function SandboxProviderForm({ providers, onSaved }: {
       className="grid gap-3 text-left"
       onSubmit={(event) => {
         event.preventDefault();
-        if (input && !save.isPending) save.mutate(input);
+        if (input && !save.isPending) save.mutate({ ...input, makeDefault: false });
       }}
     >
       <Field label="Provider" htmlFor="sandbox-provider">

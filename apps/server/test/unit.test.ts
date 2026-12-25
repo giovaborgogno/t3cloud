@@ -18,6 +18,7 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { patchSettings, readSparseSettings, sandboxSettings } from "../src/core/t3settings.ts";
 import { descriptor } from "../src/gateway/descriptor.ts";
 import { forT3Cloud } from "../src/gateway/providers.ts";
+import { describeChange } from "../src/mcp/changes.ts";
 import { MasterKeyMissing, Vault } from "../src/vault/vault.ts";
 
 describe("vault", () => {
@@ -366,4 +367,15 @@ describe("T3 Code settings", () => {
   test("t3cloud names a T3 release, so a nightly client does not ask to update it every day", () => {
     expect(descriptor(readConfig({})).serverVersion).toMatch(/^\d+\.\d+\.\d+$/);
   });
+});
+
+test("an agent that moves an environment to another provider asks with the names of both", async () => {
+  const update = operations.find(({ id }) => id === "environments.update")!;
+  const asked = (before: string | null, after: string | null) => {
+    const handlers = { "environments.get": async () => ({ name: "app", setupScript: "", sandboxProvider: before }) };
+    return describeChange(handlers as never, {} as never, update, { id: "app", sandboxProvider: after });
+  };
+  expect(await asked(null, "daytona")).toBe("Change the environment app?\n\nSandbox provider: the default → Daytona");
+  expect(await asked("upstash", null)).toBe("Change the environment app?\n\nSandbox provider: Upstash Box → the default");
+  expect(await asked("e2b", "e2b")).toContain("Nothing in it changes");
 });
