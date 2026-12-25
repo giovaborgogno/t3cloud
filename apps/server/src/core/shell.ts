@@ -1,4 +1,4 @@
-import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2PendingBackgroundTask, OrchestrationV2PendingRuntimeRequestSummary } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
@@ -44,7 +44,7 @@ const KEPT_THREAD_FIELDS = [
   "pullRequests",
 ] as const;
 
-export function storableShell(shell: Record<string, unknown>) {
+export function storableShell(shell: Record<string, unknown>, keepsProcesses: boolean) {
   const kept: Record<string, unknown> = {};
   for (const field of KEPT_THREAD_FIELDS) if (field in shell) kept[field] = shell[field];
   return {
@@ -52,7 +52,7 @@ export function storableShell(shell: Record<string, unknown>) {
     activeProviderThreadId: null,
     latestRunId: null,
     activeRunId: null,
-    pendingRuntimeRequest: null,
+    pendingRuntimeRequest: keepsProcesses && waitsForPerson(shell) ? summaryOf(shell.pendingRuntimeRequest as PendingRequest) : null,
     latestVisibleMessage: null,
     status: shell.activeRunId ? "idle" : (shell.status ?? "idle"),
   };
@@ -64,6 +64,17 @@ export const waitsForBackgroundWork = ({ pendingBackgroundTasks }: { readonly pe
   ((pendingBackgroundTasks ?? []) as readonly BackgroundTask[]).some(
     ({ kind, awaited }) => awaited === true || kind === "subagent" || kind === "background_task",
   );
+
+type PendingRequest = OrchestrationV2PendingRuntimeRequestSummary;
+
+const ANSWERED_INSIDE_THE_SANDBOX: readonly PendingRequest["kind"][] = ["user_input", "command", "file-read", "file-change", "permission"];
+
+const summaryOf = ({ id, kind, createdAt, blocking, userOnly }: PendingRequest) => ({ id, kind, createdAt, blocking, ...(userOnly && { userOnly }) });
+
+export function waitsForPerson(shell: { readonly pendingRuntimeRequest?: unknown; readonly runningSubagentCount?: unknown }) {
+  const request = shell.pendingRuntimeRequest as PendingRequest | null | undefined;
+  return Boolean(request?.blocking) && ANSWERED_INSIDE_THE_SANDBOX.includes(request!.kind) && !shell.runningSubagentCount;
+}
 
 export class ShellHub {
   readonly configuration = Effect.runSync(PubSub.unbounded<{ organizationId: string; userId?: string; settings?: true }>());

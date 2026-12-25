@@ -15,6 +15,11 @@ It saves the result as a snapshot. New threads use the latest successful build a
 the sandbox. A thread is not idle while its agent works, or waits for subagents or a command it
 runs in the background. A development server left running does not keep it awake. Its files and history are there when you resume.
 
+A thread that needs your approval or your answer also goes idle, if no subagent is still working. T3 Code keeps
+showing that it needs you, and the agent continues when you answer. This works with the providers whose
+sandboxes keep their processes: E2B, Freestyle, Superserve, Luxor, Agent37, Styne, Instabox and Docker. With the others,
+and while a tool outside the sandbox waits for your answer, the thread stays awake until you answer.
+
 With no repositories, the environment appears in T3 Code as one project with an
 empty Git repository. With repositories, each gets its own project. Choose
 **New environment** to add another environment on the same T3 Code connection.
