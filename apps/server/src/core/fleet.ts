@@ -30,7 +30,7 @@ import { allowOut } from "./network.ts";
 import { environmentFolders, publishProjects } from "./projects.ts";
 import { toJson } from "./t3codec.ts";
 import type { Services } from "./services.ts";
-import { storableShell, type ShellHub } from "./shell.ts";
+import { storableShell, waitsForBackgroundWork, type ShellHub } from "./shell.ts";
 import { threadToolsServer } from "../mcp/thread-token.ts";
 import { T3Settings, changesMcpServers, sandboxSettings } from "./t3settings.ts";
 
@@ -128,6 +128,7 @@ interface Awake extends Connected {
   lastActivity: number;
   lastKeepAlive: number;
   activeRun: boolean;
+  backgroundWork: boolean;
   shell: Record<string, unknown> | null;
   stored: string | null;
 }
@@ -1377,6 +1378,7 @@ export class Fleet {
       lastActivity: Date.now(),
       lastKeepAlive: Date.now(),
       activeRun: false,
+      backgroundWork: false,
       shell: connected.thread.shell,
       stored: null,
     };
@@ -1418,6 +1420,7 @@ export class Fleet {
     if (!thread) return;
     awake.lastActivity = Date.now();
     awake.activeRun = Boolean(thread.activeRunId);
+    awake.backgroundWork = waitsForBackgroundWork(thread);
     if (String(thread.projectId) !== awake.thread.projectId) return;
     const title = typeof thread.title === "string" ? thread.title : "New thread";
     const archived = thread.archivedAt !== null && thread.archivedAt !== undefined;
@@ -1625,7 +1628,7 @@ export class Fleet {
       const found = known.get(awake.sandboxId);
       if (!found) return;
       const { sandbox: row, idleMs } = found;
-      if (awake.activeRun) awake.lastActivity = now;
+      if (awake.activeRun || awake.backgroundWork) awake.lastActivity = now;
       if (now - awake.lastActivity > idleMs) {
         if (this.transitions.busy(awake.threadId)) return;
         await this.sleep(awake.threadId).catch((error) => console.error("[t3cloud] sleep failed", error));

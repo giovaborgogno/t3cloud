@@ -170,3 +170,20 @@ test("T3CLOUD_PREWARM=0 turns it off", async () => {
   Object.assign(config, { prewarm: true });
   expect(warm().size).toBe(0);
 });
+
+test("an idle thread stays awake while its background work runs, and sleeps with only a server left running", async () => {
+  const { threadId } = await launch();
+  const { fleet } = harness.t3cloud;
+  const idleWith = async (task: object) => {
+    const awake = fleet["awake"].get(threadId)!;
+    const thread = { ...awake.shell, id: threadId, projectId, title: "Busy", archivedAt: null, activeRunId: null, pendingBackgroundTasks: [task] };
+    await fleet["applyShell"](awake, { kind: "thread.updated", thread });
+    awake.lastActivity = 0;
+    await fleet["sweep"]();
+    return (await sql()`select state from sandbox where thread_id = ${threadId}`)[0].state as string;
+  };
+  await until(async () => fleet["awake"].get(threadId)!.activeRun, (active) => !active);
+  expect(await idleWith({ taskId: "child", kind: "subagent" })).toBe("awake");
+  expect(await idleWith({ taskId: "tests", kind: "command", awaited: true })).toBe("awake");
+  await until(() => idleWith({ taskId: "server", kind: "command" }), (state) => state === "asleep");
+}, 90_000);

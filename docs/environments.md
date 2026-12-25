@@ -12,7 +12,8 @@ hosts automatically. Package registry access is optional. Not every
 Click **Save and rebuild**. t3cloud clones the repositories and runs the setup script.
 It saves the result as a snapshot. New threads use the latest successful build and
 [start with the newest commits](#how-a-thread-starts). Existing threads keep their sandboxes. When a thread goes idle, t3cloud pauses
-the sandbox. Its files and history are there when you resume.
+the sandbox. A thread is not idle while its agent works, or waits for subagents or a command it
+runs in the background. A development server left running does not keep it awake. Its files and history are there when you resume.
 
 With no repositories, the environment appears in T3 Code as one project with an
 empty Git repository. With repositories, each gets its own project. Choose
