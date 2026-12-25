@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  disksOf, fixedSizes, initialResources, networkProblem, offeredSize, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, shapesOf, sizeProblem,
+  disksOf, fixedSizes, initialResources, movedSize, networkProblem, offeredSize, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, shapesOf, sizeProblem,
   withShape, type SandboxProviderId,
 } from "@t3cloud/contract";
 import { readConfig } from "../src/config.ts";
@@ -252,6 +252,15 @@ describe("sizes", () => {
     const limits = { cpus: 4, memoryGb: 8, diskGb: 10 };
     expect(offeredSize("daytona", limits, { cpus: 4, memoryGb: 8, diskGb: 10 })).toEqual({ cpus: 4, memoryGb: 8, diskGb: 10 });
     expect(offeredSize("daytona", limits, { cpus: 8, memoryGb: 16, diskGb: 25 })).toEqual(limits);
+  });
+
+  test("moving to any provider gives a size its account may run", () => {
+    const small = { cpus: 4, memoryGb: 8, diskGb: 25 };
+    const from = { provider: "e2b", limits: small } as const;
+    for (const provider of SANDBOX_PROVIDER_IDS)
+      for (const limits of [null, small])
+        for (const size of [initialResources(small, "e2b"), { cpus: 32, memoryGb: 128, diskGb: 256 }, { cpus: 1, memoryGb: 1, diskGb: 5 }])
+          expect(sizeProblem(limits ?? SANDBOX_PROVIDERS[provider].limits, movedSize(from, { provider, limits }, size), provider)).toBeNull();
   });
 
   test("a refusal names the provider and the sizes to pick from", () => {

@@ -17,6 +17,7 @@ import {
   RepositoryInput,
   Resources,
   SandboxProvider,
+  SandboxProviderChoice,
   SandboxProviderOut,
   SetupScript,
   Thread,
@@ -30,7 +31,7 @@ export const accountGet = operation({
   id: "account.get",
   summary: "Show who you are signed in as and your organization",
   description:
-    "Returns the signed-in person, the organization the call acts on, which sandbox provider is in use and whether it has a key, and the largest sandbox that account may run.",
+    "Returns the signed-in person, the organization the call acts on, which sandbox provider is the default and whether it has a key, and the largest sandbox that account may run.",
   method: "GET",
   path: "/account",
   input: Schema.Struct({}),
@@ -46,7 +47,7 @@ export const accountSetSandboxKey = operation({
   id: "account.setSandboxKey",
   summary: "Set the sandbox provider key that sandboxes run on",
   description:
-    "Stores the organization's key for a sandbox provider, encrypted, and starts using that provider. New builds and threads run on it; existing threads stay where they are. The key is checked with the provider before it is saved and can never be read back. The provider defaults to e2b. Vercel also needs teamId and projectId, and Buddy needs workspace.",
+    "Stores the organization's key for a sandbox provider, encrypted, and makes that provider the default, where every environment that doesn't choose its own runs. With makeDefault false it keeps the current default and only makes the provider available to environments; the first key is always the default. Existing threads stay where they are. The key is checked with the provider before it is saved and can never be read back. The provider defaults to e2b. Vercel also needs teamId and projectId, and Buddy needs workspace.",
   method: "POST",
   path: "/account/sandbox-key",
   input: Schema.Struct({
@@ -55,6 +56,7 @@ export const accountSetSandboxKey = operation({
     teamId: Schema.optionalKey(AccountPart),
     projectId: Schema.optionalKey(AccountPart),
     workspace: Schema.optionalKey(AccountPart),
+    makeDefault: Schema.optionalKey(Schema.Boolean),
   }),
   output: Ok,
   permission: "organization:admin",
@@ -65,7 +67,7 @@ export const accountSetSandboxKey = operation({
 export const accountSandboxProviders = operation({
   id: "account.sandboxProviders",
   summary: "List the sandbox providers t3cloud can use",
-  description: "Lists every sandbox provider with what it needs, the sizes it offers, what it cannot do, and which one your organization uses.",
+  description: "Lists every sandbox provider with what it needs, the sizes it offers, what it cannot do, whether your organization has a key for it and which one is the default.",
   method: "GET",
   path: "/account/sandbox-providers",
   input: Schema.Struct({}),
@@ -77,9 +79,9 @@ export const accountSandboxProviders = operation({
 
 export const accountUseSandboxProvider = operation({
   id: "account.useSandboxProvider",
-  summary: "Switch to another sandbox provider that already has a key",
+  summary: "Make a sandbox provider that already has a key the default",
   description:
-    "New builds and threads run on this provider from now on, and every environment is built again there. Existing threads stay on the provider they started on.",
+    "Every environment that doesn't choose its own provider is built again on this one, and its new threads run there. Existing threads stay on the provider they started on.",
   method: "POST",
   path: "/account/sandbox-provider",
   input: Schema.Struct({ provider: SandboxProvider }),
@@ -209,13 +211,14 @@ const EnvironmentFields = {
   variables: Schema.optionalKey(Schema.Array(VariableInput).check(Schema.isMaxLength(200))),
   idleMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))),
   resources: Schema.optionalKey(Resources),
+  sandboxProvider: Schema.optionalKey(SandboxProviderChoice),
 };
 
 export const environmentsCreate = operation({
   id: "environments.create",
   summary: "Create an environment and start its first build",
   description:
-    "Creates an environment from a recipe: repositories (zero or more), network, setup script, variables and secrets, and agent providers. Only the name is required. The first build starts at once; poll builds.get to follow it.",
+    "Creates an environment from a recipe: repositories (zero or more), network, setup script, variables and secrets, agent providers, and the sandbox provider it runs on. Only the name is required. The first build starts at once; poll builds.get to follow it.",
   method: "POST",
   path: "/environments",
   input: Schema.Struct({ name: Name, ...EnvironmentFields }),
@@ -229,7 +232,7 @@ export const environmentsUpdate = operation({
   id: "environments.update",
   summary: "Change an environment and rebuild it",
   description:
-    "Changes any part of an environment's recipe. Fields left out keep their value. A secret sent without a value keeps its stored value. Changing the recipe starts a new build; threads that already exist keep their sandbox.",
+    "Changes any part of an environment's recipe. Fields left out keep their value. A secret sent without a value keeps its stored value. Changing the recipe starts a new build; threads that already exist keep their sandbox. Changing the sandbox provider without a size picks the nearest size the new one offers.",
   method: "PATCH",
   path: "/environments/{id}",
   input: Schema.Struct({ id: Id, name: Schema.optionalKey(Name), ...EnvironmentFields }),

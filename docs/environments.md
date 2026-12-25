@@ -97,6 +97,12 @@ from the sandbox to t3cloud without passing through the agent’s messages.
 Sandboxes need to reach t3cloud for this. If it runs on localhost with cloud sandboxes, the
 agent doesn’t get these tools.
 
+## Sandbox provider
+
+An environment runs at your default [sandbox provider](sandbox-providers.md). Choose another one
+you have a key for in **Sandbox provider**. The next build runs there, and so do the threads
+that start from it. Threads you already have stay where they are.
+
 ## Sandbox size
 
 Choose **Sandbox size** before building. New environments default to 4 vCPUs,

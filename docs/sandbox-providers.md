@@ -5,12 +5,16 @@ Every build and every thread runs in a sandbox at a provider you choose. The
 
 ## Choose one
 
-Choose a provider during setup or in **Settings → Sandbox provider** and enter its API key.
-t3cloud checks the key with the provider and stores it encrypted. You can save a key for
-several providers and use one at a time.
+Choose a provider during setup or in **Settings → Sandbox providers** and enter its API key.
+t3cloud checks the key with the provider and stores it encrypted.
 
-When you switch, t3cloud builds every environment again at the new provider. Existing
-threads stay where they started, so keep the old account and key while you need them.
+You can save a key for several providers. The first one is the default, and **Make default**
+in Settings changes it. An environment follows the default unless you choose another provider
+in its **Sandbox provider** section, so different environments can run at different providers.
+
+When an environment's provider changes, t3cloud builds it again there. When the default
+changes, that happens to every environment that follows it. Existing threads stay where they
+started, so keep the old account and key while you need them.
 
 You can replace a key with a newer one of the same account at any time. With a key of another
 account at the same provider, older threads can't open until you set a key of their account
@@ -28,15 +32,21 @@ From the command line:
 
 ```sh
 bun run t3cloud account sandbox-providers
-bun run t3cloud account set-sandbox-key --provider daytona
+bun run t3cloud account set-sandbox-key --provider daytona --make-default false
 bun run t3cloud account use-sandbox-provider e2b
+bun run t3cloud environments update my-app --sandbox-provider daytona
+bun run t3cloud environments update my-app --sandbox-provider null
 ```
+
+Without `--make-default false`, the provider of a new key becomes the default. `null` makes
+the environment follow the default again.
 
 ## What changes between providers
 
 - **Size.** Your plan at the provider can stop below the largest size in the comparison. If
   an environment asks for a size your account doesn’t have, the build log says which size
-  t3cloud used instead.
+  t3cloud used instead. When you move an environment to another provider, its size changes to
+  the nearest one offered there.
 - **Disk.** Most providers let you choose it. Upstash, Vercel, Styne and Buddy give one disk
   with each size. Some charge for the disk while a thread sleeps, so check the price before
   you choose a large one.
@@ -54,11 +64,13 @@ makes t3cloud prepare it again. The previous image stays at the provider until y
 
 With closed sign-up, the server can bring its own account. Set `T3CLOUD_SANDBOX` to the
 provider’s ID and set the variables in the [comparison](reference/sandbox-providers.md).
-Organizations with their own key use that key instead. With open sign-up each person
+An organization's own key replaces it at the same provider. A key for another provider is there
+for environments to choose, or to make the default. With open sign-up each person
 supplies a key.
 
-If you change `T3CLOUD_SANDBOX` later, t3cloud builds the environments again at the new
-provider when it restarts. Keep the old provider's variables set while threads still run there.
+If you change `T3CLOUD_SANDBOX` later, t3cloud builds the environments that follow the default
+again at the new provider when it restarts. An environment can choose only the provider in
+`T3CLOUD_SANDBOX` or one the organization has a key for. Keep the old provider's variables set while threads still run there.
 
 ## Docker
 

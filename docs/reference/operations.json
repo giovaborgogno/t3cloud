@@ -2,7 +2,7 @@
   {
     "id": "account.get",
     "summary": "Show who you are signed in as and your organization",
-    "description": "Returns the signed-in person, the organization the call acts on, which sandbox provider is in use and whether it has a key, and the largest sandbox that account may run.",
+    "description": "Returns the signed-in person, the organization the call acts on, which sandbox provider is the default and whether it has a key, and the largest sandbox that account may run.",
     "method": "GET",
     "path": "/t3cloud/v1/account",
     "permission": "organization:read",
@@ -142,7 +142,7 @@
   {
     "id": "account.setSandboxKey",
     "summary": "Set the sandbox provider key that sandboxes run on",
-    "description": "Stores the organization's key for a sandbox provider, encrypted, and starts using that provider. New builds and threads run on it; existing threads stay where they are. The key is checked with the provider before it is saved and can never be read back. The provider defaults to e2b. Vercel also needs teamId and projectId, and Buddy needs workspace.",
+    "description": "Stores the organization's key for a sandbox provider, encrypted, and makes that provider the default, where every environment that doesn't choose its own runs. With makeDefault false it keeps the current default and only makes the provider available to environments; the first key is always the default. Existing threads stay where they are. The key is checked with the provider before it is saved and can never be read back. The provider defaults to e2b. Vercel also needs teamId and projectId, and Buddy needs workspace.",
     "method": "POST",
     "path": "/t3cloud/v1/account/sandbox-key",
     "permission": "organization:admin",
@@ -189,6 +189,9 @@
         },
         "workspace": {
           "type": "string"
+        },
+        "makeDefault": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -216,7 +219,7 @@
   {
     "id": "account.sandboxProviders",
     "summary": "List the sandbox providers t3cloud can use",
-    "description": "Lists every sandbox provider with what it needs, the sizes it offers, what it cannot do, and which one your organization uses.",
+    "description": "Lists every sandbox provider with what it needs, the sizes it offers, what it cannot do, whether your organization has a key for it and which one is the default.",
     "method": "GET",
     "path": "/t3cloud/v1/account/sandbox-providers",
     "permission": "organization:read",
@@ -295,11 +298,45 @@
           },
           "active": {
             "type": "boolean",
-            "description": "Whether new builds and threads run here."
+            "description": "Whether this is the default, where environments that don't choose a provider run."
           },
           "tested": {
             "type": "boolean",
             "description": "False when nobody has run t3cloud on this provider's real service yet."
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "cpus": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "memoryGb": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "diskGb": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "cpus",
+                  "memoryGb",
+                  "diskGb"
+                ],
+                "additionalProperties": true,
+                "description": "The largest sandbox the organization's account at the sandbox provider may run, as far as the provider reports it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "largest": {
             "type": "object",
@@ -406,6 +443,7 @@
           "configured",
           "active",
           "tested",
+          "limits",
           "largest",
           "sizes",
           "network",
@@ -419,8 +457,8 @@
   },
   {
     "id": "account.useSandboxProvider",
-    "summary": "Switch to another sandbox provider that already has a key",
-    "description": "New builds and threads run on this provider from now on, and every environment is built again there. Existing threads stay on the provider they started on.",
+    "summary": "Make a sandbox provider that already has a key the default",
+    "description": "Every environment that doesn't choose its own provider is built again on this one, and its new threads run there. Existing threads stay on the provider they started on.",
     "method": "POST",
     "path": "/t3cloud/v1/account/sandbox-provider",
     "permission": "organization:admin",
@@ -843,6 +881,32 @@
               "additionalProperties": true
             }
           },
+          "sandboxProvider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "e2b",
+                  "daytona",
+                  "freestyle",
+                  "upstash",
+                  "vercel",
+                  "superserve",
+                  "tenki",
+                  "agent37",
+                  "styne",
+                  "maritime",
+                  "instabox",
+                  "buddy",
+                  "docker"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sandbox provider this environment's builds and new threads run on, or null to follow the organization's default."
+          },
           "build": {
             "anyOf": [
               {
@@ -925,6 +989,7 @@
           "id",
           "name",
           "repositories",
+          "sandboxProvider",
           "build",
           "threads",
           "awake",
@@ -1014,6 +1079,32 @@
             ],
             "additionalProperties": true
           }
+        },
+        "sandboxProvider": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "e2b",
+                "daytona",
+                "freestyle",
+                "upstash",
+                "vercel",
+                "superserve",
+                "tenki",
+                "agent37",
+                "styne",
+                "maritime",
+                "instabox",
+                "buddy",
+                "docker"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sandbox provider this environment's builds and new threads run on, or null to follow the organization's default."
         },
         "build": {
           "anyOf": [
@@ -1194,7 +1285,7 @@
             "diskGb"
           ],
           "additionalProperties": true,
-          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused."
+          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the environment's sandbox provider allows (account.sandboxProviders lists the limits of each); a larger size is refused."
         },
         "readyBuild": {
           "anyOf": [
@@ -1265,6 +1356,7 @@
         "id",
         "name",
         "repositories",
+        "sandboxProvider",
         "build",
         "threads",
         "awake",
@@ -1283,7 +1375,7 @@
   {
     "id": "environments.create",
     "summary": "Create an environment and start its first build",
-    "description": "Creates an environment from a recipe: repositories (zero or more), network, setup script, variables and secrets, and agent providers. Only the name is required. The first build starts at once; poll builds.get to follow it.",
+    "description": "Creates an environment from a recipe: repositories (zero or more), network, setup script, variables and secrets, agent providers, and the sandbox provider it runs on. Only the name is required. The first build starts at once; poll builds.get to follow it.",
     "method": "POST",
     "path": "/t3cloud/v1/environments",
     "permission": "organization:write",
@@ -1429,7 +1521,33 @@
             "diskGb"
           ],
           "additionalProperties": true,
-          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused."
+          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the environment's sandbox provider allows (account.sandboxProviders lists the limits of each); a larger size is refused."
+        },
+        "sandboxProvider": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "e2b",
+                "daytona",
+                "freestyle",
+                "upstash",
+                "vercel",
+                "superserve",
+                "tenki",
+                "agent37",
+                "styne",
+                "maritime",
+                "instabox",
+                "buddy",
+                "docker"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sandbox provider this environment's builds and new threads run on, or null to follow the organization's default."
         }
       },
       "required": [
@@ -1487,6 +1605,32 @@
             ],
             "additionalProperties": true
           }
+        },
+        "sandboxProvider": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "e2b",
+                "daytona",
+                "freestyle",
+                "upstash",
+                "vercel",
+                "superserve",
+                "tenki",
+                "agent37",
+                "styne",
+                "maritime",
+                "instabox",
+                "buddy",
+                "docker"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sandbox provider this environment's builds and new threads run on, or null to follow the organization's default."
         },
         "build": {
           "anyOf": [
@@ -1667,7 +1811,7 @@
             "diskGb"
           ],
           "additionalProperties": true,
-          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused."
+          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the environment's sandbox provider allows (account.sandboxProviders lists the limits of each); a larger size is refused."
         },
         "readyBuild": {
           "anyOf": [
@@ -1738,6 +1882,7 @@
         "id",
         "name",
         "repositories",
+        "sandboxProvider",
         "build",
         "threads",
         "awake",
@@ -1756,7 +1901,7 @@
   {
     "id": "environments.update",
     "summary": "Change an environment and rebuild it",
-    "description": "Changes any part of an environment's recipe. Fields left out keep their value. A secret sent without a value keeps its stored value. Changing the recipe starts a new build; threads that already exist keep their sandbox.",
+    "description": "Changes any part of an environment's recipe. Fields left out keep their value. A secret sent without a value keeps its stored value. Changing the recipe starts a new build; threads that already exist keep their sandbox. Changing the sandbox provider without a size picks the nearest size the new one offers.",
     "method": "PATCH",
     "path": "/t3cloud/v1/environments/{id}",
     "permission": "organization:write",
@@ -1909,7 +2054,33 @@
             "diskGb"
           ],
           "additionalProperties": true,
-          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused."
+          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the environment's sandbox provider allows (account.sandboxProviders lists the limits of each); a larger size is refused."
+        },
+        "sandboxProvider": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "e2b",
+                "daytona",
+                "freestyle",
+                "upstash",
+                "vercel",
+                "superserve",
+                "tenki",
+                "agent37",
+                "styne",
+                "maritime",
+                "instabox",
+                "buddy",
+                "docker"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sandbox provider this environment's builds and new threads run on, or null to follow the organization's default."
         }
       },
       "required": [
@@ -1967,6 +2138,32 @@
             ],
             "additionalProperties": true
           }
+        },
+        "sandboxProvider": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "e2b",
+                "daytona",
+                "freestyle",
+                "upstash",
+                "vercel",
+                "superserve",
+                "tenki",
+                "agent37",
+                "styne",
+                "maritime",
+                "instabox",
+                "buddy",
+                "docker"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sandbox provider this environment's builds and new threads run on, or null to follow the organization's default."
         },
         "build": {
           "anyOf": [
@@ -2147,7 +2344,7 @@
             "diskGb"
           ],
           "additionalProperties": true,
-          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused."
+          "description": "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the environment's sandbox provider allows (account.sandboxProviders lists the limits of each); a larger size is refused."
         },
         "readyBuild": {
           "anyOf": [
@@ -2218,6 +2415,7 @@
         "id",
         "name",
         "repositories",
+        "sandboxProvider",
         "build",
         "threads",
         "awake",

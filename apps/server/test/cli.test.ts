@@ -62,6 +62,19 @@ describe("t3cloud CLI", () => {
     expect(got.variables).toEqual([{ name: "A", value: "1", secret: false }]);
   });
 
+  test("an environment can choose a sandbox provider and go back to the default", async () => {
+    const env = { T3CLOUD_API_KEY: apiKey };
+    const run = async (...args: string[]) => {
+      const result = await t3cloud(args, env);
+      expect(result.stderr).toBe("");
+      return JSON.parse(result.stdout);
+    };
+    await run("account", "set-sandbox-key", "--api-key", "daytona-key", "--provider", "daytona", "--make-default", "false");
+    expect((await run("environments", "create", "chooser", "--sandbox-provider", "daytona")).sandboxProvider).toBe("daytona");
+    expect((await run("environments", "update", "chooser", "--sandbox-provider", "null")).sandboxProvider).toBeNull();
+    await run("environments", "delete", "chooser");
+  }, 30_000);
+
   test("errors map to exit codes and JSON on stderr", async () => {
     const env = { T3CLOUD_API_KEY: apiKey };
     const missing = await t3cloud(["environments", "get", "nope"], env);

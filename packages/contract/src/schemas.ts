@@ -122,11 +122,18 @@ export const SetupScript = Schema.String.check(
   Schema.isMaxLength(65_536, { message: "is at most 64 KB" }),
 );
 
+export const SandboxProvider = Schema.Literals(SANDBOX_PROVIDER_IDS);
+
+export const SandboxProviderChoice = Schema.NullOr(SandboxProvider).annotate({
+  description: "The sandbox provider this environment's builds and new threads run on, or null to follow the organization's default.",
+});
+
 export const EnvironmentSummary = Schema.Struct({
   id: Id,
   isDefault: Schema.optionalKey(Schema.Boolean),
   name: Schema.String,
   repositories: Schema.Array(Repository),
+  sandboxProvider: SandboxProviderChoice,
   build: Schema.NullOr(BuildSummary),
   threads: Schema.Int,
   awake: Schema.Int,
@@ -139,7 +146,7 @@ export const Resources = Schema.Struct({
   diskGb: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 256 })),
 }).annotate({
   description:
-    "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the organization's sandbox provider allows (account.get lists its limits); a larger size is refused.",
+    "What each sandbox of the environment gets: vCPUs, memory and free disk. The sizes offered depend on what the environment's sandbox provider allows (account.sandboxProviders lists the limits of each); a larger size is refused.",
 });
 
 export const Environment = Schema.Struct({
@@ -197,8 +204,6 @@ export const ApiKey = Schema.Struct({
   createdAt: Timestamp,
 });
 
-export const SandboxProvider = Schema.Literals(SANDBOX_PROVIDER_IDS);
-
 const SandboxSizeOut = Schema.Struct({ cpus: Schema.Int, memoryGb: Schema.Int, diskGb: Schema.Int });
 
 export const SandboxProviderOut = Schema.Struct({
@@ -208,8 +213,9 @@ export const SandboxProviderOut = Schema.Struct({
   keyUrl: Schema.NullOr(Schema.String),
   credentials: Schema.Array(Schema.Struct({ name: Schema.String, label: Schema.String })),
   configured: Schema.Boolean.annotate({ description: "Whether this organization can run sandboxes here without giving a key." }),
-  active: Schema.Boolean.annotate({ description: "Whether new builds and threads run here." }),
+  active: Schema.Boolean.annotate({ description: "Whether this is the default, where environments that don't choose a provider run." }),
   tested: Schema.Boolean.annotate({ description: "False when nobody has run t3cloud on this provider's real service yet." }),
+  limits: Schema.NullOr(SandboxLimits),
   largest: SandboxSizeOut.annotate({ description: "The largest sandbox the provider offers on any plan." }),
   sizes: Schema.NullOr(Schema.Array(SandboxSizeOut)).annotate({ description: "The only sizes it offers, or null when vCPUs, memory and disk are chosen separately." }),
   network: Schema.Literals(["wildcards", "names", "open"]).annotate({
