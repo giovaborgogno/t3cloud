@@ -10,7 +10,7 @@ import { imageName } from "../src/sandbox/image.ts";
 import { limitFrom } from "../src/sandbox/sdk/e2b.ts";
 import { cpuChoices, diskChoices, initialResources, memoryChoices, sizeProblem } from "@t3cloud/contract";
 import { projectIdFromPath } from "../src/core/projects.ts";
-import { storableShell, waitsForBackgroundWork } from "../src/core/shell.ts";
+import { storableShell, waitsForBackgroundWork, waitsForPerson } from "../src/core/shell.ts";
 import { modelProviders, normalizedPath, safePath } from "../src/gateway/rpc.ts";
 import { createT3Cloud, listenAddress } from "../src/server.ts";
 import { readConfig } from "../src/config.ts";
@@ -293,11 +293,29 @@ describe("thread shells", () => {
       goal: "private goal",
       tags: ["x"],
       createdAt: "2026-01-01T00:00:00.000Z",
-    }) as Record<string, unknown>;
+    }, true) as Record<string, unknown>;
     expect(JSON.stringify(stored)).not.toContain("private");
     expect(stored.title).toBeUndefined();
     expect(stored.latestVisibleMessage).toBeNull();
     expect(stored.activeRunId).toBeNull();
+  });
+
+  test("a thread waits for the person only when nothing else goes on and the answer stays in its sandbox", () => {
+    const asks = (request: object, rest: object = {}) =>
+      waitsForPerson({ pendingRuntimeRequest: { id: "r", kind: "user_input", createdAt: "2026-01-01T00:00:00.000Z", blocking: true, ...request }, ...rest });
+    expect(asks({})).toBe(true);
+    expect(asks({ kind: "command" })).toBe(true);
+    expect(asks({}, { runningSubagentCount: 1 })).toBe(false);
+    expect(asks({ blocking: false })).toBe(false);
+    expect(asks({ kind: "mcp-elicitation" })).toBe(false);
+    expect(waitsForPerson({ pendingRuntimeRequest: null })).toBe(false);
+  });
+
+  test("a stored thread still asks for its answer where sleep keeps the agent, without the question", () => {
+    const request = { id: "r", kind: "user_input", createdAt: "2026-01-01T00:00:00.000Z", blocking: true };
+    const thread = { id: "t", activeRunId: "run", pendingRuntimeRequest: { ...request, prompt: "private" } };
+    expect(storableShell(thread, true).pendingRuntimeRequest).toEqual(request as never);
+    expect(storableShell(thread, false).pendingRuntimeRequest).toBeNull();
   });
 
   test("a thread waits for its subagents and the commands it said it awaits, not for a server left running", () => {

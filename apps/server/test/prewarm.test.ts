@@ -190,6 +190,27 @@ test("an idle thread stays awake while its background work runs, and sleeps with
   await until(() => idleWith({ taskId: "server", kind: "command" }), (state) => state === "asleep");
 }, 90_000);
 
+test("a thread that waits for the person sleeps where its agent survives, and still asks for the answer", async () => {
+  const { threadId } = await launch();
+  const { fleet } = harness.t3cloud;
+  const awake = fleet["awake"].get(threadId)!;
+  await until(async () => awake.activeRun, (active) => !active);
+  const { placement } = awake;
+  const request = { id: "request", kind: "user_input", createdAt: "2026-01-01T00:00:00.000Z", blocking: true };
+  const askedOn = async (sandboxProvider: "agent37" | "vercel", pendingRuntimeRequest: object | null = request) => {
+    Object.assign(awake, { placement: { ...placement, sandboxProvider } });
+    const thread = { ...awake.shell, id: threadId, projectId, title: "Asks", archivedAt: null, activeRunId: "run", pendingRuntimeRequest };
+    await fleet["applyShell"](awake, { kind: "thread.updated", thread });
+    Object.assign(awake, { placement });
+    awake.lastActivity = 0;
+    await fleet["sweep"]();
+    return (await sql()`select s.state, t.shell from sandbox s join thread t on t.id = s.thread_id where t.id = ${threadId}`)[0];
+  };
+  expect(await askedOn("agent37", null)).toMatchObject({ state: "awake", shell: { pendingRuntimeRequest: null } });
+  expect(await askedOn("vercel")).toMatchObject({ state: "awake", shell: { pendingRuntimeRequest: null } });
+  expect(await askedOn("agent37")).toMatchObject({ state: "asleep", shell: { pendingRuntimeRequest: request } });
+}, 90_000);
+
 test("a restarted server rejoins a thread that is working, and still lets it sleep once idle", async () => {
   const { threadId, ref } = await launch();
   const { fleet: before, services } = harness.t3cloud;

@@ -30,7 +30,7 @@ import { allowOut } from "./network.ts";
 import { environmentFolders, publishProjects } from "./projects.ts";
 import { toJson } from "./t3codec.ts";
 import type { Services } from "./services.ts";
-import { storableShell, waitsForBackgroundWork, type ShellHub } from "./shell.ts";
+import { storableShell, waitsForBackgroundWork, waitsForPerson, type ShellHub } from "./shell.ts";
 import { threadToolsServer } from "../mcp/thread-token.ts";
 import { T3Settings, changesMcpServers, sandboxSettings } from "./t3settings.ts";
 
@@ -121,6 +121,8 @@ interface Warm {
   readonly expiry: ReturnType<typeof setTimeout>;
 }
 
+const keepsProcessesAsleep = (host: SandboxHost) => host !== "local" && SANDBOX_PROVIDERS[host].sleep === "memory";
+
 const warmKey = ({ organizationId, userId }: Owner) => JSON.stringify([organizationId, userId]);
 
 interface Awake extends Connected {
@@ -129,6 +131,7 @@ interface Awake extends Connected {
   lastKeepAlive: number;
   activeRun: boolean;
   backgroundWork: boolean;
+  waitsForPerson: boolean;
   shell: Record<string, unknown> | null;
   stored: string | null;
 }
@@ -1386,6 +1389,7 @@ export class Fleet {
       lastKeepAlive: Date.now(),
       activeRun: false,
       backgroundWork: false,
+      waitsForPerson: false,
       shell: connected.thread.shell,
       stored: null,
     };
@@ -1428,10 +1432,12 @@ export class Fleet {
     awake.lastActivity = Date.now();
     awake.activeRun = Boolean(thread.activeRunId);
     awake.backgroundWork = waitsForBackgroundWork(thread);
+    const keepsProcesses = keepsProcessesAsleep(awake.placement.sandboxProvider);
+    awake.waitsForPerson = keepsProcesses && waitsForPerson(thread);
     if (String(thread.projectId) !== awake.thread.projectId) return;
     const title = typeof thread.title === "string" ? thread.title : "New thread";
     const archived = thread.archivedAt !== null && thread.archivedAt !== undefined;
-    const shell = storableShell(thread);
+    const shell = storableShell(thread, keepsProcesses);
     const stored = JSON.stringify([shell, title, archived]);
     if (stored !== awake.stored) {
       const cipher = await this.svc.keys.cipher(awake.thread.organizationId);
@@ -1649,7 +1655,7 @@ export class Fleet {
       const found = known.get(awake.sandboxId);
       if (!found) return;
       const { sandbox: row, idleMs } = found;
-      if (awake.activeRun || awake.backgroundWork) awake.lastActivity = now;
+      if ((awake.activeRun && !awake.waitsForPerson) || awake.backgroundWork) awake.lastActivity = now;
       if (now - awake.lastActivity > idleMs) {
         if (this.transitions.busy(awake.threadId)) return;
         await this.sleep(awake.threadId).catch((error) => console.error("[t3cloud] sleep failed", error));
