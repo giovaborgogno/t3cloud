@@ -1,6 +1,24 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 const PREFIX = "/api/assets/";
+const HELD_PREFIX = `${PREFIX}held.`;
+const ATTACHMENT_ID = /^([a-z0-9_]+(?:-[a-z0-9_]+)*)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:-[a-z0-9]{1,10})?$/i;
+
+export const ASSET_SAFETY = {
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox",
+};
+
+export const heldAssetUrl = (token: string, name: string) => `${HELD_PREFIX}${token}/${encodeURIComponent(name).replace(/^\.{1,2}$/, "file")}`;
+
+export const heldAssetToken = (path: string) => path.startsWith(HELD_PREFIX) ? path.slice(HELD_PREFIX.length).split("/")[0]! : null;
+
+export const isPendingAttachment = (id: string) => ATTACHMENT_ID.exec(id)?.[1]?.toLowerCase() === "pending";
+
+export function threadOfAttachment(id: string) {
+  const thread = ATTACHMENT_ID.exec(id)?.[1];
+  return thread?.replace(/^thread-import-(?=[0-9a-f]{32}$)/, "thread:import:") ?? null;
+}
 const VERSION = "b1";
 
 const signatureOf = (key: string, threadId: string, token: string) =>
@@ -44,6 +62,10 @@ export function assetThread(resource: unknown): { threadId: string } | { cwd: st
     case "media-file":
     case "tool-output-image":
       return typeof value.threadId === "string" ? { threadId: value.threadId } : null;
+    case "attachment": {
+      const threadId = threadOfAttachment(String(value.attachmentId));
+      return threadId ? { threadId } : null;
+    }
     case "draft-workspace-file":
     case "project-favicon":
     case "github-media":

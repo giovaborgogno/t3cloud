@@ -8,7 +8,7 @@ import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
 import { approve, link, postJson, register } from "./fixtures/link.ts";
 import { startHarness, type Harness, type Member } from "./harness.ts";
 import { RawRpc, failureTag } from "./rpc.ts";
-import { decodes, launchPayload, openRpc, pair, readyEnvironment, ticket } from "./t3.ts";
+import { attach, decodes, launchPayload, openRpc, pair, readyEnvironment, ticket } from "./t3.ts";
 
 const fixtures = payloads as Record<string, unknown>;
 
@@ -483,6 +483,96 @@ describe("threads", () => {
   test("launching in a project that is not yours is refused", async () => {
     const reply = await rpc.call("orchestration.launchThread", launchPayload(crypto.randomUUID()), 1, 30_000);
     expect(failureTag(reply)).toBe("EnvironmentAuthorizationError");
+  });
+});
+
+describe("attachments", () => {
+  const picture = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const notes = Buffer.from("notes from my phone\n");
+  const assetOf = async (attachmentId: string) => rpc.call("assets.createUrl", { resource: { _tag: "attachment", attachmentId } }, 1, 30_000);
+  const bytesOf = async (attachmentId: string) => {
+    const minted = await assetOf(attachmentId);
+    decodes("assets.createUrl", minted.exit!.value);
+    const response = await fetch(`${harness.url}${(minted.exit!.value as { relativeUrl: string }).relativeUrl}`);
+    return { status: response.status, bytes: Buffer.from(await response.arrayBuffer()), headers: response.headers };
+  };
+  type Message = { id: string; attachments: { id: string; name: string; type: string }[] };
+  const messagesOf = async (threadId: string) => {
+    const client = await harness.t3cloud.fleet.clientFor(threadId);
+    return (await Effect.runPromise(client["orchestration.getThreadProjection"]!({ threadId }) as Effect.Effect<{ messages: Message[] }>)).messages;
+  };
+
+  test("a thread without a project starts in the default environment", async () => {
+    const answer = await rpc.call("projects.ensureScratch", {});
+    decodes("projects.ensureScratch", answer.exit!.value);
+    const { scratchWorkspaceRoot } = (await rpc.call("server.getConfig", {})).exit!.value as { scratchWorkspaceRoot: string };
+    expect(scratchWorkspaceRoot).toBe(`/t3cloud/p/${(answer.exit!.value as { projectId: string }).projectId}`);
+  });
+
+  test("a file waits on the server until it is sent, and can be seen or removed there", async () => {
+    const minted = await rpc.call("attachments.createUploadUrl", { name: "a.png", mimeType: "image/png", sizeBytes: picture.byteLength });
+    decodes("attachments.createUploadUrl", minted.exit!.value);
+    const { attachment, response, url } = await attach(harness, rpc, picture, { name: "captura de pantalla.png", mimeType: "image/png" });
+    expect(response.status).toBe(204);
+    expect(response.headers.get("access-control-allow-origin")).toBe("*");
+    expect((await fetch(`${harness.url}${url}`, { method: "POST", body: picture })).status).toBe(404);
+    const seen = await bytesOf(attachment.id);
+    expect(seen.bytes.equals(picture)).toBe(true);
+    expect(seen.headers.get("content-type")).toBe("image/png");
+    const page = await attach(harness, rpc, Buffer.from("<script>1</script>"), { type: "file", name: "x.html", mimeType: "text/html" });
+    expect(page.attachment.id).toEndWith("-html");
+    const served = await bytesOf(page.attachment.id);
+    expect(served.headers.get("content-type")).toBe("application/octet-stream");
+    expect(served.headers.get("content-security-policy")).toContain("sandbox");
+    const removed = await rpc.call("attachments.delete", { attachmentId: attachment.id });
+    expect(removed.exit?._tag).toBe("Success");
+    expect(failureTag(await assetOf(attachment.id))).toBe("AssetAttachmentNotFoundError");
+  });
+
+  test("a file larger or smaller than announced, or over the limit, is refused", async () => {
+    const minted = async (sizeBytes: number) => rpc.call("attachments.createUploadUrl", { type: "file", name: "a.txt", mimeType: "text/plain", sizeBytes });
+    expect(failureTag(await minted(51 * 1024 * 1024))).toBe("EnvironmentAuthorizationError");
+    const { relativeUrl } = (await minted(3)).exit!.value as { relativeUrl: string };
+    expect((await fetch(`${harness.url}${relativeUrl}`, { method: "POST", body: "four" })).status).toBe(400);
+  });
+
+  test("files reach the sandbox with the first message and with the next ones", async () => {
+    const { projectId } = (await rpc.call("projects.ensureScratch", {})).exit!.value as { projectId: string };
+    const starter = (await alice.client.call(Ops.environmentsList, {})).find(({ isDefault }) => isDefault)!;
+    for (let attempt = 0; attempt < 300 && !(await alice.client.call(Ops.environmentsGet, { id: starter.id })).readyBuild; attempt++) await Bun.sleep(200);
+    const image = (await attach(harness, rpc, picture, { name: "shot.png", mimeType: "image/png" })).attachment;
+    const file = (await attach(harness, rpc, notes, { type: "file", name: "notes.txt", mimeType: "text/plain" })).attachment;
+    const threadId = crypto.randomUUID();
+    const launched = await rpc.call("orchestration.launchThread", {
+      ...launchPayload(projectId, threadId), initialMessage: { text: "look at this", attachments: [image, file] },
+    }, 1, 60_000);
+    expect(launched.exit?._tag).toBe("Success");
+    const [first] = await messagesOf(threadId);
+    expect(first!.attachments.map(({ name }) => name)).toEqual(["shot.png", "notes.txt"]);
+    for (const { id } of first!.attachments) expect(id).toStartWith(`${threadId}-`);
+    expect((await bytesOf(first!.attachments[0]!.id)).bytes.equals(picture)).toBe(true);
+    expect((await bytesOf(first!.attachments[1]!.id)).bytes.equals(notes)).toBe(true);
+
+    const second = (await attach(harness, rpc, notes, { type: "file", name: "second.txt", mimeType: "text/plain" })).attachment;
+    const messageId = crypto.randomUUID();
+    const command = {
+      type: "message.dispatch", commandId: crypto.randomUUID(), threadId, messageId, text: "and this", attachments: [second],
+      createdBy: "user", creationSource: "web", dispatchMode: { type: "start_immediately" },
+    };
+    for (let attempt = 0; attempt < 2; attempt++) expect((await rpc.call("orchestration.dispatchCommand", command, 1, 60_000)).exit?._tag).toBe("Success");
+    const sent = (await messagesOf(threadId)).filter(({ id }) => id === messageId);
+    expect(sent.map(({ attachments }) => attachments.map(({ name }) => name))).toEqual([["second.txt"]]);
+    expect((await bytesOf(sent[0]!.attachments[0]!.id)).bytes.equals(notes)).toBe(true);
+  }, 180_000);
+
+  test("a new thread is refused before it gets a sandbox when a file is gone", async () => {
+    const { projectId } = (await rpc.call("projects.ensureScratch", {})).exit!.value as { projectId: string };
+    const { attachment } = await attach(harness, rpc, picture, { name: "gone.png", mimeType: "image/png" });
+    await rpc.call("attachments.delete", { attachmentId: attachment.id });
+    const threadId = crypto.randomUUID();
+    const refused = await rpc.call("orchestration.launchThread", { ...launchPayload(projectId, threadId), initialMessage: { text: "x", attachments: [attachment] } });
+    expect(refused.exit?.cause?.[0]?.error?.message).toContain("attach it again");
+    expect((await alice.client.call(Ops.threadsList, {})).map(({ id }) => id)).not.toContain(threadId);
   });
 });
 

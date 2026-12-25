@@ -13,8 +13,10 @@ import { isMember } from "../auth/actor.ts";
 import type { Approvals } from "../core/approvals.ts";
 import { repositoryFailure, type ProjectClones, type StartInput } from "../core/clones.ts";
 import { threadIdFromPath, threadWorkspace, type Fleet, type ProviderStatus } from "../core/fleet.ts";
-import { assetThread, wrapAssetUrl } from "./assets.ts";
-import { defaultEnvironmentRoot, projectIdFromPath, projectsOf, resolveProject } from "../core/projects.ts";
+import { AssetAttachmentNotFoundError, type AssetResource } from "@t3tools/contracts/assets";
+import { assetThread, isPendingAttachment, wrapAssetUrl } from "./assets.ts";
+import { Attachments, type AnnouncedFile } from "./attachments.ts";
+import { defaultProject, projectIdFromPath, projectsOf, resolveProject } from "../core/projects.ts";
 import type { Services } from "../core/services.ts";
 import type { ShellItem } from "../core/shell.ts";
 import { purpose } from "../vault/vault.ts";
@@ -165,6 +167,7 @@ export class Gateway {
   private readonly lastSeen = new Map<string, Map<string, unknown>>();
   private readonly memberships = new WeakMap<object, { checked: number; ok: boolean }>();
   private readonly mcp: McpServers;
+  readonly attachments: Attachments;
   private readonly owners = new Map<string, ThreadOwnership & { checked: number }>();
 
   private seenKey(session: GatewaySession, method: string, payload: Record<string, unknown>) {
@@ -223,6 +226,7 @@ export class Gateway {
     private readonly approvals: Approvals,
   ) {
     this.mcp = new McpServers(fleet);
+    this.attachments = new Attachments(fleet);
     fleet.onThreadGone((threadId) => {
       this.forgetThread(threadId);
       approvals.forget(threadId);
@@ -303,12 +307,12 @@ export class Gateway {
 
   async config(session: GatewaySession) {
     const [fallback, providers, settings] = await Promise.all([
-      defaultEnvironmentRoot(this.svc, session.organizationId),
+      defaultProject(this.svc, session.organizationId),
       providerCatalog(this.svc, this.fleet, session),
       this.fleet.settings.forClient(session),
     ]);
     return {
-      ...(fallback ? { scratchWorkspaceRoot: fallback } : {}),
+      ...(fallback ? { scratchWorkspaceRoot: fallback.workspaceRoot } : {}),
       environment: descriptor(this.svc.config, settings.environmentName),
       auth: T3_AUTH,
       cwd: "/t3cloud",
@@ -473,7 +477,13 @@ export class Gateway {
 
   private async launch(session: GatewaySession, payload: Record<string, unknown>) {
     const threadId = typeof payload.threadId === "string" ? payload.threadId : crypto.randomUUID();
-    return this.fleet.launchThread(await this.begin(session, threadId, payload), threadId, payload);
+    this.attachments.requireAll(session, payload);
+    const started = await this.begin(session, threadId, payload);
+    const delivered = await this.attachments.deliver(session, threadId, payload).catch(async (error) => {
+      await this.fleet.deleteThread(threadId).catch(() => undefined);
+      throw error;
+    });
+    return this.fleet.launchThread(started, threadId, delivered);
   }
 
   private native(session: GatewaySession, method: string, payload: Record<string, unknown>): unknown {
@@ -560,6 +570,12 @@ export class Gateway {
         });
       case "server.getProviderRuntimeModeLimits":
         return Effect.succeed({ limits: [] });
+      case "projects.ensureScratch":
+        return Effect.tryPromise({ try: () => this.scratchProject(session), catch: toDenied });
+      case "attachments.createUploadUrl":
+        return Effect.tryPromise({ try: () => this.attachments.prepare(session, payload as unknown as AnnouncedFile), catch: toDenied });
+      case "attachments.delete":
+        return Effect.promise(() => this.attachments.discard(session, String(payload.attachmentId)));
       case "server.probe":
         return Effect.succeed({ serverTime: new Date().toISOString() });
       case "orchestration.subscribeShell":
@@ -583,6 +599,12 @@ export class Gateway {
       default:
         return this.forge.answer(session, method, payload) ?? Effect.fail(denied(`t3cloud does not answer ${method}.`));
     }
+  }
+
+  private async scratchProject(session: GatewaySession) {
+    const project = await defaultProject(this.svc, session.organizationId);
+    if (!project) throw denied(`t3cloud: a thread without a project runs in the default environment, and yours holds more than one repository or was deleted. Pick a project, or set a default at ${this.svc.config.publicUrl}.`);
+    return { projectId: project.id };
   }
 
   private async sourceControl(session: GatewaySession) {
@@ -682,7 +704,17 @@ export class Gateway {
     });
   }
 
+  private heldAssetUrl(session: GatewaySession, resource: AssetResource & { _tag: "attachment" }) {
+    return Effect.flatMap(Effect.promise(() => this.stillMember(session)), (member) => {
+      if (!member) return this.deny(false, "t3cloud: you are no longer a member of this organization.") as Effect.Effect<never, unknown>;
+      const url = this.attachments.assetUrl(session, resource.attachmentId);
+      return url ? Effect.succeed(url) : Effect.fail(new AssetAttachmentNotFoundError({ resource }));
+    });
+  }
+
   private assetUrl(session: GatewaySession, method: string, payload: Record<string, unknown>) {
+    const resource = payload.resource as AssetResource;
+    if (resource._tag === "attachment" && isPendingAttachment(resource.attachmentId)) return this.heldAssetUrl(session, resource);
     const target = assetThread(payload.resource);
     if (!target) return this.deny(false, "t3cloud does not serve that kind of asset.");
     let threadId: string | null;
@@ -793,8 +825,11 @@ export class Gateway {
         const answer = beforeThreadAnswer(method, payload);
         return Effect.sync(() => fromJson(method, answer && "answer" in answer ? answer.answer : null));
       }
-      const forward = this.forward(session, threadId, method, payload, false, Boolean(passive)) as Effect.Effect<unknown, unknown>;
-      return method === "orchestration.dispatchCommand" && this.approvals.waits(threadId)
+      if (method !== "orchestration.dispatchCommand") return this.forward(session, threadId, method, payload, false, Boolean(passive)) as Effect.Effect<unknown, unknown>;
+      const forward = Effect.tryPromise({ try: () => this.attachments.deliver(session, threadId, payload), catch: toDenied }).pipe(
+        Effect.flatMap((delivered) => this.forward(session, threadId, method, delivered, false) as Effect.Effect<unknown, unknown>),
+      );
+      return this.approvals.waits(threadId)
         ? Effect.andThen(Effect.promise(() => this.hearPerson(threadId, payload)), forward)
         : forward;
     });

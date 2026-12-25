@@ -30,12 +30,12 @@
   },
   "attachments.createUploadUrl": {
     "key": "global",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "attachments.delete": {
     "key": "global",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "cloud.getRelayClientStatus": {
@@ -524,7 +524,7 @@
   },
   "projects.ensureScratch": {
     "key": "global",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "projects.listEntries": {

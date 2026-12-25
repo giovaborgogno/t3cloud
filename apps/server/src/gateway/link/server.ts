@@ -11,7 +11,7 @@ import { LinkOAuth } from "./oauth.ts";
 import { PROTOCOL_VERSION, threadAddress } from "./protocol.ts";
 import { SandboxMcp } from "./sandbox-mcp.ts";
 import { LinkThreads, type Caller } from "./threads.ts";
-import { LinkUploads, UPLOAD_PREFIX } from "./uploads.ts";
+import { LinkUploads } from "./uploads.ts";
 
 const FORWARDED_HEADERS = ["t3-sender-thread", "t3-question-cursor", "t3-link-label"];
 const DEFAULT_PAGE = 20;
@@ -90,8 +90,11 @@ export class LinkServer {
     return this.uploads.stop();
   }
 
+  receive(request: Request, token: string) {
+    return this.uploads.receive(request, token);
+  }
+
   async handle(request: Request, path: string) {
-    if (path.startsWith(UPLOAD_PREFIX) && request.method === "POST") return this.uploads.receive(request, path.slice(UPLOAD_PREFIX.length));
     return this.oauth.handle(request, path);
   }
 

@@ -68,3 +68,10 @@ export function decodes(tag: string, value: unknown) {
   const schema = RpcSchema.isStreamSchema(successSchema) ? (successSchema as unknown as { success: Schema.Top }).success : successSchema;
   Schema.decodeUnknownSync(Schema.toCodecJson(schema) as unknown as Schema.Codec<unknown, unknown>)(value);
 }
+
+export async function attach(harness: Harness, rpc: RawRpc, bytes: Uint8Array<ArrayBuffer>, file: { type?: "image" | "file"; name: string; mimeType: string }) {
+  const minted = await rpc.call("attachments.createUploadUrl", { ...file, sizeBytes: bytes.byteLength });
+  const { attachmentId, relativeUrl } = minted.exit!.value as { attachmentId: string; relativeUrl: string };
+  const response = await fetch(`${harness.url}${relativeUrl}`, { method: "POST", headers: { "content-type": file.mimeType }, body: bytes });
+  return { url: relativeUrl, response, attachment: { type: "image" as const, ...file, id: attachmentId, sizeBytes: bytes.byteLength } };
+}

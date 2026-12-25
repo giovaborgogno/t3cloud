@@ -108,6 +108,7 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
     mcp,
     stop: async () => {
       await links.stop();
+      await gateway.attachments.stop();
       await fleet.stop();
       await db.$client.close();
     },

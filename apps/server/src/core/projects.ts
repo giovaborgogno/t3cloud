@@ -104,10 +104,10 @@ export async function resolveProject(svc: Services, organizationId: string, proj
 
 export const DEFAULT_ENVIRONMENT = "default";
 
-export async function defaultEnvironmentRoot(svc: Services, organizationId: string) {
+export async function defaultProject(svc: Services, organizationId: string) {
   const [starter] = await svc.db.select({ id: schema.environment.id }).from(schema.environment)
     .where(and(eq(schema.environment.organizationId, organizationId), eq(schema.environment.isDefault, true)));
   if (!starter) return null;
   const projects = await projectsOf(svc, organizationId, starter.id);
-  return projects.length === 1 ? projects[0]!.workspaceRoot : null;
+  return projects.length === 1 ? projects[0]! : null;
 }
