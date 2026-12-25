@@ -78,6 +78,17 @@ export function offeredSize(provider: SandboxProviderId, limits: SandboxLimitsVa
   };
 }
 
+export interface SizeOffer {
+  readonly provider: SandboxProviderId;
+  readonly limits: SandboxLimitsValue | null;
+}
+
+export function movedSize(from: SizeOffer, to: SizeOffer, size: SandboxSize): SandboxSize {
+  const untouched = sameSize(size, initialResources(from.limits, from.provider));
+  const wanted = untouched ? initialResources(to.limits, to.provider) : size;
+  return offeredSize(to.provider, to.limits ?? SANDBOX_PROVIDERS[to.provider].limits, wanted);
+}
+
 export const sameSize = (a: SandboxSize, b: SandboxSize) => sameShape(a, b) && a.diskGb === b.diskGb;
 
 const describeCpus = (cpus: number) => `${cpus} ${cpus === 1 ? "vCPU" : "vCPUs"}`;

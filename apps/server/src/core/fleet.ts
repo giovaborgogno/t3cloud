@@ -366,13 +366,21 @@ export class Fleet {
     return { provider: row.provider, credentials: opened.startsWith("{") ? (JSON.parse(opened) as Record<string, string>) : { apiKey: opened } };
   }
 
-  async account(organizationId: string): Promise<SandboxAccount> {
+  async account(organizationId: string, chosen: SandboxProviderId | null = null): Promise<SandboxAccount> {
     if (this.svc.config.sandboxProvider === "local") return LOCAL_ACCOUNT;
-    const row = (await this.ownAccounts(organizationId)).find(({ active }) => active);
+    const row = (await this.ownAccounts(organizationId)).find(({ active, provider }) => (chosen ? provider === chosen : active));
     if (row) return this.opened(row);
     const deployment = this.deploymentAccount();
-    if (deployment) return deployment;
-    throw new T3CloudError("sandbox_account_missing", MISSING_SANDBOX_KEY);
+    if (deployment && (!chosen || deployment.provider === chosen)) return deployment;
+    throw new T3CloudError("sandbox_account_missing", chosen ? missingKeyFor(chosen) : MISSING_SANDBOX_KEY);
+  }
+
+  private async environmentAccount(organizationId: string, environmentId: string) {
+    const [environment] = await this.svc.db.select({ chosen: schema.environment.sandboxProvider }).from(schema.environment).where(and(
+      eq(schema.environment.id, environmentId), eq(schema.environment.organizationId, organizationId),
+    ));
+    if (!environment) throw new T3CloudError("not_found", "No such environment.");
+    return this.account(organizationId, environment.chosen);
   }
 
   private async accountFor({ organizationId, sandboxProvider, accountFingerprint: madeWith }: Placement): Promise<SandboxAccount> {
@@ -389,10 +397,15 @@ export class Fleet {
     return account && accountFingerprint(account);
   }
 
+  deploymentProvider() {
+    const deployment = this.deploymentAccount();
+    return deployment && deployment.provider !== "local" ? deployment.provider : null;
+  }
+
   async sandboxAccounts(organizationId: string) {
     const own = await this.ownAccounts(organizationId);
     const deployment = this.deploymentAccount();
-    const fromDeployment = deployment && deployment.provider !== "local" ? deployment.provider : null;
+    const fromDeployment = this.deploymentProvider();
     const chosen = own.find(({ active }) => active)?.provider ?? null;
     return {
       active: chosen ?? fromDeployment,
@@ -401,9 +414,9 @@ export class Fleet {
     };
   }
 
-  async sandboxLimits(organizationId: string) {
+  async sandboxLimits(organizationId: string, chosen: SandboxProviderId | null = null) {
     try {
-      return await this.svc.provider.limits(await this.account(organizationId));
+      return await this.svc.provider.limits(await this.account(organizationId, chosen));
     } catch (error) {
       if (!(error instanceof T3CloudError && error.code === "sandbox_account_missing"))
         console.error("[t3cloud] could not read the sandbox account's limits", error);
@@ -495,7 +508,7 @@ export class Fleet {
   }
 
   private async createBuild(organizationId: string, environmentId: string, userId: string | null) {
-    const account = await this.account(organizationId);
+    const account = await this.environmentAccount(organizationId, environmentId);
     const unfinished = and(eq(schema.build.environmentId, environmentId), inArray(schema.build.status, ["queued", "running"]))!;
     const listed = await this.svc.db.select().from(schema.build).where(unfinished);
     const running = listed.find(({ id }) => this.builds.has(id));
@@ -540,7 +553,7 @@ export class Fleet {
   }
 
   private async isUpToDate({ organizationId, environmentId, sandboxProvider, settings }: BuildRow) {
-    const [account, current] = await Promise.all([this.account(organizationId), this.recipe(organizationId, environmentId)]);
+    const [account, current] = await Promise.all([this.environmentAccount(organizationId, environmentId), this.recipe(organizationId, environmentId)]);
     return account.provider === sandboxProvider && isDeepStrictEqual(settings, current);
   }
 

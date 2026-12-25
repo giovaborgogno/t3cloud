@@ -134,6 +134,7 @@ export const environment = pgTable(
     providers: jsonb("providers").$type<ProviderSettings>().notNull().default({ enabled: ["claudeAgent", "codex"] }),
     idleMs: integer("idle_ms").notNull().default(300_000),
     resources: jsonb("resources").$type<Resources>().notNull().default(DEFAULT_RESOURCES),
+    sandboxProvider: text("sandbox_provider").$type<SandboxProviderId>(),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

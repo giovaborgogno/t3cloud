@@ -1,7 +1,8 @@
-import { useBlocker } from "@tanstack/react-router";
+import { Link, useBlocker } from "@tanstack/react-router";
 import { Collapsible } from "@base-ui/react/collapsible";
 import {
   accountGet,
+  accountSandboxProviders,
   cpuChoices,
   credentialsList,
   githubStatus,
@@ -23,8 +24,10 @@ import {
   shapesOf,
   sizeProblem,
   withShape,
+  type SandboxProviderId,
+  type SizeOffer,
 } from "@t3cloud/contract";
-import { BookMarked, Bot, ChevronRight, Cpu, Globe, Lock, Plus, SquareTerminal, Variable, X, type LucideIcon } from "lucide-react";
+import { BookMarked, Bot, ChevronRight, Cpu, Globe, Lock, Plus, Server, SquareTerminal, Variable, X, type LucideIcon } from "lucide-react";
 import { useId, useMemo, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
 import { useOp } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
@@ -32,6 +35,7 @@ import {
   check,
   createInput,
   hostsOf,
+  moveDraft,
   newKey,
   parseDotEnv,
   providerLabels,
@@ -42,6 +46,7 @@ import {
   type RepositoryDraft,
   type VariableDraft,
 } from "../lib/draft.ts";
+import type { Provider } from "../lib/sandbox-provider.ts";
 import { problem } from "../lib/validate.ts";
 import { GitHubButton } from "./github.tsx";
 import { CredentialDialog } from "./credential-dialog.tsx";
@@ -54,7 +59,7 @@ import { Segmented } from "./ui/segmented.tsx";
 import { ErrorState } from "./ui/states.tsx";
 import { Switch } from "./ui/switch.tsx";
 
-type Section = "network" | "setupScript" | "variables" | "providers" | "resources";
+type Section = "sandboxProvider" | "network" | "setupScript" | "variables" | "providers" | "resources";
 
 export function EnvironmentForm({
   initial,
@@ -74,6 +79,14 @@ export function EnvironmentForm({
   readonly onCancel?: () => void;
 }) {
   const [draft, setDraft] = useState(initial);
+  const account = useOp(accountGet, {}, { staleTime: 60_000 });
+  const hosts = useOp(accountSandboxProviders, {}, { staleTime: 60_000 });
+  const offerOf = (chosen: SandboxProviderId | null): SizeOffer =>
+    chosen
+      ? { provider: chosen, limits: hosts.data?.find(({ id }) => id === chosen)?.limits ?? null }
+      : { provider: account.data?.sandboxAccount.provider ?? "e2b", limits: account.data?.sandboxAccount.limits ?? null };
+  const offer = offerOf(draft.sandboxProvider);
+  const refusedNetwork = networkProblem(offer.provider, { mode: draft.network.mode, hosts: hostsOf(draft) });
   const recipe = useMemo(() => ({
     ...draft,
     name: environmentId ? initial.name : draft.name,
@@ -174,8 +187,32 @@ export function EnvironmentForm({
             onChange={(variables) => setDraft({ ...draft, variables })}
           />
         </Row>
-        <Row icon={Globe} title="Network access" summary={summary.network} open={open === "network"} onOpenChange={toggle("network")} invalid={Boolean(shown?.hosts)}>
-          <NetworkPanel draft={draft} error={shown?.hosts ?? null} onChange={(network) => setDraft({ ...draft, network })} />
+        <Row
+          icon={Server}
+          title="Sandbox provider"
+          summary={draft.sandboxProvider ? SANDBOX_PROVIDERS[draft.sandboxProvider].name : `Default (${SANDBOX_PROVIDERS[offer.provider].name})`}
+          open={open === "sandboxProvider"}
+          onOpenChange={toggle("sandboxProvider")}
+          invalid={false}
+        >
+          <SandboxProviderPanel
+            chosen={draft.sandboxProvider}
+            byDefault={offerOf(null).provider}
+            providers={hosts.data ?? []}
+            loading={!account.data || !hosts.data}
+            problem={refusedNetwork}
+            onChange={(chosen) => setDraft(moveDraft(draft, chosen, offerOf))}
+          />
+        </Row>
+        <Row
+          icon={Globe}
+          title="Network access"
+          summary={summary.network}
+          open={open === "network"}
+          onOpenChange={toggle("network")}
+          invalid={Boolean(shown?.hosts ?? refusedNetwork)}
+        >
+          <NetworkPanel draft={draft} provider={offer.provider} refusal={refusedNetwork} error={shown?.hosts ?? null} onChange={(network) => setDraft({ ...draft, network })} />
         </Row>
         <Row
           icon={Bot}
@@ -195,7 +232,7 @@ export function EnvironmentForm({
           onOpenChange={toggle("resources")}
           invalid={false}
         >
-          <ResourcesPanel draft={draft} onChange={(resources) => setDraft({ ...draft, resources })} />
+          <ResourcesPanel draft={draft} offer={offer} onChange={(resources) => setDraft({ ...draft, resources })} />
         </Row>
       </div>
       {(!environmentId || dirty || pending) && <div className="z-10 flex flex-wrap items-center justify-end gap-3 rounded-b-[10px] border-t bg-surface px-5 py-3 sm:sticky sm:bottom-0">
@@ -397,14 +434,47 @@ function Repositories({
   );
 }
 
-function NetworkPanel({ draft, error, onChange }: { readonly draft: Draft; readonly error: string | null; readonly onChange: (network: Draft["network"]) => void }) {
+function SandboxProviderPanel({ chosen, byDefault, providers, loading, problem, onChange }: {
+  readonly chosen: SandboxProviderId | null;
+  readonly byDefault: SandboxProviderId;
+  readonly providers: readonly Provider[];
+  readonly loading: boolean;
+  readonly problem: string | null;
+  readonly onChange: (chosen: SandboxProviderId | null) => void;
+}) {
+  const offered = providers.filter(({ id, configured }) => configured || id === chosen);
+  return (
+    <Field
+      label="Provider"
+      htmlFor="environment-sandbox-provider"
+      error={problem}
+      hint={<>Threads you already have stay where they are. Add a key for another provider in <Link to="/settings" className="text-info hover:underline">Settings</Link>.</>}
+    >
+      <Select
+        id="environment-sandbox-provider"
+        className="max-w-sm"
+        value={chosen ?? ""}
+        disabled={loading}
+        onChange={(event) => onChange(offered.find(({ id }) => id === event.target.value)?.id ?? null)}
+      >
+        <option value="">Default ({SANDBOX_PROVIDERS[byDefault].name})</option>
+        {offered.map(({ id, name, configured }) => <option key={id} value={id}>{configured ? name : `${name} (no key)`}</option>)}
+      </Select>
+    </Field>
+  );
+}
+
+function NetworkPanel({ draft, provider, refusal, error, onChange }: {
+  readonly draft: Draft;
+  readonly provider: SandboxProviderId;
+  readonly refusal: string | null;
+  readonly error: string | null;
+  readonly onChange: (network: Draft["network"]) => void;
+}) {
   const options = [
     { mode: "full" as const, title: "Full internet", detail: "Sandboxes can reach any host." },
     { mode: "limited" as const, title: "Limited", detail: "Allow listed hosts, agent APIs and repository hosts." },
   ];
-  const account = useOp(accountGet, {}, { staleTime: 60_000 });
-  const provider = account.data?.sandboxAccount.provider ?? "e2b";
-  const refusal = networkProblem(provider, { mode: draft.network.mode, hosts: hostsOf(draft) });
   const support = SANDBOX_PROVIDERS[provider].network;
   return (
     <div className="grid gap-4">
@@ -645,10 +715,11 @@ function ProvidersPanel({
   );
 }
 
-function ResourcesPanel({ draft, onChange }: { readonly draft: Draft; readonly onChange: (resources: Draft["resources"]) => void }) {
-  const account = useOp(accountGet, {}, { staleTime: 60_000 });
-  const known = account.data?.sandboxAccount.limits ?? null;
-  const provider = account.data?.sandboxAccount.provider ?? "e2b";
+function ResourcesPanel({ draft, offer: { provider, limits: known }, onChange }: {
+  readonly draft: Draft;
+  readonly offer: SizeOffer;
+  readonly onChange: (resources: Draft["resources"]) => void;
+}) {
   const limits = known ?? SANDBOX_PROVIDERS[provider].limits;
   const { cpus, memoryGb, diskGb } = draft.resources;
   const withCurrent = (choices: readonly number[], current: number) =>

@@ -26,7 +26,7 @@ beforeAll(async () => {
   harness = await startHarness({
     T3CLOUD_SANDBOX: "e2b",
     E2B_API_KEY: E2B.credentials.apiKey!,
-    T3CLOUD_ALLOWED_EMAILS: ["alice", ...RACERS].map((name) => `${name}@example.com`).join(","),
+    T3CLOUD_ALLOWED_EMAILS: ["alice", "keeper", ...RACERS].map((name) => `${name}@example.com`).join(","),
   });
   Object.assign(harness.t3cloud.services.provider, {
     list: async () => [],
@@ -188,3 +188,21 @@ test("two keys saved at the same time leave exactly one provider in use", async 
     expect(listed.filter(({ configured }) => configured)).toHaveLength(2);
   }
 }, 30_000);
+
+test("a key saved only for environments to choose leaves the server's provider as the default", async () => {
+  const keeper = await harness.signUp("keeper@example.com");
+  const active = async () => (await keeper.client.call(Ops.accountSandboxProviders, {})).filter((provider) => provider.active).map(({ id }) => id);
+  const fromDeployment = async () => (await keeper.client.call(Ops.accountGet, {})).sandboxAccount.fromDeployment;
+  await keeper.client.call(Ops.accountSetSandboxKey, { provider: "daytona", apiKey: "daytona-key-of-keeper", makeDefault: false });
+  expect([await active(), await fromDeployment()]).toEqual([["e2b"], true]);
+  await keeper.client.call(Ops.accountSetSandboxKey, { provider: "e2b", apiKey: "e2b-key-of-keeper", makeDefault: false });
+  expect([await active(), await fromDeployment()]).toEqual([["e2b"], false]);
+});
+
+test("an environment cannot choose a provider the server only keeps for older threads", async () => {
+  const [{ organization_id: organizationId }] = await sql()`select organization_id from environment where created_by = ${alice.userId}`;
+  await restarted({ deploymentCredentials: { e2b: E2B.credentials, daytona: DAYTONA.credentials } }, async (_, usecases) => {
+    const actor = { organizationId, userId: alice.userId } as Parameters<UseCases["environmentsUpdate"]>[0];
+    await expect(usecases.environmentsUpdate(actor, { id: "default", sandboxProvider: "daytona" })).rejects.toThrow("Set a Daytona API key first.");
+  });
+});

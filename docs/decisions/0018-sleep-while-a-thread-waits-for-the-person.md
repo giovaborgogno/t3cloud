@@ -1,4 +1,4 @@
-# 17. Sleep while a thread waits for the person
+# 18. Sleep while a thread waits for the person
 
 Accepted.
 

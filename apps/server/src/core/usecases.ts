@@ -5,6 +5,7 @@ import {
   folderFromUrl,
   hostedPairingUrl,
   initialResources,
+  movedSize,
   networkProblem,
   normalizeRepositoryUrl,
   ProviderKinds,
@@ -12,6 +13,7 @@ import {
   SANDBOX_PROVIDERS,
   sizeProblem,
   type InputOf,
+  type SandboxProviderId,
 } from "@t3cloud/contract";
 import type * as Ops from "@t3cloud/contract";
 import { createHash, randomBytes } from "node:crypto";
@@ -40,16 +42,21 @@ type ProviderKind = (typeof ProviderKinds)[number];
 
 const isProviderKind = (provider: string): provider is ProviderKind => (ProviderKinds as readonly string[]).includes(provider);
 
+const takesNoKey = (provider: SandboxProviderId) =>
+  new T3CloudError("invalid_input", `${SANDBOX_PROVIDERS[provider].name} takes no key. The person who runs this t3cloud turns it on.`);
+
 type EnvironmentInput = {
   readonly network?: { readonly mode: "full" | "limited"; readonly packageManagers: boolean; readonly hosts: readonly string[] };
   readonly providers?: readonly ProviderKind[];
   readonly idleMinutes?: number;
+  readonly sandboxProvider?: SandboxProviderId | null;
 };
 
 const environmentColumns = (input: EnvironmentInput) => ({
   ...(input.network ? { network: { ...input.network, hosts: [...input.network.hosts] } } : {}),
   ...(input.providers ? { providers: { enabled: [...new Set(input.providers)] } } : {}),
   ...(input.idleMinutes ? { idleMs: input.idleMinutes * 60_000 } : {}),
+  ...(input.sandboxProvider !== undefined ? { sandboxProvider: input.sandboxProvider } : {}),
 });
 
 export class UseCases {
@@ -92,21 +99,18 @@ export class UseCases {
   }
 
   private async buildPendingEnvironments(organizationId: string, userId: string | null = null) {
-    const host = await this.fleet.account(organizationId).then(({ provider }) => provider, (error: unknown) => {
-      if (error instanceof T3CloudError && error.code === "sandbox_account_missing") return null;
-      throw error;
-    });
-    if (!host) return;
     const environments = await this.svc.db
-      .select({ id: schema.environment.id, isDefault: schema.environment.isDefault })
+      .select({ id: schema.environment.id, isDefault: schema.environment.isDefault, chosen: schema.environment.sandboxProvider })
       .from(schema.environment)
       .where(eq(schema.environment.organizationId, organizationId));
     const latest = environments.length ? await this.latestBuilds(environments.map(({ id }) => id), false) : [];
     for (const environment of environments) {
+      const host = await this.hostOf(organizationId, environment.chosen);
+      if (!host) continue;
       const built = latest.find((build) => build.environmentId === environment.id);
       if (built && built.host === host && !(built.status === "failed" && failedForMissingKey(built.error))) continue;
       if (!built && environment.isDefault) {
-        const { limits, provider } = await this.sandboxOffer(organizationId);
+        const { limits, provider } = await this.sandboxOffer(organizationId, environment.chosen);
         if (limits) {
           await this.svc.db.update(schema.environment).set({ resources: initialResources(limits, provider) }).where(and(
             eq(schema.environment.organizationId, organizationId),
@@ -118,6 +122,13 @@ export class UseCases {
       }
       await this.fleet.startBuildIfPossible(organizationId, environment.id, userId ?? built?.startedBy ?? null);
     }
+  }
+
+  private hostOf(organizationId: string, chosen: SandboxProviderId | null) {
+    return this.fleet.account(organizationId, chosen).then(({ provider }) => provider, (error: unknown) => {
+      if (error instanceof T3CloudError && error.code === "sandbox_account_missing") return null;
+      throw error;
+    });
   }
 
   private async environmentRow(actor: Actor, idOrName: string) {
@@ -137,10 +148,12 @@ export class UseCases {
     return byName;
   }
 
-  private async sandboxOffer(organizationId: string) {
-    const [limits, { active, source }] = await Promise.all([this.fleet.sandboxLimits(organizationId), this.fleet.sandboxAccounts(organizationId)]);
+  private async sandboxOffer(organizationId: string, chosen: SandboxProviderId | null = null) {
+    const [limits, { active, source }] = await Promise.all([
+      this.fleet.sandboxLimits(organizationId, chosen), this.fleet.sandboxAccounts(organizationId),
+    ]);
     const { sandboxProvider } = this.svc.config;
-    return { limits, source, provider: active ?? (sandboxProvider === "local" ? "e2b" : sandboxProvider) };
+    return { limits, source, provider: chosen ?? active ?? (sandboxProvider === "local" ? "e2b" : sandboxProvider) };
   }
 
   async account(actor: Actor) {
@@ -161,26 +174,44 @@ export class UseCases {
     };
   }
 
-  private async checkSize(organizationId: string, resources: { cpus: number; memoryGb: number; diskGb: number } | undefined) {
+  private async checkSize(
+    organizationId: string, chosen: SandboxProviderId | null, resources: { cpus: number; memoryGb: number; diskGb: number } | undefined,
+  ) {
     if (!resources) return;
-    const { limits, provider } = await this.sandboxOffer(organizationId);
+    const { limits, provider } = await this.sandboxOffer(organizationId, chosen);
     const refusal = sizeProblem(limits ?? SANDBOX_PROVIDERS[provider].limits, resources, provider);
     if (refusal) throw new T3CloudError("invalid_input", refusal);
   }
 
-  private async checkNetwork(organizationId: string, network: EnvironmentInput["network"]) {
-    const { active } = await this.fleet.sandboxAccounts(organizationId);
-    const refusal = network && active && networkProblem(active, network);
+  private async checkNetwork(organizationId: string, chosen: SandboxProviderId | null, network: EnvironmentInput["network"]) {
+    if (!network) return;
+    const provider = chosen ?? (await this.fleet.sandboxAccounts(organizationId)).active;
+    const refusal = provider && networkProblem(provider, network);
     if (refusal) throw new T3CloudError("invalid_input", refusal);
   }
 
-  private async initialResources(organizationId: string) {
-    const { limits, provider } = await this.sandboxOffer(organizationId);
+  private async checkConfigured(organizationId: string, provider: SandboxProviderId) {
+    const { configured } = await this.fleet.sandboxAccounts(organizationId);
+    if (configured.has(provider)) return;
+    if (!SANDBOX_PROVIDERS[provider].credentials.length) throw takesNoKey(provider);
+    throw new T3CloudError("precondition_failed", `Set a ${SANDBOX_PROVIDERS[provider].name} API key first.`);
+  }
+
+  private async initialResources(organizationId: string, chosen: SandboxProviderId | null) {
+    const { limits, provider } = await this.sandboxOffer(organizationId, chosen);
     return initialResources(limits, provider);
+  }
+
+  private async movedResources(organizationId: string, environment: typeof schema.environment.$inferSelect, chosen: SandboxProviderId | null) {
+    const [from, to] = await Promise.all([
+      this.sandboxOffer(organizationId, environment.sandboxProvider), this.sandboxOffer(organizationId, chosen),
+    ]);
+    return movedSize(from, to, environment.resources);
   }
 
   async sandboxProviders(actor: Actor) {
     const { active, configured } = await this.fleet.sandboxAccounts(actor.organizationId);
+    const limitsOf = new Map(await Promise.all([...configured].map(async (id) => [id, await this.fleet.sandboxLimits(actor.organizationId, id)] as const)));
     return SANDBOX_PROVIDER_IDS
       .filter((id) => !SANDBOX_PROVIDERS[id].operatorOnly || this.svc.config.sandboxProvider === id)
       .map((id) => {
@@ -190,6 +221,7 @@ export class UseCases {
           credentials: credentials.map((field) => ({ name: field.name, label: field.label })),
           configured: configured.has(id),
           active: active === id,
+          limits: limitsOf.get(id) ?? null,
           largest: limits,
         };
       });
@@ -198,7 +230,7 @@ export class UseCases {
   private sandboxCredentials(input: In<typeof Ops.accountSetSandboxKey>) {
     const provider = input.provider ?? "e2b";
     const { name, credentials } = SANDBOX_PROVIDERS[provider];
-    if (!credentials.length) throw new T3CloudError("invalid_input", `${name} takes no key. The person who runs this t3cloud turns it on.`);
+    if (!credentials.length) throw takesNoKey(provider);
     return {
       provider,
       name,
@@ -222,19 +254,17 @@ export class UseCases {
     }
     const cipher = await this.svc.keys.cipher(actor.organizationId);
     const sealed = cipher.seal(JSON.stringify(credentials), purpose.sandboxAccount);
-    await this.useSandboxAccount(actor, provider, sealed);
+    await this.useSandboxAccount(actor, provider, { sealed, makeDefault: input.makeDefault ?? true });
     return { ok: true as const };
   }
 
   async useSandboxProvider(actor: Actor, input: In<typeof Ops.accountUseSandboxProvider>) {
-    const { configured } = await this.fleet.sandboxAccounts(actor.organizationId);
-    if (!configured.has(input.provider))
-      throw new T3CloudError("precondition_failed", `Set a ${SANDBOX_PROVIDERS[input.provider].name} API key first.`);
-    await this.useSandboxAccount(actor, input.provider);
+    await this.checkConfigured(actor.organizationId, input.provider);
+    await this.useSandboxAccount(actor, input.provider, { makeDefault: true });
     return { ok: true as const };
   }
 
-  private async useSandboxAccount(actor: Actor, provider: (typeof SANDBOX_PROVIDER_IDS)[number], sealed?: string) {
+  private async useSandboxAccount(actor: Actor, provider: SandboxProviderId, { sealed, makeDefault }: { sealed?: string; makeDefault: boolean }) {
     const { organizationId, userId } = actor;
     const { sandboxAccount } = schema;
     const replaced = sealed ? await this.fleet.currentFingerprint(organizationId, provider) : null;
@@ -245,11 +275,15 @@ export class UseCases {
           await tx.update(table).set({ accountFingerprint: replaced }).where(and(
             eq(table.organizationId, organizationId), eq(table.sandboxProvider, provider), isNull(table.accountFingerprint),
           ));
-      await tx.update(sandboxAccount).set({ active: false }).where(eq(sandboxAccount.organizationId, organizationId));
+      const [chosen] = await tx.select({ provider: sandboxAccount.provider }).from(sandboxAccount)
+        .where(and(eq(sandboxAccount.organizationId, organizationId), sandboxAccount.active));
+      const current = chosen?.provider ?? this.fleet.deploymentProvider();
+      const active = makeDefault || !current || current === provider;
+      if (active) await tx.update(sandboxAccount).set({ active: false }).where(eq(sandboxAccount.organizationId, organizationId));
       if (sealed)
-        await tx.insert(sandboxAccount).values({ organizationId, provider, credentials: sealed, active: true }).onConflictDoUpdate({
+        await tx.insert(sandboxAccount).values({ organizationId, provider, credentials: sealed, active }).onConflictDoUpdate({
           target: [sandboxAccount.organizationId, sandboxAccount.provider],
-          set: { credentials: sealed, active: true, updatedAt: new Date() },
+          set: { credentials: sealed, active, updatedAt: new Date() },
         });
       else
         await tx.update(sandboxAccount).set({ active: true }).where(and(
@@ -351,6 +385,7 @@ export class UseCases {
         repositories: repositories
           .filter((repository) => repository.environmentId === environment.id)
           .map((repository) => ({ id: repository.id, url: repository.url, ref: repository.ref, folder: repository.folder })),
+        sandboxProvider: environment.sandboxProvider,
         build: this.buildSummary(builds.find((build) => build.environmentId === environment.id)),
         readyBuild: this.buildSummary(readyBuilds.find((build) => build.environmentId === environment.id)),
         threads: own?.threads ?? 0,
@@ -501,8 +536,10 @@ export class UseCases {
     if (input.name === DEFAULT_ENVIRONMENT) throw new T3CloudError("conflict", "The name default is reserved for the initial environment.");
     const repositories = this.checkRepositories(input.repositories ?? []);
     this.checkVariables(input.variables ?? [], true);
-    await this.checkSize(actor.organizationId, input.resources);
-    await this.checkNetwork(actor.organizationId, input.network);
+    const chosen = input.sandboxProvider ?? null;
+    if (chosen) await this.checkConfigured(actor.organizationId, chosen);
+    await this.checkSize(actor.organizationId, chosen, input.resources);
+    await this.checkNetwork(actor.organizationId, chosen, input.network);
     await this.assertNameFree(actor, input.name);
     const [environment] = await this.svc.db
       .insert(schema.environment)
@@ -511,7 +548,7 @@ export class UseCases {
         name: input.name,
         setupScript: input.setupScript ?? "",
         ...environmentColumns(input),
-        resources: input.resources ?? (await this.initialResources(actor.organizationId)),
+        resources: input.resources ?? (await this.initialResources(actor.organizationId, chosen)),
         createdBy: actor.userId,
       })
       .returning();
@@ -524,8 +561,12 @@ export class UseCases {
 
   async environmentsUpdate(actor: Actor, input: In<typeof Ops.environmentsUpdate>) {
     const environment = await this.environmentRow(actor, input.id);
-    await this.checkSize(actor.organizationId, input.resources);
-    await this.checkNetwork(actor.organizationId, input.network);
+    const chosen = input.sandboxProvider === undefined ? environment.sandboxProvider : input.sandboxProvider;
+    const moves = chosen !== environment.sandboxProvider;
+    if (moves && chosen) await this.checkConfigured(actor.organizationId, chosen);
+    await this.checkSize(actor.organizationId, chosen, input.resources);
+    await this.checkNetwork(actor.organizationId, chosen, input.network ?? (moves ? environment.network : undefined));
+    const resources = input.resources ?? (moves ? await this.movedResources(actor.organizationId, environment, chosen) : null);
     if (input.name && input.name !== environment.name) {
       if (input.name === DEFAULT_ENVIRONMENT && !environment.isDefault)
         throw new T3CloudError("conflict", "The name default is reserved for the initial environment.");
@@ -539,7 +580,7 @@ export class UseCases {
         ...(input.name ? { name: input.name } : {}),
         ...(input.setupScript !== undefined ? { setupScript: input.setupScript } : {}),
         ...environmentColumns(input),
-        ...(input.resources ? { resources: { ...input.resources } } : {}),
+        ...(resources ? { resources: { ...resources } } : {}),
         updatedAt: new Date(),
       })
       .where(eq(schema.environment.id, environment.id));
@@ -556,6 +597,7 @@ export class UseCases {
       input.network !== undefined ||
       input.providers !== undefined ||
       input.resources !== undefined ||
+      input.sandboxProvider !== undefined ||
       input.variables !== undefined;
     if (changesBuild) await this.fleet.startBuildIfPossible(actor.organizationId, environment.id, actor.userId);
     return this.environmentsGet(actor, { id: environment.id });
