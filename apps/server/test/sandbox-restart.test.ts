@@ -20,6 +20,7 @@ const paused: string[] = [];
 let refusePause = false;
 let refuseKill = false;
 let builder: string | null = null;
+const pausedByProvider = new Set<string>();
 
 beforeAll(async () => {
   harness = await startHarness({
@@ -34,6 +35,10 @@ beforeAll(async () => {
       prepared.push(account);
       if (builder) await onBuilder(builder);
       throw new Error("Stop the test before creating a sandbox");
+    },
+    state: async (_: SandboxAccount, ref: string) => {
+      if (pausedByProvider.has(ref)) return "paused";
+      throw new Error("the provider is down");
     },
     pause: async (_: SandboxAccount, ref: string) => {
       if (refusePause) throw new Error("the provider is down");
@@ -91,7 +96,7 @@ async function running(threadId: string, fingerprint: string | null = null) {
 const passTime = (id: string) => sql()`update sandbox set last_activity_at = now() - interval '2 hours' where id = ${id}`;
 const stateOf = async (id: string) => (await sql()`select state from sandbox where id = ${id}`)[0].state as string;
 
-test("a sandbox left running is paused even after two quick restarts and a failed pause", async () => {
+test("a sandbox out of reach is paused even after two quick restarts and a failed pause", async () => {
   await running("left");
   paused.length = 0;
   await restarted({}, async () => undefined);
@@ -110,6 +115,14 @@ test("a sandbox left running is paused even after two quick restarts and a faile
   });
   expect(await stateOf("left")).toBe("asleep");
   expect(paused).toEqual(["left-ref"]);
+});
+
+test("a sandbox its provider paused during the restart stays asleep", async () => {
+  await running("dozed");
+  pausedByProvider.add("dozed-ref");
+  paused.length = 0;
+  await restarted({}, () => until(() => stateOf("dozed"), (state) => state === "asleep"));
+  expect(paused).toEqual([]);
 });
 
 test("a sandbox that could not be removed is removed later, and its thread is gone at once", async () => {
