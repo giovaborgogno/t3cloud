@@ -21,6 +21,9 @@ from an account it has no key for.
 When a provider fails to pause or remove a sandbox, t3cloud tries again later, also after a
 restart, so a sandbox nobody uses doesn't keep running.
 
+A restart or an update of t3cloud doesn't stop the agents that are working. t3cloud connects to the
+running sandboxes again and pauses only the idle ones, or one it can't reach for about 10 minutes.
+
 From the command line:
 
 ```sh

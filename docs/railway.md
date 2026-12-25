@@ -77,7 +77,7 @@ repositories. t3cloud stores each user’s connection and tokens. The app’s se
 
 Back up Postgres. In Railway, select the `t3cloud` service, press **Cmd+K** or **Ctrl+K**
 and choose **Deploy Latest Commit**. The update restarts the server and drops open T3 Code
-connections for a moment.
+connections for a moment. Agents keep working in their sandboxes meanwhile.
 
 ## Deploy a fork
 

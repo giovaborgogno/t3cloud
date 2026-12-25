@@ -279,8 +279,12 @@ export class Fleet {
       .set({ state: "deleting", lastActivityAt: new Date() })
       .where(and(interrupted, or(isNotNull(schema.sandbox.buildId), isNull(schema.sandbox.threadId), isNull(schema.sandbox.t3Token))))
       .returning();
-    await this.svc.db.update(schema.sandbox).set({ lastActivityAt: new Date() }).where(interrupted);
+    const left = await this.svc.db.update(schema.sandbox).set({ lastActivityAt: new Date() }).where(interrupted).returning();
     void inParallel(unfinished, (row) => this.removeOrRetryLater(row));
+    void inParallel(left, async ({ threadId }) => {
+      if (threadId && !this.stopping)
+        await this.rejoin(threadId).catch((error) => console.error("[t3cloud] could not rejoin a running sandbox, so t3cloud will try again", error));
+    });
     this.timers = [this.sweepEvery(() => this.sweep()), this.sweepEvery(() => this.finishLeftovers())];
   }
 
@@ -326,7 +330,10 @@ export class Fleet {
       if (row.state === "deleting") return this.removeOrRetryLater(row);
       if (!row.threadId || this.awake.has(row.threadId) || this.transitions.busy(row.threadId)) return;
       await this.svc.db.update(schema.sandbox).set({ lastActivityAt: new Date() }).where(eq(schema.sandbox.id, row.id));
-      await this.sleep(row.threadId, true).catch((error) => console.error("[t3cloud] could not pause a sandbox nobody uses, so t3cloud will try again", error));
+      const { threadId } = row;
+      await this.rejoin(threadId)
+        .catch(() => this.sleep(threadId, true))
+        .catch((error) => console.error("[t3cloud] could not pause a sandbox out of reach, so t3cloud will try again", error));
     });
   }
 
@@ -1491,6 +1498,14 @@ export class Fleet {
   }
 
   wake(threadId: string) {
+    return this.connectTo(threadId, true);
+  }
+
+  private rejoin(threadId: string) {
+    return this.connectTo(threadId, false);
+  }
+
+  private connectTo(threadId: string, start: boolean) {
     return this.serialize(threadId, async () => {
       if (this.awake.has(threadId)) return;
       const [row] = await this.svc.db.select().from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
@@ -1499,10 +1514,11 @@ export class Fleet {
         throw new T3CloudError("precondition_failed", GONE);
       const account = await this.accountFor(row);
       const provider = this.svc.provider;
-      await this.svc.db
-        .update(schema.sandbox)
-        .set({ state: "starting", lastWakeAt: new Date() })
-        .where(eq(schema.sandbox.id, row.id));
+      if (start)
+        await this.svc.db
+          .update(schema.sandbox)
+          .set({ state: "starting", lastWakeAt: new Date() })
+          .where(eq(schema.sandbox.id, row.id));
       let running = false;
       try {
         const state = await provider.state(account, row.providerRef);
@@ -1515,6 +1531,10 @@ export class Fleet {
           throw new T3CloudError("precondition_failed", GONE);
         }
         await this.rememberAccount(row, account);
+        if (state === "paused" && !start) {
+          await this.svc.db.update(schema.sandbox).set({ state: "asleep" }).where(eq(schema.sandbox.id, row.id));
+          return;
+        }
         running = true;
         if (state === "paused") await provider.resume(account, row.providerRef);
         const ref = row.providerRef;
@@ -1545,6 +1565,7 @@ export class Fleet {
         this.attach({ threadId, sandboxId: row.id, placement: row, ref, thread, upstream, endpoint, token, codex, claude, github, mcp });
         await this.markAwake(row.id);
       } catch (error) {
+        if (!start) throw error;
         const stopped = !running || (await provider.pause(account, row.providerRef).then(() => true, isNotFound));
         const message = errorText(error);
         await this.svc.db

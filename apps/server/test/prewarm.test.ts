@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Ops from "@t3cloud/contract";
+import { Fleet } from "../src/core/fleet.ts";
+import { ShellHub } from "../src/core/shell.ts";
 import { LOCAL_ACCOUNT } from "../src/sandbox/provider.ts";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
 import type { RawRpc } from "./rpc.ts";
@@ -186,4 +188,27 @@ test("an idle thread stays awake while its background work runs, and sleeps with
   expect(await idleWith({ taskId: "child", kind: "subagent" })).toBe("awake");
   expect(await idleWith({ taskId: "tests", kind: "command", awaited: true })).toBe("awake");
   await until(() => idleWith({ taskId: "server", kind: "command" }), (state) => state === "asleep");
+}, 90_000);
+
+test("a restarted server rejoins a thread that is working, and still lets it sleep once idle", async () => {
+  const { threadId, ref } = await launch();
+  const { fleet: before, services } = harness.t3cloud;
+  await before["detach"](threadId);
+  const fleet = new Fleet(services, new ShellHub());
+  const stateOf = async () => (await sql()`select state from sandbox where thread_id = ${threadId}`)[0].state as string;
+  const overdue = () => sql()`update sandbox set last_activity_at = now() - interval '2 hours' where thread_id = ${threadId}`;
+  await fleet.boot();
+  try {
+    const awake = (await until(async () => fleet["awake"].get(threadId), Boolean))!;
+    await overdue();
+    await fleet["finishLeftovers"]();
+    expect(await stateOf()).toBe("awake");
+    expect(await services.provider.state(LOCAL_ACCOUNT, ref)).toBe("running");
+    await until(async () => awake.activeRun, (active) => !active);
+    awake.lastActivity = 0;
+    await fleet["sweep"]();
+    expect(await stateOf()).toBe("asleep");
+  } finally {
+    await fleet.stop();
+  }
 }, 90_000);
