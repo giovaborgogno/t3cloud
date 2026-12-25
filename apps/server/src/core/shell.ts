@@ -1,3 +1,4 @@
+import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
@@ -56,6 +57,13 @@ export function storableShell(shell: Record<string, unknown>) {
     status: shell.activeRunId ? "idle" : (shell.status ?? "idle"),
   };
 }
+
+type BackgroundTask = Pick<OrchestrationV2PendingBackgroundTask, "kind" | "awaited">;
+
+export const waitsForBackgroundWork = ({ pendingBackgroundTasks }: { readonly pendingBackgroundTasks?: unknown }) =>
+  ((pendingBackgroundTasks ?? []) as readonly BackgroundTask[]).some(
+    ({ kind, awaited }) => awaited === true || kind === "subagent" || kind === "background_task",
+  );
 
 export class ShellHub {
   readonly configuration = Effect.runSync(PubSub.unbounded<{ organizationId: string; userId?: string; settings?: true }>());

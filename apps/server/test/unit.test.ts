@@ -10,7 +10,7 @@ import { imageName } from "../src/sandbox/image.ts";
 import { limitFrom } from "../src/sandbox/sdk/e2b.ts";
 import { cpuChoices, diskChoices, initialResources, memoryChoices, sizeProblem } from "@t3cloud/contract";
 import { projectIdFromPath } from "../src/core/projects.ts";
-import { storableShell } from "../src/core/shell.ts";
+import { storableShell, waitsForBackgroundWork } from "../src/core/shell.ts";
 import { modelProviders, normalizedPath, safePath } from "../src/gateway/rpc.ts";
 import { createT3Cloud, listenAddress } from "../src/server.ts";
 import { readConfig } from "../src/config.ts";
@@ -298,6 +298,17 @@ describe("thread shells", () => {
     expect(stored.title).toBeUndefined();
     expect(stored.latestVisibleMessage).toBeNull();
     expect(stored.activeRunId).toBeNull();
+  });
+
+  test("a thread waits for its subagents and the commands it said it awaits, not for a server left running", () => {
+    const waits = (...pendingBackgroundTasks: object[]) => waitsForBackgroundWork({ pendingBackgroundTasks });
+    expect(waits({ taskId: "1", kind: "subagent" })).toBe(true);
+    expect(waits({ taskId: "1", kind: "background_task" })).toBe(true);
+    expect(waits({ taskId: "1", kind: "command" }, { taskId: "2", kind: "command", awaited: true })).toBe(true);
+    expect(waits({ taskId: "1", kind: "monitor", awaited: true })).toBe(true);
+    expect(waits({ taskId: "1", kind: "command" }, { taskId: "2", kind: "monitor" })).toBe(false);
+    expect(waits()).toBe(false);
+    expect(waitsForBackgroundWork({})).toBe(false);
   });
 });
 
