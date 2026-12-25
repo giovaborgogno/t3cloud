@@ -7,7 +7,7 @@ import { METHODS } from "../src/gateway/rpc.ts";
 import { link } from "./fixtures/link.ts";
 import { startHarness, type Harness, type Member } from "./harness.ts";
 import { failureTag, type RawRpc } from "./rpc.ts";
-import { launchPayload, openRpc, pair, readyEnvironment } from "./t3.ts";
+import { attach, launchPayload, openRpc, pair, readyEnvironment } from "./t3.ts";
 
 const fixtures = payloads as Record<string, Record<string, unknown>>;
 
@@ -246,6 +246,21 @@ describe("T3 keeps organizations apart", () => {
       expect({ tag: resource._tag, failure: failureTag(reply) }).toEqual({ tag: resource._tag, failure: "EnvironmentAuthorizationError" });
     }
   });
+
+  test("Bob cannot see, remove or send what Alice attached, or see it once it is in her thread", async () => {
+    const { attachment } = await attach(harness, aliceRpc, Buffer.from("alice's notes"), { type: "file", name: "alice.txt", mimeType: "text/plain" });
+    const resource = { _tag: "attachment", attachmentId: attachment.id };
+    expect(failureTag(await bobRpc.call("assets.createUrl", { resource }))).toBe("AssetAttachmentNotFoundError");
+    expect((await bobRpc.call("attachments.delete", { attachmentId: attachment.id })).exit?._tag).toBe("Success");
+    expect((await aliceRpc.call("assets.createUrl", { resource })).exit?._tag).toBe("Success");
+    const { projectId } = (await bobRpc.call("projects.ensureScratch", {})).exit!.value as { projectId: string };
+    expect(projectId).not.toBe(((await aliceRpc.call("projects.ensureScratch", {})).exit!.value as { projectId: string }).projectId);
+    const stolen = await bobRpc.call("orchestration.launchThread", { ...launchPayload(projectId), initialMessage: { text: "x", attachments: [attachment] } });
+    expect(stolen.exit?.cause?.[0]?.error?.message).toContain("no longer on the server");
+    const inThread = { _tag: "attachment", attachmentId: `${aliceThread}-${crypto.randomUUID()}` };
+    expect(failureTag(await bobRpc.call("assets.createUrl", { resource: inThread }))).toBe("EnvironmentAuthorizationError");
+    expect(failureTag(await aliceRpc.call("assets.createUrl", { resource: inThread }, 1, 30_000))).toBe("AssetAttachmentNotFoundError");
+  }, 60_000);
 
   test("Bob cannot start a thread in Alice's project or take her thread id", async () => {
     const inProject = await bobRpc.call("orchestration.launchThread", launchPayload(aliceProject), 1, 30_000);

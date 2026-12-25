@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { errorText } from "@t3cloud/contract";
 import type { Fleet } from "../../core/fleet.ts";
 import { KeyedQueue } from "../../core/keyed-queue.ts";
-import { defaultEnvironmentRoot, projectIdFromPath, projectsOf, resolveProject } from "../../core/projects.ts";
+import { defaultProject, projectsOf, resolveProject } from "../../core/projects.ts";
 import type { Services } from "../../core/services.ts";
 import type { LinkSession } from "../connections.ts";
 import { providerCatalog } from "../providers.ts";
@@ -160,10 +160,9 @@ export class LinkThreads {
   }
 
   private async scratchProject(link: LinkSession) {
-    const root = await defaultEnvironmentRoot(this.svc, link.organizationId);
-    const projectId = root && projectIdFromPath(root);
-    if (!projectId) throw new LinkFailure("invalid_request", "t3cloud has no default environment to run this in. Pass a projectId from t3_project_list.");
-    return projectId;
+    const project = await defaultProject(this.svc, link.organizationId);
+    if (!project) throw new LinkFailure("invalid_request", "t3cloud has no default environment to run this in. Pass a projectId from t3_project_list.");
+    return project.id;
   }
 
   async import(caller: Caller, input: Input) {

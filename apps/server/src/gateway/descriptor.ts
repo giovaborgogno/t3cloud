@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { MAX_UPLOAD_BYTES } from "../body.ts";
 import type { Config } from "../config.ts";
 
 export function environmentId(config: Config) {
@@ -23,6 +24,9 @@ export function descriptor(config: Config, name = "") {
       linkFence: true,
       runScopedThreadWait: true,
       threadImport: true,
+      attachmentUploads: true,
+      questionAttachments: true,
+      fileAttachments: { maxUploadBytes: MAX_UPLOAD_BYTES },
     },
   };
 }

@@ -9,7 +9,7 @@ import { T3CloudError } from "@t3cloud/contract";
 import { apiRoutes } from "./api/router.ts";
 import { CLIENT_IP_HEADER } from "./auth/auth.ts";
 import { MAX_LINK_CALL_BYTES, MAX_UPLOAD_BYTES, withinBodyLimit } from "./body.ts";
-import { UPLOAD_PREFIX } from "./gateway/link/uploads.ts";
+import { UPLOAD_PREFIX } from "./gateway/uploads.ts";
 import { socketRoute } from "./gateway/socket.ts";
 import { MCP_PATH, OAUTH_ROUTES, RESOURCE_METADATA_PATH, SERVER_METADATA_PATH } from "./mcp/oauth.ts";
 import type { T3Cloud } from "./server.ts";

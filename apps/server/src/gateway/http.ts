@@ -6,11 +6,12 @@ import type { Fleet } from "../core/fleet.ts";
 import type { Services } from "../core/services.ts";
 import { endpointUrl } from "../sandbox/endpoint.ts";
 import { askSandbox } from "../sandbox/upstream.ts";
-import { unwrapAssetPath } from "./assets.ts";
+import { ASSET_SAFETY, unwrapAssetPath } from "./assets.ts";
 import { claimPairingCode, clientSession, openConnection, type ConnectionSession } from "./connections.ts";
 import { descriptor } from "./descriptor.ts";
 import type { LinkServer } from "./link/server.ts";
 import type { Gateway } from "./rpc.ts";
+import { UPLOAD_PREFIX } from "./uploads.ts";
 
 const TICKET_TTL_MS = 5 * 60_000;
 
@@ -203,7 +204,16 @@ export class T3Http {
     });
   }
 
+  private async upload(request: Request, token: string) {
+    const { attachments } = this.gateway;
+    const response = await (attachments.expects(token) ? attachments : this.links).receive(request, token);
+    for (const [name, value] of Object.entries(CORS)) response.headers.set(name, value);
+    return response;
+  }
+
   private async asset(request: Request, path: string) {
+    const held = await this.gateway.attachments.serve(path);
+    if (held) return held;
     const target = unwrapAssetPath(this.svc.config.masterKey ?? "", path);
     if (!target) return notFound();
     const [row] = await this.svc.db.select({ id: schema.thread.id }).from(schema.thread).where(eq(schema.thread.id, target.threadId));
@@ -233,8 +243,7 @@ export class T3Http {
       const value = upstream.headers.get(name);
       if (value) headers.set(name, value);
     }
-    headers.set("x-content-type-options", "nosniff");
-    headers.set("content-security-policy", "default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+    for (const [name, value] of Object.entries(ASSET_SAFETY)) headers.set(name, value);
     return new Response(request.method === "HEAD" ? null : upstream.body, { status: upstream.status, headers });
   }
 
@@ -263,6 +272,7 @@ export class T3Http {
       if (path === "/api/auth/clients/revoke") return forbidden("Manage T3 connections in t3cloud's settings.");
       if (path === "/api/orchestration/shell" && request.method === "GET") return await this.shell(request);
       if (path === "/api/pull-requests/diff" && request.method === "POST") return await this.pullRequestDiff(request);
+      if (path.startsWith(UPLOAD_PREFIX) && request.method === "POST") return await this.upload(request, path.slice(UPLOAD_PREFIX.length));
       if (path.startsWith("/api/assets/") && (request.method === "GET" || request.method === "HEAD")) return await this.asset(request, path);
       const thread = THREAD_ROUTE.exec(path);
       if (thread && request.method === "GET") return await this.threadRoute(request, decodeURIComponent(thread[1]!), thread[2] ?? "");
