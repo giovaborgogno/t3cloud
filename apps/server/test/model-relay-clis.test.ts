@@ -185,7 +185,9 @@ describe("the launchers leave a person's own sign-in alone", () => {
   }, 90_000);
 
   test("reading the environment twice does not make a launcher call itself", async () => {
-    expect(await run(`. ${sandbox.root}/env; echo "$T3CLOUD_RELAY_CODEX"`)).not.toContain("/relay/");
+    const again = `. ${sandbox.root}/env; echo "$T3CLOUD_RELAY_CODEX"`;
+    expect(await run(again)).not.toContain("/relay/");
+    expect(await run(`unset T3CLOUD_RELAY_CODEX; ${again}`)).not.toContain("/relay/");
     expect(readFileSync(join(sandbox.root, "env"), "utf8")).toContain("T3CLOUD_RELAY_CODEX");
   });
 });
