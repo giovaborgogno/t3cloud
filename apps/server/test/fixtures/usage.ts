@@ -1,13 +1,14 @@
 import * as Ops from "@t3cloud/contract";
 import { startHarness, until } from "../harness.ts";
-import { launchPayload, openRpc, pair, readyEnvironment } from "../t3.ts";
+import { launchPayload, openRpc, pair, readyEnvironment, whenReady } from "../t3.ts";
 
 export async function startUsage() {
   const harness = await startHarness();
   const alice = await harness.signUp("alice@example.com");
   const organizationId = (await alice.client.call(Ops.accountGet, {})).organization.id;
   const environmentId = (await readyEnvironment(alice, "app")).id;
-  await until(() => alice.client.call(Ops.environmentsGet, { id: "default" }), ({ build }) => build?.status === "ready");
+  await alice.client.call(Ops.buildsStart, { environmentId: "default" });
+  await whenReady(alice, "default");
   const rpc = await openRpc(harness, (await pair(harness, alice)).token);
   const { fleet, services } = harness.t3cloud;
   const sql = () => services.db.$client;
