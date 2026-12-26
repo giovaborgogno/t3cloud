@@ -69,6 +69,21 @@ thread or goes on in the same one, in the environment of the project you choose.
 - A schedule that an agent makes with T3 Code's own tools stays in its sandbox, and doesn't run while that sandbox sleeps.
   Make it yourself in T3 Code instead.
 
+## Phone notifications
+
+t3cloud can notify your phone when a thread finishes, fails or needs you, with your computer off. The
+notification arrives in the T3 Code app through [T3 Connect](decisions/0024-notify-phones-through-t3-connect.md).
+
+1. Sign in to T3 Connect in T3 Code on your phone and allow notifications.
+2. In t3cloud, open **Settings → Phone notifications**, enter the email of your T3 account and choose **Turn on**.
+3. In T3 Code, open T3 Connect in Settings and add the machine if it shows the same code.
+4. Choose **Send a test**.
+
+T3 Connect gets the title, state and model of each thread and the name of its environment. It never
+gets your messages and can't open or change anything in t3cloud. Notifications are yours alone and off until you turn them on.
+
+**Turn off** stops them. To take t3cloud off your account too, remove it in T3 Connect.
+
 ## Link another machine
 
 A machine that runs T3 Code can move threads to t3cloud and delegate work to it.

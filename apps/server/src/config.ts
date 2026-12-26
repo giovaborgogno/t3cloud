@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { isSandboxProviderId, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, type SandboxProviderId } from "@t3cloud/contract";
+import { isLoopback, isSandboxProviderId, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, type SandboxProviderId } from "@t3cloud/contract";
 
 const BUILT_WEB = new URL("../../web/dist", import.meta.url).pathname;
 
@@ -29,6 +29,7 @@ export interface Config {
   readonly webRoot: string | null;
   readonly clientIpHeader: string | null;
   readonly prewarm: boolean;
+  readonly t3ConnectUrl: string;
 }
 
 const pair = (id: string | undefined, secret: string | undefined) =>
@@ -45,6 +46,12 @@ function readSandboxCredentials(env: Record<string, string | undefined>): Deploy
     id, SANDBOX_PROVIDERS[id].credentials.map((field) => [field.name, env[field.env]?.trim() ?? ""] as const),
   ] as const);
   return Object.fromEntries(read.filter(([, values]) => values.every(([, value]) => value)).map(([id, values]) => [id, Object.fromEntries(values)]));
+}
+
+function readT3ConnectUrl(value: string | undefined) {
+  const url = (value?.trim() || "https://relay.t3.codes").replace(/\/+$/, "");
+  if (!URL.canParse(url) || (!url.startsWith("https://") && !isLoopback(url))) throw new Error("T3CLOUD_T3_CONNECT_URL must be an https address.");
+  return url;
 }
 
 export function readConfig(env: Record<string, string | undefined> = process.env): Config {
@@ -83,6 +90,7 @@ export function readConfig(env: Record<string, string | undefined> = process.env
     localSandboxBase: env.T3CLOUD_LOCAL_SANDBOX_DIR ?? "/tmp/t3cloud-local-sandboxes",
     t3Version: T3_VERSION,
     prewarm: env.T3CLOUD_PREWARM !== "0",
+    t3ConnectUrl: readT3ConnectUrl(env.T3CLOUD_T3_CONNECT_URL),
     webRoot: env.T3CLOUD_WEB_ROOT ?? (existsSync(BUILT_WEB) ? BUILT_WEB : null),
     clientIpHeader: env.T3CLOUD_CLIENT_IP_HEADER?.trim() || (env.RAILWAY_ENVIRONMENT_ID ? "x-real-ip" : null),
   };

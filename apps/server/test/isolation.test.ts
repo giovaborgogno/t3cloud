@@ -5,6 +5,7 @@ import { resetPassword } from "../src/auth/reset-password.ts";
 import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
 import { METHODS } from "../src/gateway/rpc.ts";
 import { link } from "./fixtures/link.ts";
+import { startRelay } from "./fixtures/relay.ts";
 import { startHarness, type Harness, type Member } from "./harness.ts";
 import { failureTag, type RawRpc } from "./rpc.ts";
 import { attach, launchPayload, openRpc, pair, readyEnvironment } from "./t3.ts";
@@ -21,6 +22,7 @@ let aliceThread: string;
 let aliceWorktree: string;
 let aliceProject: string;
 let aliceOrganization: string;
+const relay = startRelay();
 
 async function refused(promise: Promise<unknown>, codes: string[] = ["not_found"]) {
   const error = await promise.then(
@@ -32,7 +34,7 @@ async function refused(promise: Promise<unknown>, codes: string[] = ["not_found"
 }
 
 beforeAll(async () => {
-  harness = await startHarness({ T3CLOUD_SIGNUP: "open", T3CLOUD_PERSONAL_PROVIDERS: "1" });
+  harness = await startHarness({ T3CLOUD_SIGNUP: "open", T3CLOUD_PERSONAL_PROVIDERS: "1", T3CLOUD_T3_CONNECT_URL: relay.url });
   alice = await harness.signUp("alice@example.com");
   bob = await harness.signUp("bob@example.com");
   aliceOrganization = (await alice.client.call(Ops.accountGet, {})).organization.id;
@@ -301,6 +303,29 @@ describe("T3 keeps organizations apart", () => {
     const kept = (await aliceRpc.call("scheduledTasks.subscribe", {})).chunks[0] as { tasks: unknown[] };
     expect(kept.tasks).toMatchObject([{ id, title: "alice-schedule", prompt: "alice-prompt", enabled: false, runCount: 0 }]);
     expect(JSON.stringify(await harness.t3cloud.services.db.$client`select * from scheduled_task`)).not.toContain("alice-");
+  }, 60_000);
+
+  test("Bob cannot see, change or receive Alice's phone notifications", async () => {
+    const { notifications, services } = harness.t3cloud;
+    await alice.client.call(Ops.notificationsTurnOn, { email: "alice@t3.example" });
+    const off = { status: "off" as const, sentTo: null, code: null, expiresAt: null, problem: null };
+    expect(await bob.client.call(Ops.notificationsGet, {})).toEqual(off);
+    await bob.client.call(Ops.notificationsTurnOff, {});
+    relay.approve(relay.latest(), "alice-t3");
+    await notifications.checkRequests();
+    expect(await alice.client.call(Ops.notificationsGet, {})).toMatchObject({ status: "on" });
+    await refused(bob.client.call(Ops.notificationsTest, {}), ["precondition_failed"]);
+    const teammate = { organizationId: aliceOrganization, userId: bob.userId };
+    expect(await notifications.get(teammate)).toEqual(off);
+    const { organization } = await bob.client.call(Ops.accountGet, {});
+    const run = { title: "bob-thread", status: "failed", latestRunId: "run", latestRunCompletedAt: new Date(Date.now() + 1000).toISOString(), updatedAt: new Date().toISOString(), lineage: {} };
+    for (const organizationId of [organization.id, aliceOrganization])
+      notifications["hear"]({ organizationId, userId: bob.userId, threadId: crypto.randomUUID(), shell: run });
+    await Bun.sleep(notifications.timing.hold + 500);
+    expect(relay.delivered).toEqual([]);
+    const stored = JSON.stringify(await services.db.$client`select * from phone_link`);
+    for (const secret of ["alice@", "PRIVATE KEY", "cred_"]) expect(stored).not.toContain(secret);
+    await alice.client.call(Ops.notificationsTurnOff, {});
   }, 60_000);
 
   test("Bob cannot read or change pull requests, issues or clones through Alice's project", async () => {

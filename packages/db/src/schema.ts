@@ -4,6 +4,7 @@ import { DEFAULT_RESOURCES } from "@t3cloud/contract/sizes";
 import {
   bigserial,
   boolean,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -380,5 +381,37 @@ export const scheduledTask = pgTable(
     primaryKey({ columns: [table.organizationId, table.userId, table.id] }),
     index("scheduled_task_due_idx").on(table.nextRunAt),
     index("scheduled_task_thread_idx").on(table.threadId),
+  ],
+);
+
+export const phoneLink = pgTable(
+  "phone_link",
+  {
+    organizationId: organizationId(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    secret: text("secret").notNull(),
+    status: text("status").$type<"asking" | "on" | "off" | "failed">().notNull(),
+    requestId: text("request_id"),
+    sentTo: text("sent_to").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    askedAt: timestamp("asked_at", { withTimezone: true }),
+    linkedAt: timestamp("linked_at", { withTimezone: true }),
+    problem: text("problem"),
+  },
+  (table) => [primaryKey({ columns: [table.organizationId, table.userId] })],
+);
+
+export const phoneNotice = pgTable(
+  "phone_notice",
+  {
+    threadId: text("thread_id").primaryKey(),
+    organizationId: text("organization_id").notNull(),
+    userId: text("user_id").notNull(),
+    key: text("key").notNull(),
+    unsent: text("unsent"),
+  },
+  (table) => [
+    foreignKey({ columns: [table.organizationId, table.userId], foreignColumns: [phoneLink.organizationId, phoneLink.userId] }).onDelete("cascade"),
+    index("phone_notice_owner_idx").on(table.organizationId, table.userId),
   ],
 );

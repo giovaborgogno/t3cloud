@@ -1,5 +1,6 @@
 import type { AnyOperation, InputOf, OutputOf } from "@t3cloud/contract";
 import type { Auth } from "../auth/auth.ts";
+import type { PhoneNotifications } from "../core/notifications.ts";
 import type { Actor, Services } from "../core/services.ts";
 import type { UseCases } from "../core/usecases.ts";
 import type { AgentSetup } from "../gateway/agent-setup.ts";
@@ -11,7 +12,7 @@ export type Handlers = {
   [Id in keyof Operations]: (actor: Actor, input: InputOf<Operations[Id]>) => Promise<OutputOf<Operations[Id]>>;
 };
 
-export function makeHandlers(svc: Services, auth: Auth, usecases: UseCases, agentSetup: AgentSetup): Handlers {
+export function makeHandlers(svc: Services, auth: Auth, usecases: UseCases, agentSetup: AgentSetup, notifications: PhoneNotifications): Handlers {
   return {
     "account.get": (actor) => usecases.account(actor),
     "account.setSandboxKey": (actor, input) => usecases.setSandboxKey(actor, input),
@@ -49,5 +50,9 @@ export function makeHandlers(svc: Services, auth: Auth, usecases: UseCases, agen
     "github.status": (actor) => usecases.githubStatus(actor),
     "github.auth": (actor, input) => usecases.githubAuth(actor, input),
     "repositories.available": (actor, input) => usecases.repositoriesAvailable(actor, input),
+    "notifications.get": (actor) => notifications.get(actor),
+    "notifications.turnOn": (actor, input) => notifications.turnOn(actor, input.email),
+    "notifications.turnOff": (actor) => notifications.turnOff(actor),
+    "notifications.test": (actor) => notifications.test(actor),
   };
 }
