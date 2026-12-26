@@ -5,8 +5,9 @@
 **/.env.*
 **/node_modules
 vendor
-apps/web/dist
+**/dist
 **/*.log
 .github
 docs
 **/*.pem
+deploy

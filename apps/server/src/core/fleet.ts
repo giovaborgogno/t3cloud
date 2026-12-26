@@ -59,6 +59,7 @@ const WARM_MS = 5 * 60_000;
 const WARM_PROBE = "5 seconds";
 const REACH_SECONDS = 2;
 const FETCH_MS = 45_000;
+const LISTED_WITHIN_MS = 10_000;
 const REBUILD_AFTER_MS = 24 * 60 * 60_000;
 const THREAD_ID = /^(?!thread-import-)[A-Za-z0-9_-]{1,80}$/;
 const IMPORTED_THREAD_ID = /^thread:import:[0-9a-f]{32}$/;
@@ -134,6 +135,7 @@ interface Awake extends Connected {
   waitsForPerson: boolean;
   shell: Record<string, unknown> | null;
   stored: string | null;
+  readonly listed: PromiseWithResolvers<void>;
 }
 
 const AS_SANDBOX_USER_HOME = `if [ "$(id -u)" = 0 ] && id ${SANDBOX_USER} >/dev/null 2>&1; then export HOME=/home/${SANDBOX_USER}; fi;`;
@@ -1405,7 +1407,9 @@ export class Fleet {
       waitsForPerson: false,
       shell: connected.thread.shell,
       stored: null,
+      listed: Promise.withResolvers(),
     };
+    if (awake.shell) awake.listed.resolve();
     this.awake.set(threadId, awake);
     this.settle(threadId, true);
     const refresh = upstream.client["server.refreshProviders"]!({ fresh: true }) as Effect.Effect<unknown>;
@@ -1460,6 +1464,7 @@ export class Fleet {
         .where(eq(schema.thread.id, awake.threadId));
       awake.shell = shell;
       awake.stored = stored;
+      awake.listed.resolve();
     }
     if (archived)
       this.shells.publish(awake.thread.organizationId, {
@@ -1473,6 +1478,10 @@ export class Fleet {
         location: "active",
         thread,
       });
+  }
+
+  async whenListed(threadId: string) {
+    await Promise.race([this.awake.get(threadId)?.listed.promise, Bun.sleep(LISTED_WITHIN_MS)]);
   }
 
   touch(threadId: string) {

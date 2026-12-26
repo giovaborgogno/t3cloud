@@ -16,8 +16,8 @@ test("a local sandbox behind a symlink has the path git reports, and ignores the
   const provider = sandboxGate({ local: localSandboxes({ base: join(folder, "link"), binPath: "/usr/bin" }) });
   const ref = await provider.create(account, { source: { kind: "template", name: "t" }, resources: DEFAULT_RESOURCES, metadata: {}, network: { allowOut: null } });
   const root = provider.root(account, ref);
-  const { stdout } = await provider.exec(account, ref, "git init -q code && git -C code rev-parse --show-toplevel && git config --system --list");
-  expect(stdout.trim()).toBe(`${root}/code`);
+  const { stdout } = await provider.exec(account, ref, "git init -q code && git -C code rev-parse --show-toplevel && git config --list --show-scope | grep -c ^system || true");
+  expect(stdout.trim()).toBe(`${root}/code\n0`);
   expect(root.startsWith(realpathSync(join(folder, "real")))).toBe(true);
   await provider.kill(account, ref);
 });

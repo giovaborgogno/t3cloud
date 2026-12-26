@@ -1,0 +1,50 @@
+name: t3cloud-server
+
+services:
+  t3cloud:
+    image: ${T3CLOUD_IMAGE:-ghcr.io/giovaborgogno/t3cloud:latest}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8787"
+      DATABASE_URL: postgres://t3cloud:${POSTGRES_PASSWORD:?Run bash setup.sh in deploy/ to create .env with a database password}@postgres:5432/t3cloud
+    ports:
+      - "127.0.0.1:8787:8787"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    stop_grace_period: 40s
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: t3cloud
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run bash setup.sh in deploy/ to create .env with a database password}
+      POSTGRES_DB: t3cloud
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U t3cloud"]
+      interval: 5s
+      retries: 20
+
+  caddy:
+    image: caddy:2.11-alpine
+    profiles: [https]
+    restart: unless-stopped
+    environment:
+      T3CLOUD_URL: ${T3CLOUD_URL:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    depends_on:
+      - t3cloud
+
+volumes:
+  postgres:
+  caddy:

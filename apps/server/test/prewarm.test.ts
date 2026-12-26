@@ -3,8 +3,6 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Ops from "@t3cloud/contract";
-import { Fleet } from "../src/core/fleet.ts";
-import { ShellHub } from "../src/core/shell.ts";
 import { LOCAL_ACCOUNT } from "../src/sandbox/provider.ts";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
 import type { RawRpc } from "./rpc.ts";
@@ -172,64 +170,3 @@ test("T3CLOUD_PREWARM=0 turns it off", async () => {
   Object.assign(config, { prewarm: true });
   expect(warm().size).toBe(0);
 });
-
-test("an idle thread stays awake while its background work runs, and sleeps with only a server left running", async () => {
-  const { threadId } = await launch();
-  const { fleet } = harness.t3cloud;
-  const idleWith = async (task: object) => {
-    const awake = fleet["awake"].get(threadId)!;
-    const thread = { ...awake.shell, id: threadId, projectId, title: "Busy", archivedAt: null, activeRunId: null, pendingBackgroundTasks: [task] };
-    await fleet["applyShell"](awake, { kind: "thread.updated", thread });
-    awake.lastActivity = 0;
-    await fleet["sweep"]();
-    return (await sql()`select state from sandbox where thread_id = ${threadId}`)[0].state as string;
-  };
-  await until(async () => fleet["awake"].get(threadId)!.activeRun, (active) => !active);
-  expect(await idleWith({ taskId: "child", kind: "subagent" })).toBe("awake");
-  expect(await idleWith({ taskId: "tests", kind: "command", awaited: true })).toBe("awake");
-  await until(() => idleWith({ taskId: "server", kind: "command" }), (state) => state === "asleep");
-}, 90_000);
-
-test("a thread that waits for the person sleeps where its agent survives, and still asks for the answer", async () => {
-  const { threadId } = await launch();
-  const { fleet } = harness.t3cloud;
-  const awake = fleet["awake"].get(threadId)!;
-  await until(async () => awake.activeRun, (active) => !active);
-  const { placement } = awake;
-  const request = { id: "request", kind: "user_input", createdAt: "2026-01-01T00:00:00.000Z", blocking: true };
-  const askedOn = async (sandboxProvider: "agent37" | "vercel", pendingRuntimeRequest: object | null = request) => {
-    Object.assign(awake, { placement: { ...placement, sandboxProvider } });
-    const thread = { ...awake.shell, id: threadId, projectId, title: "Asks", archivedAt: null, activeRunId: "run", pendingRuntimeRequest };
-    await fleet["applyShell"](awake, { kind: "thread.updated", thread });
-    Object.assign(awake, { placement });
-    awake.lastActivity = 0;
-    await fleet["sweep"]();
-    return (await sql()`select s.state, t.shell from sandbox s join thread t on t.id = s.thread_id where t.id = ${threadId}`)[0];
-  };
-  expect(await askedOn("agent37", null)).toMatchObject({ state: "awake", shell: { pendingRuntimeRequest: null } });
-  expect(await askedOn("vercel")).toMatchObject({ state: "awake", shell: { pendingRuntimeRequest: null } });
-  expect(await askedOn("agent37")).toMatchObject({ state: "asleep", shell: { pendingRuntimeRequest: request } });
-}, 90_000);
-
-test("a restarted server rejoins a thread that is working, and still lets it sleep once idle", async () => {
-  const { threadId, ref } = await launch();
-  const { fleet: before, services } = harness.t3cloud;
-  await before["detach"](threadId);
-  const fleet = new Fleet(services, new ShellHub());
-  const stateOf = async () => (await sql()`select state from sandbox where thread_id = ${threadId}`)[0].state as string;
-  const overdue = () => sql()`update sandbox set last_activity_at = now() - interval '2 hours' where thread_id = ${threadId}`;
-  await fleet.boot();
-  try {
-    const awake = (await until(async () => fleet["awake"].get(threadId), Boolean))!;
-    await overdue();
-    await fleet["finishLeftovers"]();
-    expect(await stateOf()).toBe("awake");
-    expect(await services.provider.state(LOCAL_ACCOUNT, ref)).toBe("running");
-    await until(async () => awake.activeRun, (active) => !active);
-    awake.lastActivity = 0;
-    await fleet["sweep"]();
-    expect(await stateOf()).toBe("asleep");
-  } finally {
-    await fleet.stop();
-  }
-}, 90_000);

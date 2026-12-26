@@ -8,7 +8,7 @@ import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
 import { approve, link, postJson, register } from "./fixtures/link.ts";
 import { startHarness, type Harness, type Member } from "./harness.ts";
 import { RawRpc, failureTag } from "./rpc.ts";
-import { attach, decodes, launchPayload, openRpc, pair, readyEnvironment, ticket } from "./t3.ts";
+import { attach, decodes, launchPayload, openRpc, pair, readyEnvironment, ticket, whenReady } from "./t3.ts";
 
 const fixtures = payloads as Record<string, unknown>;
 
@@ -310,7 +310,8 @@ describe("RPC policies", () => {
     expect(config.exit!.value).toMatchObject({ environment: { label: "Cloud" }, settings: { branchNamePrefix: "gio" } });
     const rows = await harness.t3cloud.services.db.$client`select settings from t3_settings`;
     expect(rows).toHaveLength(1);
-    expect(rows[0].settings).not.toContain("gio");
+    expect(rows[0].settings).toStartWith("v2.");
+    expect(rows[0].settings).not.toContain('"branchNamePrefix"');
     await rpc.call("server.updateSettings", { patch: { environmentName: "", branchNamePrefix: "t3" } });
     expect((await rpc.call("server.getSettings", {})).exit!.value).toMatchObject({ branchNamePrefix: "t3", environmentName: "" });
   });
@@ -538,8 +539,8 @@ describe("attachments", () => {
 
   test("files reach the sandbox with the first message and with the next ones", async () => {
     const { projectId } = (await rpc.call("projects.ensureScratch", {})).exit!.value as { projectId: string };
-    const starter = (await alice.client.call(Ops.environmentsList, {})).find(({ isDefault }) => isDefault)!;
-    for (let attempt = 0; attempt < 300 && !(await alice.client.call(Ops.environmentsGet, { id: starter.id })).readyBuild; attempt++) await Bun.sleep(200);
+    await alice.client.call(Ops.buildsStart, { environmentId: "default" });
+    await whenReady(alice, "default");
     const image = (await attach(harness, rpc, picture, { name: "shot.png", mimeType: "image/png" })).attachment;
     const file = (await attach(harness, rpc, notes, { type: "file", name: "notes.txt", mimeType: "text/plain" })).attachment;
     const threadId = crypto.randomUUID();

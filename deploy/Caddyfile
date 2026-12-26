@@ -1,0 +1,6 @@
+{$T3CLOUD_URL} {
+	reverse_proxy t3cloud:8787 {
+		header_up X-Real-IP {remote_host}
+		flush_interval -1
+	}
+}

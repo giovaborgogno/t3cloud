@@ -21,6 +21,7 @@ variables, network, providers). This file is a map. Why it is this way is in
   client (UI, CLI, MCP, other agents) goes through it.
 - `packages/db`: Postgres client, Drizzle schema, relations and migrations. The server
   opens the connection and applies migrations on startup.
+- `deploy/`: Docker Compose for running a server: t3cloud, Postgres and Caddy.
 - `t3/`: T3 Code's contracts vendored at `T3_PIN`. Never edit; run `bun run t3:vendor`.
 - `docs/reference/`: generated operation catalog and OpenAPI. Never edit; run
   `bun run generate`.
@@ -32,9 +33,11 @@ variables, network, providers). This file is a map. Why it is this way is in
 - `bun run dev`: the server on :8787. `T3CLOUD_SANDBOX=local` runs sandboxes as local
   processes, so everything except the providers themselves works without a key.
 - `bun run check`: types, the no-comments rule, generated files, the T3 pin and inventory,
-  and the tests. Run it before every push.
+  the web build, and the tests. Run it before every push. `--without-tests` skips the tests.
 - `bun run test` or `cd apps/server && bun test test/<file>`: tests need the compose
-  Postgres on 5433; each run makes and drops its own database.
+  Postgres on 5433; each run makes and drops its own database. `bun run test` runs four
+  files at a time, slowest first by `apps/server/test/timings.json`. The slowest file sets
+  how fast CI can be: split one that grows past the others, then add `--update-timings`.
 - `T3CLOUD_LIVE_E2B=1 bun test test/e2b.live.test.ts` from `apps/server`, with `E2B_API_KEY`
   set: the live test against E2B. It costs E2B credits. `test/e2b-link.live.test.ts` moves a
   thread from another machine to E2B the same way.
@@ -44,6 +47,8 @@ variables, network, providers). This file is a map. Why it is this way is in
 - `T3CLOUD_LIVE_SANDBOX=<provider> bun test test/sandbox.live.test.ts` from `apps/server`, with
   that provider's variables set: a whole thread on the real service. It costs its credits.
 - `bun run t3cloud <command>`: the CLI from source.
+- `bun run t3:bump`: moves the T3 pin, the vendored contracts and the inventory to the latest
+  T3 nightly. `.github/workflows/t3-nightly.yml` does it every night and opens a pull request.
 
 ## Rules
 

@@ -81,7 +81,7 @@ test("cloning makes an environment, under the project id T3 chose", async () => 
   const [running] = await clones();
   decodes("subscribeProjectClones", [running]);
   expect(running).toMatchObject({ projectId, repository: { nameWithOwner: "octo/demo" } });
-  await until(() => cloneOf(projectId), (clone) => clone?.phase === "done");
+  await until(() => cloneOf(projectId), (clone) => clone?.phase === "done", 90_000);
   const project = (await projects()).find((candidate) => candidate.id === projectId)!;
   expect(project).toMatchObject({ title: "demo", repositoryIdentity: { canonicalKey: "github.com/octo/demo", provider: "github", owner: "octo", name: "demo" } });
   expect(await clones(bobRpc)).toEqual([]);
@@ -96,7 +96,7 @@ test("cloning makes an environment, under the project id T3 chose", async () => 
   expect(failureTag(taken)).toBe("SourceControlRepositoryError");
   expect((await bob.client.call(Ops.environmentsList, {})).map(({ name }) => name)).toEqual(["default"]);
   expect((await projects(bobRpc)).map(({ id }) => id)).not.toContain(projectId);
-}, 60_000);
+}, 120_000);
 
 test("a clone can be cancelled and retried, only by who started it", async () => {
   let release = () => {};

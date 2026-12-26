@@ -20,6 +20,8 @@ import { descriptor } from "../src/gateway/descriptor.ts";
 import { forT3Cloud } from "../src/gateway/providers.ts";
 import { describeChange } from "../src/mcp/changes.ts";
 import { MasterKeyMissing, Vault } from "../src/vault/vault.ts";
+import { notesOf } from "../../../scripts/release-notes.ts";
+import { shards, testFiles } from "../../../scripts/test.ts";
 
 describe("vault", () => {
   const vault = new Vault("a-master-key-that-is-at-least-32-chars");
@@ -396,4 +398,19 @@ test("an agent that moves an environment to another provider asks with the names
   expect(await asked(null, "daytona")).toBe("Change the environment app?\n\nSandbox provider: the default → Daytona");
   expect(await asked("upstash", null)).toBe("Change the environment app?\n\nSandbox provider: Upstash Box → the default");
   expect(await asked("e2b", "e2b")).toContain("Nothing in it changes");
+});
+
+test("release notes are the version's own section of the changelog", () => {
+  const changelog = "# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2027-01-02\n\n### Added\n\n- Two\n\n## [0.1.0] - 2027-01-01\n\n- One\n\n[0.1.0]: https://example.com\n";
+  expect(notesOf(changelog, "0.2.0")).toBe("### Added\n\n- Two");
+  expect(notesOf(changelog, "0.1.0")).toBe("- One");
+  expect(() => notesOf(changelog, "0.3.0")).toThrow("no notes for 0.3.0");
+});
+
+test("test runners share the files by how long they take, and none is left out", () => {
+  expect(shards(["slow", "one", "two", "three"], { slow: 90_000, one: 30_000, two: 30_000, three: 30_000 }, 2)).toEqual([["slow"], ["one", "three", "two"]]);
+  expect(shards(["known", "new"], { known: 1 }, 1)).toEqual([["new", "known"]]);
+  const files = testFiles();
+  expect(files).toContain("apps/server/test/unit.test.ts");
+  expect(shards(files, {}, 8).flat().sort()).toEqual(files);
 });

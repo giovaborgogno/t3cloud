@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { SQL } from "bun";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { T3CloudClient } from "@t3cloud/contract";
+import { environmentsGet, T3CloudClient } from "@t3cloud/contract";
 import { readConfig, type Config } from "../src/config.ts";
 import { LOCAL_ACCOUNT } from "../src/sandbox/provider.ts";
 import { createT3Cloud, serve, type T3Cloud } from "../src/server.ts";
@@ -37,11 +37,18 @@ async function freshDatabase(name: string) {
   return url.toString();
 }
 
+async function freePort() {
+  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+  const { port } = probe;
+  await probe.stop(true);
+  return port!;
+}
+
 export async function startHarness(overrides: Record<string, string> = {}): Promise<Harness> {
   const name = `t3cloud_test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
   const databaseUrl = await freshDatabase(name);
   const sandboxes = mkdtempSync(join(tmpdir(), "t3cloud-test-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   const config = readConfig({
     PORT: String(port),
     T3CLOUD_URL: `http://127.0.0.1:${port}`,
@@ -60,6 +67,12 @@ export async function startHarness(overrides: Record<string, string> = {}): Prom
     if (ok) break;
     await Bun.sleep(50);
   }
+  const stopUnusedDefaultBuild = async (client: T3CloudClient) => {
+    const { build } = await client.call(environmentsGet, { id: "default" });
+    if (!build) return;
+    await t3cloud.fleet.stopBuild(build.id);
+    await t3cloud.fleet.waitForBuild(build.id);
+  };
   const signUp = async (email: string, name = email.split("@")[0]!) => {
     const response = await fetch(`${url}/t3cloud/auth/sign-up/email`, {
       method: "POST",
@@ -72,13 +85,9 @@ export async function startHarness(overrides: Record<string, string> = {}): Prom
       .getSetCookie()
       .map((value) => value.split(";")[0])
       .join("; ");
-    return {
-      email,
-      cookie,
-      bearer: body.token,
-      userId: body.user.id,
-      client: new T3CloudClient({ baseUrl: url, bearer: body.token }),
-    };
+    const client = new T3CloudClient({ baseUrl: url, bearer: body.token });
+    if (config.sandboxProvider === "local") await stopUnusedDefaultBuild(client);
+    return { email, cookie, bearer: body.token, userId: body.user.id, client };
   };
   return {
     t3cloud,
@@ -87,6 +96,8 @@ export async function startHarness(overrides: Record<string, string> = {}): Prom
     signUp,
     close: async () => {
       await Effect.runPromise(Fiber.interrupt(fiber));
+      const { fleet } = t3cloud;
+      await Promise.all([...fleet["builds"].keys()].map((id) => fleet.stopBuild(id)));
       if (config.sandboxProvider === "local")
         for (const sandbox of await t3cloud.services.provider.list(LOCAL_ACCOUNT))
           await t3cloud.services.provider.kill(LOCAL_ACCOUNT, sandbox.ref).catch(() => undefined);

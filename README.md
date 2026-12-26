@@ -1,10 +1,20 @@
 # t3cloud
 
-t3cloud is a self-hosted server that adds cloud environments to [T3 Code](https://github.com/pingdotgg/t3code).
-Each thread runs in its own cloud sandbox, at [E2B](https://e2b.dev) or one of
-[12 other providers](docs/sandbox-providers.md). You can close your laptop while the agent works.
+t3cloud is an unofficial, self-hosted server that adds cloud environments to
+[T3 Code](https://github.com/pingdotgg/t3code). Each thread runs in its own sandbox.
+You can close your laptop while the agent works.
 
-t3cloud is unofficial and independent of T3 Tools, Inc.
+This project is independent of T3 Tools, Inc.
+
+## What you get
+
+- Set up your repositories, dependencies and secrets once. New threads use the latest successful build.
+- Choose where to run a thread in T3 Code. You can [move a thread](docs/environments.md#link-another-machine)
+  from another machine with your uncommitted changes.
+- Let idle sandboxes sleep. Open a thread again to pick up where you left off.
+
+[Deploy on Railway](#deploy-on-railway) or [use Docker Compose](#self-host-with-docker-compose).
+You’ll need a sandbox provider and access to Codex or Claude Code.
 
 ## Deploy on Railway
 
@@ -18,14 +28,28 @@ t3cloud is unofficial and independent of T3 Tools, Inc.
 Railway and your sandbox provider bill separately. See the [Railway guide](docs/railway.md) for passwords,
 GitHub sign-in, updates, forks and plan limits.
 
+## Self-host with Docker Compose
+
+Install Bash, OpenSSL and Docker with Compose. Run these commands from the repository root.
+
+```sh
+cd deploy
+bash setup.sh
+docker compose up -d
+```
+
+Enter your domain or `localhost`, then your email. With a domain, Caddy sets up HTTPS.
+Follow the [self-hosting guide](docs/self-hosting.md) to register and back up your key.
+
 ## Connect T3 Code
 
 ![Setting up t3cloud and starting a Claude Code thread from T3 Code](./.github/readme/connect.webp)
 
-1. Choose a [sandbox provider](docs/sandbox-providers.md) and enter its API key. t3cloud
-   starts building the `default` environment.
-2. Choose Codex or Claude Code and sign in.
-3. Connect GitHub and choose which repositories to share.
+1. If prompted, choose a [sandbox provider](docs/sandbox-providers.md) and enter its
+   API key. t3cloud starts building the `default` environment.
+2. Choose Codex or Claude Code. Enter your OpenAI or Anthropic API key, or sign in if
+   the server has [personal accounts](docs/provider-sign-in.md) enabled.
+3. Connect GitHub and choose which repositories to share, or click **Skip for now**.
 4. When the build is ready, click **Connect T3 Code**. Open T3 Code Desktop and confirm
    the host, or open T3 Code in your browser.
 5. In T3 Code, choose **t3cloud** below the message box and start a thread. Threads with
@@ -36,11 +60,51 @@ adding a remote environment. To connect a phone, scan the QR code in the same di
 needs t3cloud at an address the phone can reach, not localhost. To pair another device, open **Settings → T3 Code connections**.
 
 To work on a repository, open **Configure environment**, [add it from GitHub](docs/environments.md#github-access)
-and click **Save and rebuild**. New threads will include it.
+and click **Save and rebuild**. New threads will include it once the build succeeds.
+
+Your provider can bill for a sandbox as soon as you open the message box. You can
+[turn off this preparation step](docs/environments.md#how-a-thread-starts).
+
+## Sandbox providers
+
+Choose a provider for each environment. Tested providers have passed a live test
+that runs a thread through setup, sleep, wake and deletion.
+
+| Status | Providers |
+| --- | --- |
+| Tested | E2B, Daytona, Freestyle, Upstash Box, Vercel Sandbox, Superserve, Agent37, Docker |
+| Experimental | Luxor, Styne, Maritime, Instabox, Buddy |
+
+[Compare sizes, network controls and what survives sleep](docs/reference/sandbox-providers.md).
+[Docker as a sandbox provider](docs/sandbox-providers.md#docker) runs threads on the server’s
+host. Only the operator can enable it.
+
+## Install the CLI
+
+On Linux or macOS (x64 or arm64), the installer checks the binary’s checksum and
+puts `t3cloud` in `~/.local/bin`. Make sure that directory is on your `PATH`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/giovaborgogno/t3cloud/main/scripts/install-cli.sh | sh
+```
+
+To choose a release or install directory, export `T3CLOUD_CLI_VERSION` or
+`T3CLOUD_INSTALL_DIR` before running the installer.
+
+On Windows x64, download the `.exe` from the [latest release](https://github.com/giovaborgogno/t3cloud/releases/latest).
+
+Replace the URL with your server’s address. Enter the code from the terminal in your browser.
+
+```sh
+t3cloud login --url https://t3cloud.example.com
+t3cloud help
+```
+
+From a source checkout, use `bun run t3cloud` after [local setup](#run-locally).
 
 ## Run locally
 
-Install Bun 1.4.5 and Docker with Compose. Run these commands from the repository root.
+Install Bun 1.4.5, Bash, OpenSSL and Docker with Compose. Run these commands from the repository root.
 
 ```sh
 bun run setup
@@ -52,6 +116,30 @@ Open [localhost:8787](http://localhost:8787) and create an account. Follow the
 [setup steps](#connect-t3-code) above. The local server asks for an OpenAI or
 Anthropic API key by default. Threads still run at your sandbox provider.
 
+## Architecture
+
+T3 Code connects to one gateway. The gateway answers some requests itself and checks
+who owns a thread before forwarding requests to the T3 Code server in its sandbox.
+Postgres stores environments, build records and thread metadata.
+
+```mermaid
+flowchart LR
+    Apps["T3 Code apps"] --> Gateway["t3cloud gateway"]
+    Gateway --> DB[("Postgres")]
+    Gateway --> A["Sandbox A · Thread A"]
+    Gateway --> B["Sandbox B · Thread B"]
+```
+
+## Security
+
+Each person has an organization of their own. t3cloud encrypts saved credentials,
+secret variables and thread titles with that organization’s key. Back up the server’s
+master key separately from Postgres.
+
+Code in a sandbox can read the secrets and access tokens it receives. Only run
+repositories and setup scripts you trust. Read the [security policy](SECURITY.md)
+before opening access to others.
+
 ## Documentation
 
 - [Sandbox providers](docs/sandbox-providers.md)
@@ -59,10 +147,16 @@ Anthropic API key by default. Threads still run at your sandbox provider.
 - [Clone, pull requests and issues in T3 Code](docs/environments.md#work-with-it-from-t3-code)
 - [Link another machine](docs/environments.md#link-another-machine)
 - [MCP servers in threads](docs/environments.md#mcp-servers)
+- [Self-host with Docker Compose](docs/self-hosting.md)
 - [Server configuration and Docker](docs/configuration.md)
 - [Personal provider accounts](docs/provider-sign-in.md)
 - [CLI and MCP](docs/development.md#cli-and-mcp)
 - [Architecture and development](docs/development.md)
+
+## Project
+
+[Contributing](CONTRIBUTING.md) · [Code of conduct](CODE_OF_CONDUCT.md) ·
+[Report a vulnerability](SECURITY.md) · [Changelog](CHANGELOG.md) · [Releases and updates](docs/releases.md)
 
 ## License
 
