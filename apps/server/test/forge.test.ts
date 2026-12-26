@@ -107,6 +107,21 @@ test("pull requests are read with the person's own GitHub account", async () => 
   expect(writes()).toEqual([]);
 });
 
+test("a pull request opens when GitHub hides the team asked to review it", async () => {
+  const hidden = { ...pull, reviewRequests: { nodes: [{ requestedReviewer: null }] } };
+  const refusal = (...path: Array<string | number>) => ({ type: "FORBIDDEN", message: "Resource not accessible by integration", path: ["repository", "pullRequest", ...path] });
+  let errors = [refusal("reviewRequests", "nodes", 0, "requestedReviewer")];
+  answer = ({ body }) => (String(body.query).includes("requestedReviewer")
+    ? Response.json({ data: { repository: { ...repository, assignableUsers: { ...none, nodes: [{ ...octo, login: "hubot" }] }, pullRequest: hidden } }, errors }) : null);
+  expect(await ok("pullRequests.detail", ref())).toMatchObject({ number: 7, body: "A door.", reviewers: [] });
+  expect(await ok("pullRequests.summary", ref())).toMatchObject({ number: 7 });
+  expect(await ok("pullRequests.reviewerCandidates", ref())).toMatchObject({ candidates: [{ login: "hubot", isRequested: false }] });
+
+  await rpc.call("pullRequests.invalidate", {});
+  errors = [...errors, refusal("commits")];
+  expect(errorOf(await rpc.call("pullRequests.detail", ref()))).toMatchObject({ _tag: "PullRequestOperationError", operation: "detail" });
+});
+
 test("someone who only reads the repository is offered no merge", async () => {
   answer = ({ body }) => (String(body.query).includes("viewerPermission")
     ? Response.json({ data: { repository: { ...repository, viewerPermission: "READ", pullRequest: { ...pull, viewerCanUpdate: false } } } }) : null);
