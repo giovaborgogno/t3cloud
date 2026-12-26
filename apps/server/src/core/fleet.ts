@@ -377,7 +377,7 @@ export class Fleet {
     return [
       ...leaving.map(([gone]) => ({ free: () => gone })),
       ...prepared.map(([key]) => ({ free: async () => this.discardWarm(key) })),
-      ...idle.map(({ threadId }) => ({ free: () => this.sleep(threadId) })),
+      ...idle.map(({ threadId }) => ({ free: () => this.sleep(threadId, "idle") })),
     ];
   }
 
@@ -394,7 +394,7 @@ export class Fleet {
       await this.svc.db.update(schema.sandbox).set({ lastActivityAt: new Date() }).where(eq(schema.sandbox.id, row.id));
       const { threadId } = row;
       await this.rejoin(threadId)
-        .catch(() => this.sleep(threadId, true))
+        .catch(() => this.sleep(threadId, "left"))
         .catch((error) => console.error("[t3cloud] could not pause a sandbox out of reach, so t3cloud will try again", error));
     });
   }
@@ -1801,11 +1801,13 @@ export class Fleet {
       await this.svc.db.update(schema.sandbox).set({ accountFingerprint: current }).where(eq(schema.sandbox.id, row.id));
   }
 
-  sleep(threadId: string, onlyIfLeft = false) {
+  sleep(threadId: string, when: "always" | "left" | "idle" = "always") {
+    const lastActivity = this.awake.get(threadId)?.lastActivity;
     return this.serialize(threadId, async () => {
       const awake = this.awake.get(threadId);
-      if (onlyIfLeft && awake) return;
+      if (when === "left" && awake) return;
       if (awake) await this.saveConversation(awake);
+      if (when === "idle" && awake && (awake.lastActivity !== lastActivity || isWorking(awake))) return;
       await this.detach(threadId);
       const [row] = await this.svc.db.select().from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
       if (!row?.providerRef || row.state === "gone" || row.state === "deleting") return;
@@ -1870,7 +1872,7 @@ export class Fleet {
       if (isWorking(awake)) awake.lastActivity = now;
       if (now - awake.lastActivity > idleMs) {
         if (this.transitions.busy(awake.threadId)) return;
-        await this.sleep(awake.threadId).catch((error) => console.error("[t3cloud] sleep failed", error));
+        await this.sleep(awake.threadId, "idle").catch((error) => console.error("[t3cloud] sleep failed", error));
         return;
       }
       if (awake.activeRun && now - awake.lastSave > SAVE_WHILE_WORKING_MS) void this.saveConversation(awake);
