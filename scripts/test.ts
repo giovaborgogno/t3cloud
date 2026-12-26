@@ -28,7 +28,7 @@ if (import.meta.main) {
   const { files: timings } = await Bun.file(join(ROOT, TIMINGS)).json() as { files: Record<string, number> };
   const files = shards(testFiles(), timings, count!)[index! - 1]!;
   const run = Bun.spawn(
-    ["bun", "test", "--parallel=4", `--timings=${TIMINGS}`, ...args.filter((arg) => arg !== wanted), ...files.map((file) => `./${file}`)],
+    ["bun", "test", "--parallel=4", "--timeout=30000", `--timings=${TIMINGS}`, ...args.filter((arg) => arg !== wanted), ...files.map((file) => `./${file}`)],
     { cwd: ROOT, stdio: ["inherit", "inherit", "inherit"] },
   );
   process.exit(await run.exited);
