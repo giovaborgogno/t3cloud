@@ -18,6 +18,9 @@ E2B has its own adapter, and the other providers share
 [a bridge to an SDK](decisions/0009-sandbox-sdk-as-a-dependency.md).
 Where a provider blocks public traffic to sandboxes, t3cloud adds the token it asks for.
 
+Sandboxes call model providers through a [relay](decisions/0022-relay-model-api-keys.md) at
+`/t3cloud/models`, which adds the organization’s API key.
+
 Conversation history stays in the sandbox. Postgres stores thread metadata,
 including the owner, encrypted title and branch. Each user gets a personal
 organization with its own data key. t3cloud encrypts secrets with AES-256-GCM

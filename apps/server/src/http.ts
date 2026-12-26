@@ -12,9 +12,10 @@ import { MAX_LINK_CALL_BYTES, MAX_UPLOAD_BYTES, withinBodyLimit } from "./body.t
 import { UPLOAD_PREFIX } from "./gateway/uploads.ts";
 import { socketRoute } from "./gateway/socket.ts";
 import { MCP_PATH, OAUTH_ROUTES, RESOURCE_METADATA_PATH, SERVER_METADATA_PATH } from "./mcp/oauth.ts";
+import { MODELS_PATH } from "./relay/providers.ts";
 import type { T3Cloud } from "./server.ts";
 
-export function httpRoutes({ config, services, auth, handlers, mcp, gateway, t3 }: T3Cloud) {
+export function httpRoutes({ config, services, auth, handlers, mcp, models, gateway, t3 }: T3Cloud) {
   const socket = socketRoute(gateway, t3);
   const t3Handler = (limit?: number) => webHandler((request) => t3.handle(request, new URL(request.url).pathname), limit);
   const handleT3 = t3Handler();
@@ -35,6 +36,7 @@ export function httpRoutes({ config, services, auth, handlers, mcp, gateway, t3 
     HttpRouter.route("*", "/t3cloud/auth/*", handleAuth),
     ...apiRoutes(services, auth, handlers),
     HttpRouter.route("*", MCP_PATH, webHandler((request) => mcp.handle(request))),
+    HttpRouter.route("*", `${MODELS_PATH}*`, longAnswerHandler((request) => models.handle(request))),
     HttpRouter.route("*", OAUTH_ROUTES, webHandler((request) => mcp.oauth.handle(request))),
     HttpRouter.route("GET", RESOURCE_METADATA_PATH, webHandler(() => mcp.oauth.resourceMetadata())),
     HttpRouter.route("GET", SERVER_METADATA_PATH, webHandler(() => mcp.oauth.serverMetadata())),
@@ -58,6 +60,15 @@ function webHandler(handle: (request: Request, address: string | undefined) => R
       return bounded ? handle(bounded, Option.getOrUndefined(request.remoteAddress)) : new Response(null, { status: 413 });
     });
     return HttpServerResponse.fromWeb(response);
+  });
+}
+
+function longAnswerHandler(handle: (request: Request) => Promise<Response>) {
+  return Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const source = request.source as Request;
+    (request as unknown as { bunServer: Bun.Server<unknown> }).bunServer.timeout(source, 0);
+    return HttpServerResponse.fromWeb(yield* Effect.promise(() => handle(source)));
   });
 }
 

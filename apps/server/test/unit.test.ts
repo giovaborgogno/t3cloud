@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { operations, pathParams } from "@t3cloud/contract";
 import { allowOut, gitHosts } from "../src/core/network.ts";
 import { Outbound, isPublicAddress, secureUrl } from "../src/core/outbound.ts";
-import { allChecked, cloneCommand, maskSecrets, repositoryHosts, threadIdFromPath } from "../src/core/fleet.ts";
+import { allChecked, cloneCommand, Fleet, maskSecrets, repositoryHosts, threadIdFromPath } from "../src/core/fleet.ts";
 import { parseArgs, printable } from "../../cli/src/args.ts";
 import { askSandbox } from "../src/sandbox/upstream.ts";
 import { folderFromUrl, isLoopback } from "@t3cloud/contract";
@@ -10,8 +10,9 @@ import { imageName } from "../src/sandbox/image.ts";
 import { limitFrom } from "../src/sandbox/sdk/e2b.ts";
 import { cpuChoices, diskChoices, initialResources, memoryChoices, sizeProblem } from "@t3cloud/contract";
 import { projectIdFromPath } from "../src/core/projects.ts";
-import { storableShell, waitsForBackgroundWork, waitsForPerson } from "../src/core/shell.ts";
+import { ShellHub, storableShell, waitsForBackgroundWork, waitsForPerson } from "../src/core/shell.ts";
 import { modelProviders, normalizedPath, safePath } from "../src/gateway/rpc.ts";
+import type { Services } from "../src/core/services.ts";
 import { createT3Cloud, listenAddress } from "../src/server.ts";
 import { readConfig } from "../src/config.ts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
@@ -66,6 +67,14 @@ describe("network", () => {
     expect(hosts).toContain("api.github.com");
     expect(hosts).not.toContain("registry.npmjs.org");
     expect(hosts).not.toContain("api.openai.com");
+  });
+
+  test("an environment with an allowlist reaches the server that relays its model requests", () => {
+    const fleet = new Fleet({ config: { publicUrl: "https://t3cloud.example.com" } } as unknown as Services, new ShellHub());
+    const network = fleet["networkFor"]({
+      name: "app", setupScript: "", network: { mode: "limited", hosts: [], packageManagers: false }, providers: { enabled: [] }, repositories: [], variables: [],
+    });
+    expect(network.allowOut).toEqual(["t3cloud.example.com"]);
   });
 
   test("git hosts come from the URL", () => {

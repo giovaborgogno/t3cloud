@@ -149,7 +149,7 @@ export const credentialsSet = operation({
   id: "credentials.set",
   summary: "Add or replace a credential",
   description:
-    "Stores a credential under a variable name, encrypted. Every thread gets it as an environment variable when it starts. Setting an existing name replaces its value.",
+    "Stores a credential under a variable name, encrypted. Every thread gets it as an environment variable when it starts. ANTHROPIC_API_KEY, OPENAI_API_KEY and OPENROUTER_API_KEY stay on the server when sandboxes can reach it: threads get a token instead. Setting an existing name replaces its value.",
   method: "POST",
   path: "/credentials",
   input: Schema.Struct({
@@ -165,7 +165,7 @@ export const credentialsSet = operation({
 export const credentialsDelete = operation({
   id: "credentials.delete",
   summary: "Remove a credential",
-  description: "Removes a credential. Threads already running keep the value they started with.",
+  description: "Removes a credential. Threads already running keep the value they started with, except for model API keys kept on the server, which stop working at once.",
   method: "DELETE",
   path: "/credentials/{name}",
   input: Schema.Struct({ name: VariableName }),
