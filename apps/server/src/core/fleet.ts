@@ -33,6 +33,7 @@ import { toJson } from "./t3codec.ts";
 import type { Services } from "./services.ts";
 import { storableShell, waitsForBackgroundWork, waitsForPerson, type ShellHub } from "./shell.ts";
 import { threadToolsServer } from "../mcp/thread-token.ts";
+import { forgetRelay, relayDir, setUpModels } from "../relay/sandbox.ts";
 import { T3Settings, changesMcpServers, sandboxSettings } from "./t3settings.ts";
 
 const SET_A_KEY = "Set one in Settings (or with `t3cloud account set-sandbox-key`).";
@@ -47,6 +48,7 @@ export const failedForMissingKey = (error: string | null) => error?.endsWith(SET
 
 const BUILD_STOPPED = "The build was stopped.";
 const LAUNCHER_INSTANCES = { codex: "codex", claude: "claudeAgent" } as const;
+type Launcher = [name: keyof typeof LAUNCHER_INSTANCES, path: string];
 const KEEP_ALIVE_MS = 120_000;
 const MAX_BUILD_LOG_CHARS = 5_000_000;
 const LOG_LINE_COST = 100;
@@ -59,6 +61,7 @@ const ENDPOINT_RENEW_MS = 10 * 60_000;
 const WARM_MS = 5 * 60_000;
 const WARM_PROBE = "5 seconds";
 const REACH_SECONDS = 2;
+const RELAY_CHECKS = 3;
 const FETCH_MS = 45_000;
 const LISTED_WITHIN_MS = 10_000;
 const SAVE_WHILE_WORKING_MS = 5 * 60_000;
@@ -69,6 +72,7 @@ const IMPORTED_THREAD_ID = /^thread:import:[0-9a-f]{32}$/;
 export interface BuildManifest {
   readonly providers: readonly unknown[];
   readonly repositories: ReadonlyArray<{ id: string; folder: string; branch: string | null; head: string | null }>;
+  readonly relaysModels?: boolean;
 }
 
 export type ProviderStatus = {
@@ -437,7 +441,7 @@ export class Fleet {
     }
   }
 
-  private async sandboxEnv(organizationId: string, settings: BuildSettings, environmentId: string, secrets: string[] = []) {
+  private async sandboxEnv(organizationId: string, settings: BuildSettings, environmentId: string, secrets: string[] = [], fromOrganization = new Set<string>()) {
     const [cipher, credentials, variables] = await Promise.all([
       this.svc.keys.cipher(organizationId),
       this.svc.db.select().from(schema.credential).where(eq(schema.credential.organizationId, organizationId)),
@@ -447,11 +451,13 @@ export class Fleet {
     for (const credential of credentials) {
       values[credential.name] = cipher.open(credential.value, purpose.credential(credential.name));
       secrets.push(values[credential.name]!);
+      fromOrganization.add(credential.name);
     }
     const current = new Map(variables.map((variable) => [variable.name, variable]));
     for (const variable of settings.variables) {
       const stored = current.get(variable.name);
       if (!stored) continue;
+      fromOrganization.delete(variable.name);
       values[variable.name] = stored.secret
         ? cipher.open(stored.value, purpose.variable(environmentId, variable.name))
         : stored.value;
@@ -690,7 +696,16 @@ export class Fleet {
       this.throwIfStopped(running);
       const { root } = sandbox;
       const workspace = `${root}/build/workspace`;
-      const env = await this.sandboxEnv(build.organizationId, settings, build.environmentId, secrets);
+      const relaysModels = await unlessStopped(this.reachesServer(account, ref, RELAY_CHECKS));
+      const fromOrganization = new Set<string>();
+      const models = await setUpModels(this.svc, account, {
+        id: sandbox.id, organizationId: build.organizationId, ref, ownClaude: false, fromOrganization,
+        env: await this.sandboxEnv(build.organizationId, settings, build.environmentId, secrets, fromOrganization),
+        reaches: async () => relaysModels,
+      });
+      const { env } = models;
+      if (models.token) secrets.push(models.token);
+      if (models.unrelayed) log(`Model API keys go into the sandbox, because it can't reach t3cloud at ${this.svc.config.publicUrl}`);
       const github = build.startedBy
         ? await this.github.build({ organizationId: build.organizationId, userId: build.startedBy }, settings, secrets).catch((error) => {
             log(`GitHub access is unavailable, so the build uses the organization's credentials: ${errorText(error)}`);
@@ -709,7 +724,7 @@ export class Fleet {
         if (github.tokens) await provider.writeFile(account, ref, githubDir + "/tokens", JSON.stringify(github.tokens));
       }
       const githubTokens = github?.tokens;
-      await provider.writeFile(account, ref, `${root}/env`, envFile(env));
+      await provider.writeFile(account, ref, `${root}/env`, envFile(env) + models.profile);
       const hosts = repositoryHosts(settings.repositories.map((repository) => repository.url));
       await provider.writeFile(account, ref, `${root}/git-credential`, gitCredentialScript(hosts, hostToken));
       const gitCredential = shellQuote(root + "/git-credential");
@@ -754,7 +769,7 @@ export class Fleet {
       const manifest = await unlessStopped(this.captureManifest(account, ref, root, settings, build.environmentId, workspace));
       await run(
         "clean up",
-        `rm -rf ${root}/home ${root}/t3.log ${root}/build-github && rm -f ${root}/env ${root}/setup.sh && git config --global --replace-all credential.helper ${gitCredential}`,
+        `${forgetRelay(root)}; rm -rf ${root}/home ${root}/t3.log ${root}/build-github && rm -f ${root}/env ${root}/setup.sh && git config --global --replace-all credential.helper ${gitCredential}`,
       );
       this.throwIfStopped(running);
       log("Taking a snapshot");
@@ -765,7 +780,7 @@ export class Fleet {
       await this.removeOrRetryLater(sandbox);
       sandbox = null;
       log("Build ready");
-      await finish({ status: "ready", snapshotRef, manifest });
+      await finish({ status: "ready", snapshotRef, manifest: { ...manifest, relaysModels } });
     } catch (error) {
       const message = running.stopped
         ? BUILD_STOPPED
@@ -912,22 +927,22 @@ export class Fleet {
   private async installed(account: SandboxAccount, ref: string, root: string) {
     const names = Object.keys(LAUNCHER_INSTANCES);
     const result = await this.svc.provider.exec(account, ref,
-      `for name in ${names.join(" ")}; do [ ! -x ${shellQuote(root + "/agents")}/$name ] || echo $name; done; echo --; ${readMcpNames(root)}`);
+      `for name in ${names.join(" ")}; do for path in ${shellQuote(root + "/agents")}/$name ${shellQuote(relayDir(root))}/$name; do [ ! -x "$path" ] || { echo "$name $path"; break; }; done; done; echo --; ${readMcpNames(root)}`);
     const [launchers = "", servers = ""] = result.stdout.split("--\n");
     return {
-      launchers: launchers.split("\n").filter((name): name is keyof typeof LAUNCHER_INSTANCES => name in LAUNCHER_INSTANCES),
+      launchers: launchers.split("\n").map((line) => line.split(" ")).filter((found): found is Launcher => found[0]! in LAUNCHER_INSTANCES),
       names: servers.split("\n"),
     };
   }
 
-  private async configureProviders(upstream: Upstream, root: string, launchers: readonly (keyof typeof LAUNCHER_INSTANCES)[], enabled: readonly string[]) {
+  private async configureProviders(upstream: Upstream, launchers: readonly Launcher[], enabled: readonly string[]) {
     try {
       const settings = await Effect.runPromise(
         (upstream.client["server.getSettings"]!({}) as Effect.Effect<{
           providerInstances: Record<string, { enabled?: boolean; config?: { binaryPath?: string } } | undefined>;
         }>).pipe(Effect.timeout("10 seconds")),
       );
-      const binaries = new Map<string, string>(launchers.map((launcher) => [LAUNCHER_INSTANCES[launcher], root + "/agents/" + launcher]));
+      const binaries = new Map<string, string>(launchers.map(([launcher, path]) => [LAUNCHER_INSTANCES[launcher], path]));
       for (const instanceId of new Set([...enabled, ...binaries.keys()])) {
         const binaryPath = binaries.get(instanceId);
         const current = settings.providerInstances[instanceId];
@@ -976,7 +991,7 @@ export class Fleet {
     const token = await this.issueT3Token(account, ref, root);
     const upstream = await connectUpstream(endpoint, token);
     try {
-      await this.configureProviders(upstream, root, [], settings.providers.enabled);
+      await this.configureProviders(upstream, (await this.installed(account, ref, root)).launchers, settings.providers.enabled);
       const refresh = () => Effect.runPromise(
         (upstream.client["server.refreshProviders"]!({ cwd: workspace, fresh: true }) as Effect.Effect<unknown>).pipe(
           Effect.timeout("90 seconds"),
@@ -1069,7 +1084,7 @@ export class Fleet {
     const reaches = this.reachesServer(account, ref);
     const { launchers, names } = await this.installed(account, ref, root);
     const upstream = await connectUpstream(endpoint, token);
-    await this.configureProviders(upstream, root, launchers, enabled);
+    await this.configureProviders(upstream, launchers, enabled);
     return { upstream, mcp: newMcpBinding(names, await reaches) };
   }
 
@@ -1077,11 +1092,20 @@ export class Fleet {
     return this.svc.config.sandboxProvider === "local" || !isLoopback(this.svc.config.publicUrl);
   }
 
-  private async reachesServer(account: SandboxAccount, ref: string) {
+  private async reachesServer(account: SandboxAccount, ref: string, checks = 1) {
     if (!this.offersThreadTools()) return false;
     const url = shellQuote(`${this.svc.config.publicUrl}/healthz`);
-    return this.svc.provider.exec(account, ref, `curl -fsS -m ${REACH_SECONDS} -o /dev/null ${url} && echo yes || true`)
-      .then(({ stdout }) => stdout.includes("yes"), () => false);
+    for (let check = 1; ; check++) {
+      const reached = await this.svc.provider.exec(account, ref, `curl -fsS -m ${REACH_SECONDS} -o /dev/null ${url} && echo yes || true`)
+        .then(({ stdout }) => stdout.includes("yes"), () => false);
+      if (reached || check >= checks) return reached;
+      await Bun.sleep(1000);
+    }
+  }
+
+  private async reachesRelay({ manifest }: BuildRow, account: SandboxAccount, ref: string) {
+    if ((manifest as BuildManifest | null)?.relaysModels) return this.offersThreadTools();
+    return this.reachesServer(account, ref);
   }
 
   private async applySettings(upstream: Upstream, thread: ThreadOwner, sandbox: Pick<Connected, "ref" | "mcp">, account: SandboxAccount) {
@@ -1221,13 +1245,18 @@ export class Fleet {
       });
     try {
       await execOk(provider, account, ref, "prepare the sandbox", `git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`);
-      const env = await this.sandboxEnv(owner.organizationId, build.settings, owner.environmentId);
+      const fromOrganization = new Set<string>();
+      const env = await this.sandboxEnv(owner.organizationId, build.settings, owner.environmentId, [], fromOrganization);
       const { codex, claude, profile } = await this.providers.install(owner, account, ref, build.settings.providers.enabled);
       const binding = await this.github.bind(owner, env);
       const github = binding ? { binding, organizationId: owner.organizationId, userId: owner.userId, ref, expiresAt: 0 } : null;
       if (github) await this.updateGitHub(github, account, true);
       const githubPath = github && account.provider === "local" ? launcherProfile(root + "/github", ["gh"]) : "";
-      await provider.writeFile(account, ref, `${root}/env`, envFile(env) + profile + githubPath);
+      const models = await setUpModels(this.svc, account, {
+        id: row!.id, organizationId: owner.organizationId, ref, env, fromOrganization, ownClaude: claude.expiresAt !== Infinity,
+        reaches: () => this.reachesRelay(build, account, ref),
+      });
+      await provider.writeFile(account, ref, `${root}/env`, envFile(models.env) + models.profile + profile + githubPath);
       const [codeMoved, { endpoint, token, upstream, mcp }] = await Promise.all([
         this.freshenCode(account, ref, root, build.settings),
         (async () => {

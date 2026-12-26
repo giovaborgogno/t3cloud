@@ -4,13 +4,16 @@ import { T3CloudClient, T3CloudError } from "@t3cloud/contract";
 import { resetPassword } from "../src/auth/reset-password.ts";
 import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
 import { METHODS } from "../src/gateway/rpc.ts";
+import { modelToken } from "../src/relay/token.ts";
 import { link } from "./fixtures/link.ts";
+import { modelUpstream } from "./fixtures/model-upstream.ts";
 import { startHarness, type Harness, type Member } from "./harness.ts";
 import { failureTag, type RawRpc } from "./rpc.ts";
 import { attach, launchPayload, openRpc, pair, readyEnvironment } from "./t3.ts";
 
 const fixtures = payloads as Record<string, Record<string, unknown>>;
 
+const models = modelUpstream();
 let harness: Harness;
 let alice: Member;
 let bob: Member;
@@ -32,7 +35,7 @@ async function refused(promise: Promise<unknown>, codes: string[] = ["not_found"
 }
 
 beforeAll(async () => {
-  harness = await startHarness({ T3CLOUD_SIGNUP: "open", T3CLOUD_PERSONAL_PROVIDERS: "1" });
+  harness = await startHarness({ T3CLOUD_SIGNUP: "open", T3CLOUD_PERSONAL_PROVIDERS: "1" }, models.origins);
   alice = await harness.signUp("alice@example.com");
   bob = await harness.signUp("bob@example.com");
   aliceOrganization = (await alice.client.call(Ops.accountGet, {})).organization.id;
@@ -59,6 +62,7 @@ afterAll(async () => {
   aliceRpc?.close();
   bobRpc?.close();
   await harness?.close();
+  models.stop();
 }, 60_000);
 
 describe("each sign-up gets its own organization", () => {
@@ -133,6 +137,23 @@ describe("the REST API keeps organizations apart", () => {
     await refused(bob.client.call(Ops.threadsWake, { id: aliceThread }));
     await refused(bob.client.call(Ops.threadsDelete, { id: aliceThread }));
     expect((await alice.client.call(Ops.threadsGet, { id: aliceThread })).id).toBe(aliceThread);
+  });
+
+  test("a token of Alice's sandbox never uses Bob's model key", async () => {
+    const { services } = harness.t3cloud;
+    const [{ id: sandboxId }] = await services.db.$client`select id from sandbox where thread_id = ${aliceThread}`;
+    const { id: bobOrganization } = (await bob.client.call(Ops.accountGet, {})).organization;
+    const ask = async (organizationId: string) => {
+      const headers = { "x-api-key": modelToken(services, { organizationId, sandboxId }) };
+      const { status } = await fetch(`${harness.url}/t3cloud/models/anthropic/v1/messages`, { method: "POST", headers, body: "{}" });
+      return { status, keys: models.requests.splice(0).map((request) => request.headers["x-api-key"]) };
+    };
+    await bob.client.call(Ops.credentialsSet, { name: "ANTHROPIC_API_KEY", value: "sk-ant-bob" });
+    expect(await ask(aliceOrganization)).toEqual({ status: 401, keys: [] });
+    expect(await ask(bobOrganization)).toEqual({ status: 401, keys: [] });
+    await alice.client.call(Ops.credentialsSet, { name: "ANTHROPIC_API_KEY", value: "sk-ant-alice" });
+    expect(await ask(aliceOrganization)).toEqual({ status: 200, keys: ["sk-ant-alice"] });
+    for (const { client } of [alice, bob]) await client.call(Ops.credentialsDelete, { name: "ANTHROPIC_API_KEY" });
   });
 
   test("Bob cannot delete Alice's credential or revoke her connections", async () => {

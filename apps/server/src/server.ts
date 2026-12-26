@@ -27,6 +27,8 @@ import { Gateway } from "./gateway/rpc.ts";
 import { httpRoutes } from "./http.ts";
 import { AgentOAuth } from "./mcp/oauth.ts";
 import { McpServer } from "./mcp/server.ts";
+import type { ModelOrigins } from "./relay/providers.ts";
+import { ModelRelay } from "./relay/relay.ts";
 import { sandboxGate, type GateEntries } from "./sandbox/gate.ts";
 import { databaseImages } from "./sandbox/image-store.ts";
 import { localSandboxes } from "./sandbox/local.ts";
@@ -43,6 +45,7 @@ export interface T3Cloud {
   readonly t3: T3Http;
   readonly handlers: Handlers;
   readonly mcp: McpServer;
+  readonly models: ModelRelay;
   readonly stop: () => Promise<void>;
 }
 
@@ -59,7 +62,7 @@ function sandboxesFor(config: Config): GateEntries {
     : SANDBOX_ENTRIES;
 }
 
-export async function createT3Cloud(config: Config): Promise<T3Cloud> {
+export async function createT3Cloud(config: Config, modelOrigins?: ModelOrigins): Promise<T3Cloud> {
   if (config.sandboxProvider === "local" && !isLoopback(config.publicUrl))
     throw new Error(
       "T3CLOUD_SANDBOX=local runs every setup script and terminal on this machine, so it only starts when T3CLOUD_URL is localhost.",
@@ -106,6 +109,7 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
     t3,
     handlers,
     mcp,
+    models: new ModelRelay(services, modelOrigins),
     stop: async () => {
       await links.stop();
       await gateway.attachments.stop();
@@ -119,13 +123,13 @@ const IDLE_TIMEOUT_S = 255;
 
 export const listenAddress = (config: Config) => (config.devLogin || config.sandboxProvider === "local" ? "127.0.0.1" : "0.0.0.0");
 
-export function serve(t3cloud: T3Cloud, port: number, hostname = listenAddress(t3cloud.config)) {
+export function serve(t3cloud: T3Cloud, port: number, hostname = listenAddress(t3cloud.config), idleTimeout = IDLE_TIMEOUT_S) {
   const app = HttpRouter.serve(httpRoutes(t3cloud), {
     routerConfig: { ...strictConfig, maxParamLength: 1024 },
     disableLogger: true,
     disableListenLog: true,
   }).pipe(Layer.provide(BunHttpServer.layer({
-    port, hostname, idleTimeout: IDLE_TIMEOUT_S, maxRequestBodySize: MAX_UPLOAD_BYTES,
+    port, hostname, idleTimeout, maxRequestBodySize: MAX_UPLOAD_BYTES,
   })));
   return Effect.runFork(Layer.launch(app));
 }
