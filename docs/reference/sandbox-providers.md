@@ -12,7 +12,7 @@
 | [Agent37](https://www.agent37.com) | `agent37` | 8 vCPUs, 64 GB, 100 GB of disk | 6 sizes, disk of your choice | No | Private | Processes and files | Tested | `AGENT37_API_KEY` |
 | [Styne](https://styne.ai) | `styne` | 16 vCPUs, 32 GB, 251 GB of disk | 4 sizes, each with its disk | No | Private | Processes and files | Experimental | `STYNE_API_KEY` |
 | [Maritime](https://maritime.sh) | `maritime` | 16 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | No | Private | Files | Experimental | `MARITIME_API_KEY` |
-| [Instabox](https://instabox.sh) | `instabox` | 32 vCPUs, 64 GB, 200 GB of disk | 5 sizes, disk of your choice | No | Public | Processes and files | Experimental | `INSTABOX_API_KEY` |
+| [Instabox](https://instabox.sh) | `instabox` | 32 vCPUs, 64 GB, 200 GB of disk | 5 sizes, disk of your choice | No | Public | Processes and files | Tested | `INSTABOX_API_KEY` |
 | [Buddy](https://buddy.works) | `buddy` | 12 vCPUs, 24 GB, 50 GB of disk | 4 sizes, each with its disk | No | Public | Files | Experimental | `BUDDY_TOKEN`, `BUDDY_WORKSPACE` |
 | [Docker](https://www.docker.com) | `docker` | 32 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | No | Private | Processes and files | Tested | None |
 
@@ -25,7 +25,7 @@
 - **Agent37**: Before the first top-up, Agent37 runs up to 32 GB of memory at once across all your sandboxes.
 - **Styne**: Starter and Pro stop at 8 vCPUs and 16 GB of memory.
 - **Maritime**: The key needs the sandboxes scope. Maritime deletes a sandbox that runs for 24 hours. t3cloud moves that limit while the sandbox is in use, so keep t3cloud running.
-- **Instabox**: Free only runs 4 vCPUs with 8 GB of memory and 20 GB of disk. Pro stops at 8 vCPUs, Builder at 16 and Team at 32. The key needs the images:write and images:delete scopes.
+- **Instabox**: Free only runs 4 vCPUs with 8 GB of memory and 20 GB of disk. Pro stops at 8 vCPUs, Builder at 16 and Team at 32. The key needs the images:read, images:write and images:delete scopes.
 - **Buddy**: The token needs the Sandboxes scope.
 - **Docker**: Sandboxes run on the machine that runs t3cloud and share its disk.
 

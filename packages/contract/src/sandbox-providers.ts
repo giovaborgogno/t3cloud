@@ -219,9 +219,9 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     network: "open",
     preview: "public",
     sleep: "memory",
-    tested: false,
+    tested: true,
     price: listPrice("https://instabox.sh/pricing", 0.004, 0.00225, 0.00011),
-    notes: ["Free only runs 4 vCPUs with 8 GB of memory and 20 GB of disk. Pro stops at 8 vCPUs, Builder at 16 and Team at 32. The key needs the images:write and images:delete scopes."],
+    notes: ["Free only runs 4 vCPUs with 8 GB of memory and 20 GB of disk. Pro stops at 8 vCPUs, Builder at 16 and Team at 32. The key needs the images:read, images:write and images:delete scopes."],
   },
   buddy: {
     name: "Buddy",

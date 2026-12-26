@@ -270,6 +270,7 @@ export class Fleet {
   private readonly warm = new Map<string, Warm>();
   private readonly outdatedBuilds = new Set<string>();
   private readonly discarding = new Map<Promise<void>, Warm>();
+  private readonly removals = new Set<Promise<void>>();
   private stopping = false;
   private readonly transitions = new KeyedQueue();
   private readonly buildStarts = new KeyedQueue();
@@ -366,6 +367,11 @@ export class Fleet {
     });
   }
 
+  private removeInBackground(row: SandboxRow) {
+    const work: Promise<void> = this.removeOrRetryLater(row).finally(() => this.removals.delete(work));
+    this.removals.add(work);
+  }
+
   private sparesOf(organizationId: string): Spare[] {
     const leaving = [...this.discarding].filter(([, warm]) => warm.admitted && warm.organizationId === organizationId);
     const prepared = [...this.warm].filter(([, warm]) => warm.admitted && warm.organizationId === organizationId);
@@ -405,7 +411,7 @@ export class Fleet {
     for (const key of [...this.warm.keys()]) this.discardWarm(key);
     await this.providers.expire(true);
     await Promise.race([Promise.allSettled([...this.builds.values()].map(({ done }) => done)), Bun.sleep(15_000)]);
-    await Promise.race([Promise.allSettled([...this.discarding.keys()]), Bun.sleep(15_000)]);
+    await Promise.race([Promise.allSettled([...this.discarding.keys(), ...this.removals]), Bun.sleep(15_000)]);
     await this.usage.leave();
     for (const threadId of [...this.awake.keys()]) await this.detach(threadId);
   }
@@ -740,7 +746,7 @@ export class Fleet {
           return await provider.prepare(account, this.svc.config.imageBase, this.svc.config.t3Version, resources, log,
             async (builder) => builders.push(await track(builder)));
         } finally {
-          for (const builder of builders) await this.removeOrRetryLater(builder);
+          for (const builder of builders) this.removeInBackground(builder);
         }
       };
       const start = (template: string) => provider.create(account, {
@@ -790,9 +796,11 @@ export class Fleet {
         if (github.tokens) await provider.writeFile(account, ref, githubDir + "/tokens", JSON.stringify(github.tokens));
       }
       const githubTokens = github?.tokens;
-      await provider.writeFile(account, ref, `${root}/env`, envFile(env) + models.profile);
       const hosts = repositoryHosts(settings.repositories.map((repository) => repository.url));
-      await provider.writeFile(account, ref, `${root}/git-credential`, gitCredentialScript(hosts, hostToken));
+      await Promise.all([
+        provider.writeFile(account, ref, `${root}/env`, envFile(env) + models.profile),
+        provider.writeFile(account, ref, `${root}/git-credential`, gitCredentialScript(hosts, hostToken)),
+      ]);
       const gitCredential = shellQuote(root + "/git-credential");
       const run = (label: string, command: string, timeoutMs?: number, asRoot = false) => {
         log(`$ ${label}`);
@@ -843,7 +851,7 @@ export class Fleet {
       if (running.stopped) await provider.deleteSnapshot(account, snapshotRef).catch(() => undefined);
       this.throwIfStopped(running);
       running.snapshotTaken = true;
-      await this.removeOrRetryLater(sandbox);
+      this.removeInBackground(sandbox);
       sandbox = null;
       log("Build ready");
       await finish({ status: "ready", snapshotRef, manifest: { ...manifest, relaysModels } });
@@ -1054,10 +1062,10 @@ export class Fleet {
     workspace: string,
   ): Promise<BuildManifest> {
     const endpoint = await this.startT3(account, ref, root, workspace);
-    const token = await this.issueT3Token(account, ref, root);
+    const [token, { launchers }] = await Promise.all([this.issueT3Token(account, ref, root), this.installed(account, ref, root)]);
     const upstream = await connectUpstream(endpoint, token);
     try {
-      await this.configureProviders(upstream, (await this.installed(account, ref, root)).launchers, settings.providers.enabled);
+      await this.configureProviders(upstream, launchers, settings.providers.enabled);
       const refresh = () => Effect.runPromise(
         (upstream.client["server.refreshProviders"]!({ cwd: workspace, fresh: true }) as Effect.Effect<unknown>).pipe(
           Effect.timeout("90 seconds"),
@@ -1148,8 +1156,13 @@ export class Fleet {
 
   private async openT3(account: SandboxAccount, ref: string, endpoint: SandboxEndpoint, token: string, root: string, enabled: readonly string[]) {
     const reaches = this.reachesServer(account, ref);
-    const { launchers, names } = await this.installed(account, ref, root);
+    const installed = this.installed(account, ref, root);
+    installed.catch(() => undefined);
     const upstream = await connectUpstream(endpoint, token);
+    const { launchers, names } = await installed.catch(async (error) => {
+      await upstream.close().catch(() => undefined);
+      throw error;
+    });
     await this.configureProviders(upstream, launchers, enabled);
     return { upstream, mcp: newMcpBinding(names, await reaches) };
   }
@@ -1321,7 +1334,8 @@ export class Fleet {
       sandboxProvider: account.provider, resources: build.settings.resources ?? DEFAULT_RESOURCES,
     });
     try {
-      await execOk(provider, account, ref, "prepare the sandbox", `git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`);
+      const configured = execOk(provider, account, ref, "prepare the sandbox", `git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`);
+      configured.catch(() => undefined);
       const fromOrganization = new Set<string>();
       const env = await this.sandboxEnv(owner.organizationId, build.settings, owner.environmentId, [], fromOrganization);
       const { codex, claude, profile } = await this.providers.install(owner, account, ref, build.settings.providers.enabled);
@@ -1333,7 +1347,7 @@ export class Fleet {
         id: row!.id, organizationId: owner.organizationId, ref, env, fromOrganization, ownClaude: claude.expiresAt !== Infinity,
         reaches: () => this.reachesRelay(build, account, ref),
       });
-      await provider.writeFile(account, ref, `${root}/env`, envFile(models.env) + models.profile + profile + githubPath);
+      await Promise.all([configured, provider.writeFile(account, ref, `${root}/env`, envFile(models.env) + models.profile + profile + githubPath)]);
       const [codeMoved, { endpoint, token, upstream, mcp }] = await Promise.all([
         this.freshenCode(account, ref, root, build.settings),
         (async () => {

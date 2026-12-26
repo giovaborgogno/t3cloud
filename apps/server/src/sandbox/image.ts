@@ -4,7 +4,7 @@ import { SANDBOX_USER } from "./sdk/user.ts";
 
 export const SANDBOX_ROOT = "/t3cloud";
 
-const RECIPE_VERSION = 3;
+const RECIPE_VERSION = 4;
 
 const installGitHubCli = [
   "arch=$(dpkg --print-architecture)",

@@ -73,7 +73,7 @@ export function templateName(base: string, resources: SandboxResources) {
   return `${base}-r${TEMPLATE_RECIPE_VERSION}-${resources.cpus}cpu-${resources.memoryGb}gb-${resources.diskGb}gbdisk`;
 }
 
-const TEMPLATE_RECIPE_VERSION = 3;
+const TEMPLATE_RECIPE_VERSION = 4;
 
 export function e2bProvider(options: { domain?: string } = {}): SandboxProvider {
   const domain = options.domain ?? "e2b.app";

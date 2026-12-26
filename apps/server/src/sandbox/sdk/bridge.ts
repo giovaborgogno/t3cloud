@@ -4,9 +4,10 @@ import { sizeOfImage } from "../image.ts";
 import { shellQuote } from "../shell-quote.ts";
 import { whileActive } from "./activity.ts";
 import type {
-  AdapterOptions, CommandInput, Credentials, SandboxAdapter, SandboxImage, SandboxPreview, SandboxResources, SandboxState,
+  AdapterOptions, CommandInput, Credentials, SandboxAdapter, SandboxImage, SandboxPreview, SandboxResources, SandboxState, StoredImage,
 } from "./adapter.ts";
 import { codeOfVendorError, ignoreMissing, isNotFound, SandboxError, type SandboxErrorCode } from "./errors.ts";
+import { followJob, jobState, killJob, startJob, STILL_RUNNING } from "./follow.ts";
 import { asRoot, asSandboxUser, PREPARE_BASE } from "./user.ts";
 
 type SdkProvider = Pick<
@@ -18,6 +19,17 @@ export interface NativeImages {
   has(name: string): Promise<boolean>;
   build(image: SandboxImage, onLog: (line: string) => void): Promise<void>;
   sandboxesFrom(name: string): SdkProvider;
+}
+
+export interface StartedSnapshot {
+  readonly id: string;
+  readonly saved: Promise<unknown>;
+}
+
+export interface ForkingSnapshots {
+  start(id: string): Promise<StartedSnapshot>;
+  untilSaved(sandboxId: string): Promise<void>;
+  fork(sandboxId: string, labels: Record<string, string>): Promise<string>;
 }
 
 export interface SdkBinding {
@@ -36,6 +48,7 @@ export interface SdkBinding {
   readonly resume?: (id: string) => Promise<void>;
   readonly keepRunning?: (id: string) => Promise<unknown>;
   readonly extendLife?: (id: string) => Promise<unknown>;
+  readonly forking?: ForkingSnapshots;
   readonly deleteSnapshot?: (snapshotId: string) => Promise<unknown>;
   readonly previewHeaders?: Readonly<Record<string, string>>;
   readonly list?: () => ReturnType<SandboxAdapter["list"]>;
@@ -49,8 +62,9 @@ const QUICK_COMMAND_MS = 60_000;
 const NPM_CACHE = "/var/tmp/.t3cloud-npm";
 const IMAGE_STEP_MS = 30 * 60_000;
 const WRITE_CHUNK = /[^]{1,60000}/gu;
-const DETACHED_POLL_MS = 1_500;
-const DETACHED_READ_BYTES = 512 * 1024;
+const FOLLOW_GRACE_MS = 30_000;
+const LOST_CONNECTIONS = 3;
+const RECONNECT_MS = 1_000;
 
 const CODES: Record<string, SandboxErrorCode> = {
   auth: "auth",
@@ -63,6 +77,8 @@ const CODES: Record<string, SandboxErrorCode> = {
   aborted: "aborted",
   outcome_unknown: "outcome_unknown",
 };
+
+const isConnectionLoss = (error: unknown) => error instanceof SandboxError && ["unavailable", "outcome_unknown", "timeout"].includes(error.code);
 
 export const stateOf = (state: "running" | "paused" | "stopped"): SandboxState => (state === "running" ? "running" : "paused");
 
@@ -91,6 +107,9 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
     const secrets = Object.values(options.credentials).filter((value) => value.length >= 8);
     const binding = open(options.credentials, options.pauseAfterMs);
     const { sandboxes, base = () => sandboxes, size = exactSize } = binding;
+
+    const uploads = new Map<string, { readonly source: string; readonly saved: Promise<boolean> }>();
+    const unsavedImages = new Map<string, StoredImage>();
 
     const failure = (code: SandboxErrorCode, message: string, sandboxId?: string) =>
       new SandboxError(`${label}: ${message}`, { code, provider: label, ...(sandboxId ? { sandboxId } : {}) });
@@ -157,46 +176,66 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
     const wrap = ({ command, root, timeoutMs }: Pick<CommandInput, "command" | "root" | "timeoutMs">) =>
       (root ? asRoot : asSandboxUser)(command, timeoutMs);
 
-    const detached = async (provider: SdkProvider, id: string, input: CommandInput) => {
+    const detached = async (provider: SdkProvider, id: string, input: CommandInput, longestMs: number) => {
       const dir = `/tmp/.t3cloud-${crypto.randomUUID()}`;
-      const job = `echo $$ >${dir}/pid; bash ${dir}/run >${dir}/stdout 2>${dir}/stderr </dev/null; echo $? >${dir}/exit.next; mv ${dir}/exit.next ${dir}/exit`;
-      const as = (command: string) => wrap({ command, root: input.root, timeoutMs: QUICK_COMMAND_MS });
-      await capture(provider, id, as(`mkdir -m 700 ${dir} && cat >${dir}/run && setsid -f bash -c ${shellQuote(job)} </dev/null >/dev/null 2>&1`), QUICK_COMMAND_MS, input.command);
-      const read = { stdout: 0, stderr: 0 };
-      const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
-      const drain = async (stream: "stdout" | "stderr") => {
-        const encoded = await capture(provider, id, as(`tail -c +${read[stream] + 1} ${dir}/${stream} 2>/dev/null | head -c ${DETACHED_READ_BYTES} | base64 | tr -d '\\n'`));
-        const bytes = Buffer.from(encoded, "base64");
-        read[stream] += bytes.length;
-        if (bytes.length) input.onOutput(stream, decoders[stream].decode(bytes, { stream: true }));
-        return bytes.length;
-      };
+      const as = (script: string, timeoutMs = QUICK_COMMAND_MS) => wrap({ command: script, root: input.root, timeoutMs });
       const deadline = Date.now() + input.timeoutMs;
-      try {
-        for (;;) {
-          const exit = (await capture(provider, id, as(`cat ${dir}/exit 2>/dev/null || true`))).trim();
-          const moved = (await drain("stdout")) + (await drain("stderr"));
-          if (exit && !moved) return Number(exit);
-          if (Date.now() > deadline) {
-            await capture(provider, id, as(`kill -KILL -- -"$(cat ${dir}/pid)" 2>/dev/null || true`));
-            throw failure("timeout", `the command did not finish within ${Math.round(input.timeoutMs / 1000)} seconds.`, id);
-          }
-          if (!moved) await Bun.sleep(DETACHED_POLL_MS);
+      const read = { stdout: 0, stderr: 0 };
+      const onOutput: CommandInput["onOutput"] = (stream, chunk) => {
+        read[stream] += Buffer.byteLength(chunk);
+        input.onOutput(stream, chunk);
+      };
+      let started = false;
+      for (let lost = 0; ;) {
+        const forMs = Math.max(1_000, Math.min(longestMs - FOLLOW_GRACE_MS, deadline - Date.now()));
+        const before = read.stdout + read.stderr;
+        const script = [...(started ? [] : [`{ ${startJob(dir)}; } || exit 1`]), followJob(dir, read, forMs)].join("\n");
+        const exitCode = await execute(provider, id, as(script, forMs + FOLLOW_GRACE_MS), {
+          timeoutMs: forMs + FOLLOW_GRACE_MS, onOutput, ...(started ? {} : { stdin: input.command }),
+        }).catch((error: unknown) => {
+          if (!isConnectionLoss(error)) throw error;
+          return null;
+        });
+        if (exitCode !== null && exitCode !== STILL_RUNNING) return exitCode;
+        started = true;
+        lost = exitCode === null && read.stdout + read.stderr === before ? lost + 1 : 0;
+        if (lost) await Bun.sleep(RECONNECT_MS);
+        const state = await capture(provider, id, as(jobState(dir))).then((answer) => answer.trim(), (error: unknown) => {
+          if (!isConnectionLoss(error)) throw error;
+          return "running";
+        });
+        if (state === "gone") throw failure("outcome_unknown", "the connection to the sandbox ended before the command reported how it finished.", id);
+        if (state === String(STILL_RUNNING) && exitCode !== null) {
+          await capture(provider, id, as(`rm -rf ${dir}`));
+          return STILL_RUNNING;
         }
-      } finally {
-        await capture(provider, id, as(`rm -rf ${dir}`)).catch(() => undefined);
+        if (/^\d+$/.test(state) && lost < LOST_CONNECTIONS) continue;
+        if (Date.now() >= deadline || lost >= LOST_CONNECTIONS) {
+          await capture(provider, id, as(killJob(dir))).catch(() => undefined);
+          if (lost >= LOST_CONNECTIONS) throw failure("unavailable", "the connection to the sandbox kept ending while a command ran.", id);
+          throw failure("timeout", `the command did not finish within ${Math.round(input.timeoutMs / 1000)} seconds.`, id);
+        }
       }
     };
 
     const command = (provider: SdkProvider, id: string, input: CommandInput) =>
       whileActive(() => keepRunning(id), () =>
         binding.longestCommandMs !== undefined && input.timeoutMs > binding.longestCommandMs
-          ? detached(provider, id, input)
+          ? detached(provider, id, input, binding.longestCommandMs)
           : execute(provider, id, wrap(input), input));
 
     const snapshot = async (provider: SdkProvider, id: string) => {
       await capture(provider, id, "sync");
-      const { id: snapshotId } = await guard(() => provider.snapshot!(id), id);
+      if (!binding.forking) return (await guard(() => provider.snapshot!(id), id)).id;
+      const { id: snapshotId, saved } = await guard(() => binding.forking!.start(id), id);
+      uploads.set(snapshotId, {
+        source: id,
+        saved: saved.then(() => true, async (error) => {
+          console.error(`[t3cloud] ${label} could not save a snapshot, so what started from it is built again`, translate(error, id));
+          await deleteSnapshot(snapshotId).catch(() => undefined);
+          return false;
+        }).finally(() => uploads.delete(snapshotId)),
+      });
       return snapshotId;
     };
 
@@ -205,7 +244,16 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
       else await sandboxes.deleteSnapshot!(snapshotId);
     }).catch(ignoreMissing);
 
-    const destroy = (id: string) => guard(async () => void (await sandboxes.destroy(id)), id).catch(ignoreMissing);
+    const destroy = (id: string) => guard(async () => {
+      await binding.forking?.untilSaved(id);
+      await sandboxes.destroy(id);
+    }, id).catch(ignoreMissing);
+
+    const forkWhileSaving = async (snapshotId: string, labels: Record<string, string>) => {
+      const upload = uploads.get(snapshotId);
+      if (!upload) return null;
+      return guard(() => binding.forking!.fork(upload.source, labels), upload.source).catch(() => null);
+    };
 
     const start = async (provider: SdkProvider, input: CreateInput, resources: SandboxResources) => {
       const { id } = await guard(() => provider.create({ ports: [T3_PORT], ...binding.lifetime, ...input }));
@@ -218,7 +266,8 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
       }
     };
 
-    const findImage = async (name: string) => (await options.images.list()).find((image) => image.name === name) ?? null;
+    const findImage = async (name: string): Promise<StoredImage | null> =>
+      unsavedImages.get(name) ?? (await options.images.list()).find((image) => image.name === name) ?? null;
 
     const dropReplacedImages = async (name: string) => {
       const size = sizeOfImage(name);
@@ -228,6 +277,11 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
       }
     };
 
+    const keepImage = async (image: StoredImage) => {
+      await options.images.save(image);
+      await dropReplacedImages(image.name).catch(() => undefined);
+    };
+
     return {
       limits: async () => (binding.limits ? guard(binding.limits) : limits),
       hasImage: async (name) => (binding.images ? guard(() => binding.images!.has(name)) : (await findImage(name)) !== null),
@@ -235,6 +289,7 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
         if (binding.images) return guard(() => binding.images!.build(image, onLog));
         const bases = base(image.resources);
         const id = await start(bases, { labels: { t3cloud: "image" }, network: "all", size: size(image.resources) }, image.resources);
+        let uploading: Promise<boolean> | undefined;
         try {
           await onBuilder(id);
           await guard(async () => binding.resizeBuilder?.(id, image.resources), id);
@@ -254,11 +309,20 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
             lines.end();
             if (exitCode !== 0) throw failure("provider", `a step of the sandbox image failed with exit code ${exitCode}: ${tail.join("").trim().slice(-1500)}`, id);
           }
-          await options.images.save({ name: image.name, snapshotId: await snapshot(bases, id) });
+          const made = { name: image.name, snapshotId: await snapshot(bases, id) };
+          uploading = uploads.get(made.snapshotId)?.saved;
+          if (!uploading) return await keepImage(made);
+          unsavedImages.set(image.name, made);
+          void uploading
+            .then((saved) => (saved ? keepImage(made) : undefined))
+            .catch((error) => console.error("[t3cloud] could not record a sandbox image", error))
+            .finally(() => {
+              unsavedImages.delete(image.name);
+              return destroy(id).catch(() => undefined);
+            });
         } finally {
-          await destroy(id).catch(() => undefined);
+          if (!uploading) await destroy(id).catch(() => undefined);
         }
-        await dropReplacedImages(image.name).catch(() => undefined);
       },
       async create({ source, resources, labels, allowOut }) {
         const policy = network(allowOut);
@@ -266,6 +330,8 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
         const image = source.kind === "template" ? await findImage(source.name) : null;
         const from = source.kind === "snapshot" ? source.id : image?.snapshotId;
         if (from === undefined) throw failure("not_found", "the sandbox image of this size is gone.");
+        const forked = await forkWhileSaving(from, labels);
+        if (forked) return forked;
         try {
           return await start(sandboxes, {
             from, labels, ...(hostRules === "open" ? {} : { network: policy }), ...(binding.sizeOnRestore ? { size: size(resources) } : {}),

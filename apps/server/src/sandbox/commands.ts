@@ -23,7 +23,7 @@ export async function installScripts(
   scripts: Record<string, string>,
 ) {
   await execOk(provider, account, ref, "prepare " + dir, "mkdir -p -m 700 " + shellQuote(dir));
-  for (const [name, body] of Object.entries(scripts)) await provider.writeFile(account, ref, `${dir}/${name}`, body);
+  await Promise.all(Object.entries(scripts).map(([name, body]) => provider.writeFile(account, ref, `${dir}/${name}`, body)));
   const names = Object.keys(scripts).map(shellQuote).join(" ");
   if (names) await execOk(provider, account, ref, "install scripts in " + dir, `cd ${shellQuote(dir)} && chmod 700 ${names}`);
 }
