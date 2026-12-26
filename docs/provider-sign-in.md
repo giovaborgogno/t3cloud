@@ -43,6 +43,7 @@ The regular Docker target omits the login binaries.
    Choose a model available to your account. A prompt uses your provider plan.
    Existing threads keep their original setup.
 4. Manage accounts from **Credentials → Personal accounts**. **Disconnect** stops automatic use in future threads and stops renewal.
+   Threads that used Codex or Claude Code get it back when you connect again.
    Existing sandboxes may retain access. Delete those sandboxes or revoke the
    credential at the provider to end access. Disabling the flag alone leaves stored
    accounts intact.

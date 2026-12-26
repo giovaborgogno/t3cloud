@@ -2,6 +2,7 @@ import { randomBytes, sign } from "node:crypto";
 import { T3CloudError, githubName, type githubAuth, type InputOf, type OutputOf } from "@t3cloud/contract";
 import { and, eq } from "drizzle-orm";
 import { credential, githubAccount as table, type BuildSettings, type sandbox } from "@t3cloud/db/schema";
+import { shellQuote } from "../sandbox/shell-quote.ts";
 import { purpose } from "../vault/vault.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
 import { challengeOf, newVerifier } from "./pkce.ts";
@@ -30,7 +31,7 @@ type Flow = {
   authorization?: { connection: string; verifier: string };
 };
 export type GitHubBinding = NonNullable<typeof sandbox.$inferSelect.githubBinding>;
-export type GitHubLease = { tokens: Record<string, string>; expiresAt: number; user?: Identity };
+export type GitHubLease = { tokens: Record<string, string>; expiresAt: number; user?: Identity; reconnected?: boolean };
 export type BuildAccess = { token: string; tokens?: undefined } | { token?: undefined; tokens: Record<string, string> };
 type AvailableRepository = { fullName: string; url: string; private: boolean; defaultBranch: string };
 
@@ -46,6 +47,12 @@ const emptyLease = (): GitHubLease => ({ tokens: {}, expiresAt: Infinity });
 const listed = (repo: Omit<Repository, "id">): AvailableRepository => ({
   fullName: repo.full_name, url: repo.clone_url, private: repo.private, defaultBranch: repo.default_branch,
 });
+
+export function followGitIdentity({ id, login }: Identity) {
+  const email = id + "+" + login + "@users.noreply.github.com";
+  return `case "$(git config --global user.email)" in ${id}+*) ;; ""|[0-9]*+*@users.noreply.github.com) ` +
+    `git config --global user.name ${shellQuote(login)} && git config --global user.email ${shellQuote(email)} ;; esac`;
+}
 
 function jwt(app: Pick<Registration, "client_id" | "pem">) {
   const now = Math.floor(Date.now() / 1000);
@@ -373,9 +380,9 @@ export class GitHub {
   async lease(owner: Owner, binding: GitHubBinding): Promise<GitHubLease> {
     return this.serial(owner, async () => {
       const conn = await this.load(owner);
-      if (!conn?.access || conn.id !== binding.accountId) return emptyLease();
+      if (!conn?.access) return emptyLease();
       const { token, expiresAt } = await this.access(owner, conn);
-      return { tokens: { "*": token }, expiresAt, user: conn.user };
+      return { tokens: { "*": token }, expiresAt, user: conn.user, reconnected: conn.id !== binding.accountId };
     });
   }
 }

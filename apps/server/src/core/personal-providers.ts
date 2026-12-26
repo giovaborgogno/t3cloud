@@ -293,16 +293,16 @@ export class PersonalProviders {
     const lease = this.agentsDir(account, binding.ref) + "/lease";
     return this.queue.run(key, async () => {
       const [row] = await this.svc.db.select().from(providerAccount)
-        .where(and(owned(binding.owner), eq(providerAccount.provider, "codex"), eq(providerAccount.id, binding.id)));
+        .where(and(owned(binding.owner), eq(providerAccount.provider, "codex")));
       if (!row) {
         await execOk(sandbox, account, binding.ref, "remove the Codex lease", "rm -f " + shellQuote(lease));
         binding.expiresAt = Infinity;
         return;
       }
-      let current = this.leases.get(binding.id);
+      let current = this.leases.get(row.id);
       if (!current || current.expiresAt <= Date.now() + refreshMargin) {
         current = await this.renew(row, binding);
-        this.leases.set(binding.id, current);
+        this.leases.set(row.id, current);
       }
       await replaceSecretFile(sandbox, account, binding.ref, lease, JSON.stringify(current));
       binding.expiresAt = current.expiresAt;
@@ -317,7 +317,7 @@ export class PersonalProviders {
     if (result.phase !== "succeeded") throw unavailable();
     if (result.credential !== saved || result.models?.length) {
       await this.svc.db.update(providerAccount).set({ secret: cipher.seal(result.credential, key), ...(result.models?.length ? { models: result.models } : {}) })
-        .where(and(owned(binding.owner), eq(providerAccount.provider, "codex"), eq(providerAccount.id, binding.id)));
+        .where(and(owned(binding.owner), eq(providerAccount.provider, "codex"), eq(providerAccount.id, row.id)));
     }
     return validLease(result.lease!);
   }

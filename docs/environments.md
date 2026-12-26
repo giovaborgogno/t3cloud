@@ -248,6 +248,9 @@ Run `gh` in the repository directory or specify the repository with `-R owner/re
 
 To change access, open **Credentials → GitHub → Manage access on GitHub**.
 **Disconnect** removes the saved connection and tries to revoke your grant.
+Your threads lose GitHub until you connect again, then threads that had it get it
+back. If you connect another GitHub account, their commits use that account from then
+on, unless you set your own Git email in the thread.
 Uninstall the app on GitHub to end its access to the repositories.
 
 ### App registration

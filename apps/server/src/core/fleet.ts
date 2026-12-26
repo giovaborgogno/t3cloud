@@ -21,7 +21,7 @@ import { askT3, connectUpstream, untilT3Answers, type T3Client, type Upstream } 
 import { purpose } from "../vault/vault.ts";
 import { Conversations } from "./conversations.ts";
 import { fastForwardCommand, fetchCommand, followsABranch, movedForward } from "./fresh-code.ts";
-import { GitHub, type GitHubBinding } from "./github.ts";
+import { followGitIdentity, GitHub, type GitHubBinding } from "./github.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
 import { isLimit, SandboxLimits, type Slot, type Spare } from "./limits.ts";
 import { newMcpBinding, readMcpNames, syncMcp, type McpBinding } from "./mcp-sandbox.ts";
@@ -980,6 +980,8 @@ export class Fleet {
       );
       await execOk(provider, account, session.ref, "prepare GitHub access", commands.join(" && "));
     }
+    if (!install && lease?.user && lease.reconnected)
+      await execOk(provider, account, session.ref, "update the Git identity", followGitIdentity(lease.user));
     if (lease || install) await replaceSecretFile(provider, account, session.ref, dir + "/tokens", JSON.stringify(lease?.tokens ?? {}));
     session.expiresAt = lease?.expiresAt ?? 0;
   }
