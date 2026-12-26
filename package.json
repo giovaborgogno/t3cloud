@@ -14,7 +14,7 @@
     "t3cloud": "bun run apps/cli/src/main.ts",
     "check": "bun run scripts/check.ts",
     "typecheck": "bun check --no-script",
-    "test": "bun test --parallel=4 --timings=apps/server/test/timings.json ./apps/web/test ./apps/server/test",
+    "test": "bun scripts/test.ts",
     "generate": "bun run scripts/generate.ts",
     "db:generate": "bun run --cwd packages/db db:generate",
     "db:up": "docker compose up -d --wait",
