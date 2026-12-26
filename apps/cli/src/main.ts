@@ -5,6 +5,7 @@ import { readSaved, writeSaved } from "./config.ts";
 
 const DEFAULT_URL = "http://localhost:8787";
 const CLIENT_ID = "t3cloud-cli";
+const VERSION = process.env.T3CLOUD_CLI_VERSION ?? "from source";
 
 function fail(message: string, exit = 2): never {
   process.stderr.write(`t3cloud: ${message}\n`);
@@ -17,6 +18,7 @@ function help() {
     "",
     "  t3cloud login [--url <server>]     sign in with a code shown in your browser",
     "  t3cloud logout",
+    "  t3cloud --version",
     "",
     ...operations.map((op) => `  ${usageOf(op as Operation).padEnd(70)} ${op.summary}`),
     "",
@@ -74,6 +76,7 @@ async function main(argv: string[]) {
   const [first, second] = parsed.positionals;
   const saved = readSaved();
   const url = String(parsed.flags.url ?? process.env.T3CLOUD_URL ?? saved?.url ?? DEFAULT_URL).replace(/\/+$/, "");
+  if (first === "version" || parsed.flags.version === true) return void process.stdout.write(`${VERSION}\n`);
   if (!first || first === "help" || parsed.flags.help === true) return help();
   if (first === "login") return login(url);
   if (first === "logout") {

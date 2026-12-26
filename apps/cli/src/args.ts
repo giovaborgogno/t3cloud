@@ -6,7 +6,7 @@ export interface Parsed {
   readonly flags: Record<string, string | true>;
 }
 
-const SWITCHES = new Set(["json", "help", "follow"]);
+const SWITCHES = new Set(["json", "help", "follow", "version"]);
 
 export function parseArgs(argv: readonly string[]): Parsed {
   const positionals: string[] = [];
