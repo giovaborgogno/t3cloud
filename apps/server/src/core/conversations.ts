@@ -32,6 +32,7 @@ export interface ThreadSnapshot {
 }
 
 export interface SavedConversation {
+  readonly upToDate: boolean;
   readonly eventLogId: string | null;
   readonly snapshot: ThreadSnapshot;
 }
@@ -48,6 +49,8 @@ type Part = "recent" | "complete";
 type StreamItem = { kind: string; eventLogId?: string } & Partial<ThreadSnapshot>;
 
 export class Conversations {
+  private readonly incomplete = new Set<string>();
+
   constructor(private readonly svc: Services) {}
 
   save(live: LiveThread) {
@@ -63,13 +66,13 @@ export class Conversations {
   async read(threadId: string, part: Part): Promise<SavedConversation | null> {
     const saved = schema.conversation;
     const [row] = await this.svc.db
-      .select({ organizationId: saved.organizationId, eventLogId: saved.eventLogId, body: saved[part] })
+      .select({ organizationId: saved.organizationId, eventLogId: saved.eventLogId, sequence: saved.sequence, body: saved[part] })
       .from(saved)
       .where(eq(saved.threadId, threadId));
     if (!row?.body) return null;
     const cipher = await this.svc.keys.cipher(row.organizationId);
     const snapshot = JSON.parse((await expand(cipher.openBytes(row.body, purpose.conversation(threadId, part)))).toString()) as ThreadSnapshot;
-    return { eventLogId: row.eventLogId, snapshot };
+    return { eventLogId: row.eventLogId, snapshot, upToDate: snapshot.snapshotSequence >= row.sequence };
   }
 
   async sequenceOf(threadId: string) {
@@ -85,8 +88,15 @@ export class Conversations {
       .select({ sequence: schema.conversation.sequence, eventLogId: schema.conversation.eventLogId })
       .from(schema.conversation)
       .where(eq(schema.conversation.threadId, threadId));
-    if (known && known.sequence === snapshot.snapshotSequence && known.eventLogId === eventLogId) return;
-    const complete = snapshot.hasMoreHistory ? await this.completeOf(live) : snapshot;
+    const sameLog = known?.eventLogId === eventLogId;
+    if (known && known.sequence === snapshot.snapshotSequence && sameLog && !this.incomplete.has(threadId)) return;
+    let failure: { readonly error: unknown } | null = null;
+    const complete = snapshot.hasMoreHistory
+      ? await this.completeOf(live).catch((error: unknown) => {
+          failure = { error };
+          return null;
+        })
+      : snapshot;
     const cipher = await this.svc.keys.cipher(organizationId);
     const seal = async (value: ThreadSnapshot, part: Part) =>
       cipher.sealBytes(await compress(JSON.stringify(value)), purpose.conversation(threadId, part));
@@ -94,13 +104,16 @@ export class Conversations {
       sequence: snapshot.snapshotSequence,
       eventLogId,
       recent: await seal(snapshot, "recent"),
-      complete: complete && (await seal(complete, "complete")),
+      ...((!failure || !sameLog) && { complete: complete && (await seal(complete, "complete")) }),
       savedAt: new Date(),
     };
     await this.svc.db
       .insert(schema.conversation)
       .values({ threadId, organizationId, ...values })
       .onConflictDoUpdate({ target: schema.conversation.threadId, set: values });
+    if (!failure) return void this.incomplete.delete(threadId);
+    this.incomplete.add(threadId);
+    throw (failure as { error: unknown }).error;
   }
 
   private async recentOf({ threadId, upstream }: LiveThread) {

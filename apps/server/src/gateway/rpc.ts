@@ -457,7 +457,7 @@ export class Gateway {
     const takesRecent = payload.acceptBoundedSnapshot === true;
     const gone = await this.fleet.isGone(threadId);
     const complete = takesRecent && !gone ? null : await conversations.read(threadId, "complete");
-    const saved = complete ?? (await conversations.read(threadId, "recent"));
+    const saved = complete?.upToDate ? complete : await conversations.read(threadId, "recent");
     return saved?.snapshot.hasMoreHistory && !takesRecent && !gone ? null : saved;
   }
 
@@ -499,7 +499,7 @@ export class Gateway {
     }
     if (route === "/history") return null;
     const saved = await conversations.read(threadId, "complete");
-    if (!saved) return null;
+    if (!saved?.upToDate && !(saved && (await this.fleet.isGone(threadId)))) return null;
     const { snapshotSequence, projection } = saved.snapshot;
     if (route === "") return { snapshotSequence, projection };
     return { threadId, title: projection.thread.title, updatedAt: projection.updatedAt, items: projection.visibleTurnItems };
