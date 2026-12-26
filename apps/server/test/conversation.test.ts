@@ -155,10 +155,13 @@ test("a conversation whose older part can't be read keeps the newest messages", 
   const { conversations } = fleet;
   const awake = fleet["awake"].get(threadId)!;
   await fleet["saveConversation"](awake);
-  const recentOf = conversations["recentOf"].bind(conversations);
-  const recent = spyOn(conversations as unknown as { recentOf: typeof recentOf }, "recentOf").mockImplementation(async (live) => {
-    const { eventLogId, snapshot } = await recentOf(live);
-    return { eventLogId, snapshot: { ...snapshot, snapshotSequence: snapshot.snapshotSequence + 1, hasMoreHistory: true } };
+  const inTheBackground = spyOn(fleet as unknown as { saveConversation: () => Promise<void> }, "saveConversation").mockResolvedValue();
+  await awake.saving;
+  expect(await conversations.save(awake)).toBe(true);
+  const saved = (await conversations.read(threadId, "recent"))!;
+  const recent = spyOn(conversations as unknown as { recentOf: () => Promise<unknown> }, "recentOf").mockResolvedValue({
+    eventLogId: saved.eventLogId,
+    snapshot: { ...saved.snapshot, snapshotSequence: saved.snapshot.snapshotSequence + 1, hasMoreHistory: true },
   });
   const complete = spyOn(conversations as unknown as { completeOf: () => Promise<never> }, "completeOf").mockRejectedValue(new Error("too slow"));
   const before = await conversations.read(threadId, "complete");
@@ -168,9 +171,11 @@ test("a conversation whose older part can't be read keeps the newest messages", 
   expect((await conversations.read(threadId, "recent"))?.upToDate).toBe(true);
   expect(await conversations.read(threadId, "complete")).toMatchObject({ upToDate: false, snapshot: { snapshotSequence: before!.snapshot.snapshotSequence } });
   complete.mockRestore();
-  recent.mockRestore();
+  const newer = { ...saved.snapshot, snapshotSequence: saved.snapshot.snapshotSequence + 1 };
+  const again = spyOn(conversations as unknown as { completeOf: () => Promise<unknown> }, "completeOf").mockResolvedValue(newer);
   expect(await conversations.save(awake)).toBe(true);
   expect((await conversations.read(threadId, "complete"))?.upToDate).toBe(true);
+  for (const mock of [again, recent, inTheBackground]) mock.mockRestore();
 }, 120_000);
 
 test("a reader of a sleeping thread hears what happens once it wakes", async () => {
