@@ -133,6 +133,14 @@ test("one private login serves two T3 launches with one renewal per account and 
     } finally {
       clean.close();
     }
+    const [awake, asleep] = ids.map((threadId) => join(sandbox.root(local, threads.find((s) => s.metadata.t3cloudThread === threadId)!.ref), "agents/lease"));
+    await client.call(Ops.threadsSleep, { id: ids[1]! });
+    const { flowId } = await auth({ provider: "codex", action: "start" });
+    await until(() => auth({ provider: "codex", flowId, action: "poll" }), (s) => s.phase === "succeeded");
+    expect(JSON.parse(readFileSync(awake!, "utf8")).accessToken).toStartWith("mock.");
+    expect(existsSync(asleep!)).toBe(false);
+    await client.call(Ops.threadsWake, { id: ids[1]! });
+    expect(JSON.parse(readFileSync(asleep!, "utf8")).accessToken).toStartWith("mock.");
   } finally {
     process.env.PATH = path;
     await h.close();

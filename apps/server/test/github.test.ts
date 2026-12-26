@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { readConfig } from "../src/config.ts";
 import { startHarness } from "./harness.ts";
 import { readyEnvironment } from "./t3.ts";
-import { mockGitHub } from "./fixtures/github.ts";
+import { cloneLocally, connectGitHub, mockGitHub, signInToGitHub } from "./fixtures/github.ts";
 
 test("GitHub names are exact and never match other hosts or URL credentials", () => {
   expect(githubName("https://github.com/Octo/Demo.git")).toBe("octo/demo");
@@ -138,6 +138,85 @@ gh | grep '^GH_TOKEN='`);
     await h.close();
   }
 }, 120_000);
+
+test("threads get GitHub back when their owner reconnects, awake or asleep, and nobody else's connection reaches them", async () => {
+  const h = await startHarness({ T3CLOUD_SIGNUP: "open" });
+  try {
+    const alice = await h.signUp("octo@example.com");
+    const bob = await h.signUp("bob@example.com");
+    const mock = await connectGitHub(h, alice);
+    cloneLocally(h);
+    const { client } = alice;
+    const { fleet, services: { db, provider } } = h.t3cloud;
+    const env = await readyEnvironment(alice, "reconnect", { repositories: [{ url: "octo/demo" }] });
+    const organizationId = (await client.call(Ops.accountGet, {})).organization.id;
+    const bobOrganizationId = (await bob.client.call(Ops.accountGet, {})).organization.id;
+    const account = await fleet.account(organizationId);
+    const start = async () => {
+      const threadId = crypto.randomUUID();
+      await fleet.startThread({ userId: alice.userId, organizationId, environmentId: env.id, projectId: env.repositories[0].id, threadId });
+      const { ref } = (await provider.list(account)).find((item) => item.metadata.t3cloudThread === threadId)!;
+      return {
+        tokens: () => JSON.parse(readFileSync(provider.root(account, ref) + "/github/tokens", "utf8")),
+        identity: async () => (await provider.exec(account, ref, "git config --global user.name; git config --global user.email")).stdout.trim().split("\n"),
+        setEmail: (email: string) => provider.exec(account, ref, `git config --global user.email ${email}`),
+        sleep: () => client.call(Ops.threadsSleep, { id: threadId }),
+        wake: () => client.call(Ops.threadsWake, { id: threadId }),
+      };
+    };
+    const awake = await start();
+    const asleep = await start();
+    const customized = await start();
+    const threads = [awake, asleep, customized];
+    const connected = { "*": "ghu_renewed" };
+    const octo = ["octo", "23+octo@users.noreply.github.com"];
+    for (const thread of threads) {
+      expect(thread.tokens()).toEqual(connected);
+      expect(await thread.identity()).toEqual(octo);
+    }
+    await customized.setEmail("me@example.com");
+    const bindings = async () => (await db.$client`select github_binding from sandbox where thread_id is not null`).map((row: { github_binding: { accountId: string } }) => row.github_binding);
+    const [binding] = await bindings();
+
+    await client.call(Ops.githubAuth, { action: "disconnect" });
+    for (const thread of threads) expect(thread.tokens()).toEqual({});
+    await asleep.sleep();
+    mock.user = { id: 77, login: "bobby" };
+    await signInToGitHub(bob);
+    expect(awake.tokens()).toEqual({});
+    await asleep.wake();
+    expect(asleep.tokens()).toEqual({});
+    await asleep.sleep();
+
+    mock.user = { id: 23, login: "octo" };
+    await signInToGitHub(alice);
+    expect(await db.$client`select id from github_account where id = ${binding.accountId}`).toHaveLength(0);
+    expect(awake.tokens()).toEqual(connected);
+    expect(await awake.identity()).toEqual(octo);
+    expect(asleep.tokens()).toEqual({});
+    await asleep.wake();
+    expect(asleep.tokens()).toEqual(connected);
+    expect(await asleep.identity()).toEqual(octo);
+
+    await client.call(Ops.githubAuth, { action: "disconnect" });
+    await asleep.sleep();
+    mock.user = { id: 31, login: "hubot" };
+    await signInToGitHub(alice);
+    await asleep.wake();
+    for (const thread of threads) expect(thread.tokens()).toEqual(connected);
+    for (const thread of [awake, asleep]) expect(await thread.identity()).toEqual(["hubot", "31+hubot@users.noreply.github.com"]);
+    expect(await customized.identity()).toEqual(["octo", "me@example.com"]);
+    expect(new Set((await bindings()).map((saved: { accountId: string }) => saved.accountId))).toEqual(new Set([binding.accountId]));
+
+    const lease = (owner: { userId: string; organizationId: string }) => fleet.github.lease(owner, binding);
+    expect((await lease({ userId: alice.userId, organizationId })).user?.login).toBe("hubot");
+    expect((await lease({ userId: bob.userId, organizationId: bobOrganizationId })).user?.login).toBe("bobby");
+    expect((await lease({ userId: bob.userId, organizationId })).tokens).toEqual({});
+    expect((await lease({ userId: alice.userId, organizationId: bobOrganizationId })).tokens).toEqual({});
+  } finally {
+    await h.close();
+  }
+}, 180_000);
 
 test("a private app can be registered in an organization as an advanced option", async () => {
   const h = await startHarness({ T3CLOUD_GITHUB_APP_VISIBILITY: "private" });
