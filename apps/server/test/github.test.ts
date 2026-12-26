@@ -50,7 +50,7 @@ test("private app registration, one personal login, read-only clone and personal
     expect(manifest).toMatchObject({
       url: h.url, redirect_url: h.url + "/github",
       public: false, setup_url: h.url + "/github", callback_urls: [h.url + "/github"],
-      default_permissions: { pull_requests: "write", actions: "write", checks: "read" },
+      default_permissions: { pull_requests: "write", actions: "write", workflows: "write", checks: "read" },
     });
     const complete = { action: "complete" as const, state, code: "registration" };
     await expect(bob.client.call(Ops.githubAuth, complete)).rejects.toMatchObject({ code: "invalid_input" });

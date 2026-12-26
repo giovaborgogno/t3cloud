@@ -58,7 +58,7 @@ yourself, the same way as the OAuth App.
 | Expire user authorization tokens | On |
 | Setup URL | `https://YOUR-DOMAIN/github`, with **Redirect on update** on |
 | Webhook | Off |
-| Repository permissions | Contents, Pull requests, Issues and Actions: read and write. Checks and Commit statuses: read |
+| Repository permissions | Contents, Pull requests, Issues, Actions and Workflows: read and write. Checks and Commit statuses: read |
 | Where can this GitHub App be installed? | Any account, so that everyone can install it |
 
 Generate a client secret and a private key, then set these variables on the `t3cloud` service.
