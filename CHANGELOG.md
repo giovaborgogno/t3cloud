@@ -27,7 +27,8 @@ and [Semantic Versioning](https://semver.org/).
 - Read saved conversations while sandboxes sleep or after a provider removes
   one. Loading images or older pages still requires the sandbox.
 - Idle sandboxes sleep automatically. t3cloud keeps threads awake for background
-  work and reconnects to running sandboxes after a server restart.
+  work and reconnects to running sandboxes after a server restart. A server that
+  restarts first finishes the threads it is starting.
 
 #### Setting up environments
 

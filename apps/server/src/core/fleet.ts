@@ -57,6 +57,8 @@ const LOG_LINE_COST = 100;
 const PROVIDER_CHECKS = 10;
 const SWEEP_MS = 5_000;
 const ABANDONED_AFTER_MS = 10 * 60_000;
+const LAUNCHES_MS = 75_000;
+const LAUNCH_CHECK_MS = 100;
 const RETRY_REMOVAL_MS = 60 * 60_000;
 const PARALLEL_SANDBOXES = 8;
 const ENDPOINT_RENEW_MS = 10 * 60_000;
@@ -271,6 +273,7 @@ export class Fleet {
   private readonly outdatedBuilds = new Set<string>();
   private readonly discarding = new Map<Promise<void>, Warm>();
   private readonly removals = new Set<Promise<void>>();
+  private readonly launches = new Set<Promise<unknown>>();
   private stopping = false;
   private readonly transitions = new KeyedQueue();
   private readonly buildStarts = new KeyedQueue();
@@ -318,13 +321,14 @@ export class Fleet {
   async boot() {
     await this.failInterrupted(inArray(schema.build.status, ["queued", "running"]));
     const interrupted = inArray(schema.sandbox.state, ["awake", "starting"]);
-    const unfinished = await this.svc.db
+    const builders = await this.svc.db
       .update(schema.sandbox)
       .set({ state: "deleting", lastActivityAt: new Date() })
-      .where(and(interrupted, or(isNotNull(schema.sandbox.buildId), isNull(schema.sandbox.threadId), isNull(schema.sandbox.t3Token))))
+      .where(and(interrupted, isNotNull(schema.sandbox.buildId)))
       .returning();
-    const left = await this.svc.db.update(schema.sandbox).set({ lastActivityAt: new Date() }).where(interrupted).returning();
-    void inParallel(unfinished, (row) => this.removeOrRetryLater(row));
+    const left = await this.svc.db.update(schema.sandbox).set({ lastActivityAt: new Date() })
+      .where(and(interrupted, isNotNull(schema.sandbox.threadId), isNotNull(schema.sandbox.t3Token))).returning();
+    void inParallel(builders, (row) => this.removeOrRetryLater(row));
     void inParallel(left, async ({ threadId }) => {
       if (threadId && !this.stopping)
         await this.rejoin(threadId).catch((error) => console.error("[t3cloud] could not rejoin a running sandbox, so t3cloud will try again", error));
@@ -350,14 +354,20 @@ export class Fleet {
 
   private async remove(row: SandboxRow) {
     await this.svc.db.update(schema.sandbox).set({ state: "deleting", lastActivityAt: new Date() }).where(eq(schema.sandbox.id, row.id));
-    if (row.providerRef) {
-      const account = await this.accountFor(row);
-      if (this.madeWithAnotherKey(row, account) && (await this.svc.provider.state(account, row.providerRef)) === "gone")
-        throw new Error(`the current ${hostName(row.sandboxProvider)} API key does not reach sandbox ${row.providerRef}, which was made with another key`);
-      await this.svc.provider.kill(account, row.providerRef);
+    const account = await this.accountFor(row);
+    const ref = row.providerRef ?? (await this.unrecordedRef(row.id, account));
+    if (ref) {
+      if (this.madeWithAnotherKey(row, account) && (await this.svc.provider.state(account, ref)) === "gone")
+        throw new Error(`the current ${hostName(row.sandboxProvider)} API key does not reach sandbox ${ref}, which was made with another key`);
+      await this.svc.provider.kill(account, ref);
     }
     await this.usage.stopped(row.id);
     await this.svc.db.update(schema.sandbox).set({ state: "gone" }).where(eq(schema.sandbox.id, row.id));
+  }
+
+  private async unrecordedRef(sandboxId: string, account: SandboxAccount) {
+    const listed = await this.svc.provider.list(account);
+    return listed.find(({ metadata }) => metadata.t3cloudSandbox === sandboxId)?.ref;
   }
 
   private removeOrRetryLater(row: SandboxRow) {
@@ -388,21 +398,48 @@ export class Fleet {
   }
 
   private async finishLeftovers() {
-    const { state, threadId, lastActivityAt } = schema.sandbox;
+    const { state, threadId, buildId, t3Token, lastActivityAt, createdAt } = schema.sandbox;
     const now = Date.now();
+    const abandoned = new Date(now - ABANDONED_AFTER_MS);
+    await this.forgetThreadsNeverStarted(abandoned);
     const left = await this.svc.db.select().from(schema.sandbox).where(or(
-      and(inArray(state, ["awake", "starting"]), isNotNull(threadId), lt(lastActivityAt, new Date(now - ABANDONED_AFTER_MS))),
+      and(inArray(state, ["awake", "starting"]), isNotNull(threadId), isNotNull(t3Token), lt(lastActivityAt, abandoned)),
+      and(inArray(state, ["awake", "starting"]), isNull(threadId), isNull(buildId), lt(createdAt, abandoned)),
       and(eq(state, "deleting"), lt(lastActivityAt, new Date(now - RETRY_REMOVAL_MS))),
     ));
     await inParallel(left, async (row) => {
-      if (row.state === "deleting") return this.removeOrRetryLater(row);
-      if (!row.threadId || this.awake.has(row.threadId) || this.transitions.busy(row.threadId)) return;
+      if (row.state === "deleting" || !row.threadId) return this.removeOrRetryLater(row);
+      if (this.awake.has(row.threadId) || this.transitions.busy(row.threadId)) return;
       await this.svc.db.update(schema.sandbox).set({ lastActivityAt: new Date() }).where(eq(schema.sandbox.id, row.id));
       const { threadId } = row;
       await this.rejoin(threadId)
         .catch(() => this.sleep(threadId, "left"))
         .catch((error) => console.error("[t3cloud] could not pause a sandbox out of reach, so t3cloud will try again", error));
     });
+  }
+
+  private async forgetThreadsNeverStarted(before: Date) {
+    const { thread, sandbox, conversation } = schema;
+    const threads = await this.svc.db.select({ id: thread.id }).from(thread)
+      .leftJoin(sandbox, eq(sandbox.threadId, thread.id))
+      .leftJoin(conversation, eq(conversation.threadId, thread.id))
+      .where(and(isNull(thread.shell), isNull(sandbox.t3Token), isNull(conversation.threadId), lt(thread.createdAt, before)));
+    await inParallel(threads, async ({ id }) => {
+      if (!this.transitions.busy(id)) await this.deleteThread(id);
+    });
+  }
+
+  launching<T>(launch: Promise<T>): Promise<T> {
+    const tracked = launch.then(() => undefined, () => undefined).finally(() => this.launches.delete(tracked));
+    this.launches.add(tracked);
+    return launch;
+  }
+
+  async finishLaunches(withinMs = LAUNCHES_MS) {
+    this.stopping = true;
+    if (!this.launches.size) return;
+    for (const deadline = Date.now() + withinMs; this.launches.size && Date.now() < deadline;) await Bun.sleep(LAUNCH_CHECK_MS);
+    await Bun.sleep(LAUNCH_CHECK_MS);
   }
 
   async stop() {
@@ -1312,17 +1349,8 @@ export class Fleet {
   private async prepare(owner: EnvironmentOwner, build: BuildRow, threadId: string | null, slot: Slot): Promise<Prepared> {
     const provider = this.svc.provider;
     const account = await this.accountFor({ ...build, accountFingerprint: null });
-    const ref = await provider.create(account, {
-      source: { kind: "snapshot", id: build.snapshotRef! },
-      resources: build.settings.resources ?? DEFAULT_RESOURCES,
-      metadata: { t3cloud: "thread", ...(threadId ? { t3cloudThread: threadId } : {}), t3cloudOrganization: owner.organizationId },
-      network: this.networkFor(build.settings),
-    }).catch((error) => {
-      throw isNotFound(error) ? new SnapshotGone() : error;
-    });
-    const root = provider.root(account, ref);
     const [id] = slot.sandboxIds;
-    const [row] = await this.svc.db
+    const [planned] = await this.svc.db
       .insert(schema.sandbox)
       .values({
         id,
@@ -1330,12 +1358,26 @@ export class Fleet {
         threadId,
         sandboxProvider: account.provider,
         accountFingerprint: accountFingerprint(account),
-        providerRef: ref,
-        root,
+        root: "",
         state: "starting",
         lastWakeAt: new Date(),
       })
-      .returning()
+      .returning();
+    const ofSandbox = eq(schema.sandbox.id, planned!.id);
+    const ref = await provider.create(account, {
+      source: { kind: "snapshot", id: build.snapshotRef! },
+      resources: build.settings.resources ?? DEFAULT_RESOURCES,
+      metadata: {
+        t3cloud: "thread", t3cloudSandbox: planned!.id, t3cloudOrganization: owner.organizationId,
+        ...(threadId ? { t3cloudThread: threadId } : {}),
+      },
+      network: this.networkFor(build.settings),
+    }).catch(async (error) => {
+      await this.svc.db.update(schema.sandbox).set({ state: "gone" }).where(ofSandbox);
+      throw isNotFound(error) ? new SnapshotGone() : error;
+    });
+    const root = provider.root(account, ref);
+    const [row] = await this.svc.db.update(schema.sandbox).set({ providerRef: ref, root }).where(ofSandbox).returning()
       .catch(async (error) => {
         await provider.kill(account, ref).catch(() => undefined);
         throw error;
@@ -1369,10 +1411,9 @@ export class Fleet {
         (async () => {
           const endpoint = await this.startT3(account, ref, root, root);
           const token = await this.issueT3Token(account, ref, root);
-          const cipher = await this.svc.keys.cipher(owner.organizationId);
           await this.svc.db
             .update(schema.sandbox)
-            .set({ t3Token: cipher.seal(token, purpose.sandboxToken(row!.id)), codexAccountId: codex?.id, githubBinding: binding })
+            .set({ codexAccountId: codex?.id, githubBinding: binding })
             .where(eq(schema.sandbox.id, row!.id));
           return { endpoint, token, ...(await this.openT3(account, ref, endpoint, token, root, await this.enabledProviders(owner), inspected)) };
         })(),
@@ -1418,7 +1459,10 @@ export class Fleet {
         }) as Effect.Effect<unknown>,
       );
     }
-    await this.svc.db.update(schema.sandbox).set({ threadId: thread.id }).where(eq(schema.sandbox.id, row.id));
+    const cipher = await this.svc.keys.cipher(thread.organizationId);
+    await this.svc.db.update(schema.sandbox)
+      .set({ threadId: thread.id, t3Token: cipher.seal(token, purpose.sandboxToken(row.id)) })
+      .where(eq(schema.sandbox.id, row.id));
     await this.usage.claimed(row.id, thread.id);
     this.attach({ threadId: thread.id, sandboxId: row.id, placement: row, ref, thread, upstream, endpoint, token, codex, claude, github, mcp });
     await this.markAwake(row.id);

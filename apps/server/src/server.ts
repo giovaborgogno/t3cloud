@@ -48,6 +48,7 @@ export interface T3Cloud {
   readonly handlers: Handlers;
   readonly mcp: McpServer;
   readonly models: ModelRelay;
+  readonly finishLaunches: () => Promise<void>;
   readonly stop: () => Promise<void>;
 }
 
@@ -116,6 +117,10 @@ export async function createT3Cloud(config: Config, modelOrigins?: ModelOrigins)
     handlers,
     mcp,
     models: new ModelRelay(services, modelOrigins),
+    finishLaunches: async () => {
+      gateway.schedules.stop();
+      await fleet.finishLaunches();
+    },
     stop: async () => {
       gateway.schedules.stop();
       await notifications.stop();
