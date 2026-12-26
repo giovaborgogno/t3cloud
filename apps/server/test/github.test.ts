@@ -35,7 +35,7 @@ test("the gh shim never runs itself when T3CLOUD_GH points back at it", () => {
 }, 30_000);
 
 test("private app registration, one personal login, read-only clone and personal Git and gh after wake", async () => {
-  const h = await startHarness({ T3CLOUD_SIGNUP: "open" });
+  const h = await startHarness({ T3CLOUD_SIGNUP: "open", T3CLOUD_GITHUB_APP_VISIBILITY: "private" });
   try {
     const mock = mockGitHub();
     Object.assign(h.t3cloud.fleet.github, { request: mock.request });
@@ -140,7 +140,7 @@ gh | grep '^GH_TOKEN='`);
 }, 120_000);
 
 test("a private app can be registered in an organization as an advanced option", async () => {
-  const h = await startHarness();
+  const h = await startHarness({ T3CLOUD_GITHUB_APP_VISIBILITY: "private" });
   try {
     const { client } = await h.signUp("owner@example.com");
     const start = await client.call(Ops.githubAuth, { action: "register", organization: "team" });
@@ -152,8 +152,8 @@ test("a private app can be registered in an organization as an advanced option",
   }
 }, 60_000);
 
-test("one public app login covers all user installations while builds stay scoped", async () => {
-  const h = await startHarness({ T3CLOUD_GITHUB_APP_VISIBILITY: "public" });
+test("by default one public app login covers all user installations while builds stay scoped", async () => {
+  const h = await startHarness();
   try {
     const mock = mockGitHub();
     const { github } = h.t3cloud.fleet;
