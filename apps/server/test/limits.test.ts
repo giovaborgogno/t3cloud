@@ -63,6 +63,17 @@ test("threads woken together never pass the running limit, and the refused one s
   expect((await Promise.all([one, two].map(({ threadId }) => stateOf(threadId)))).sort()).toEqual(["asleep", "awake"]);
 }, 240_000);
 
+test("a thread whose sandbox its provider paused doesn't count against its own wake", async () => {
+  const { alice, sql, setLimits, stateOf, launch } = started;
+  const [paused, other] = [await launch(), await launch()];
+  for (const { threadId } of [paused, other]) await alice.client.call(Ops.threadsSleep, { id: threadId });
+  await sql()`update sandbox set state = 'awake' where thread_id = ${paused.threadId}`;
+  await setLimits({ maxRunning: 1 });
+  expect(await refusal(alice.client.call(Ops.threadsWake, { id: other.threadId }))).toMatchObject({ code: "limit_reached" });
+  expect(await refusal(alice.client.call(Ops.threadsWake, { id: paused.threadId }))).toBeNull();
+  expect([await stateOf(paused.threadId), await stateOf(other.threadId)]).toEqual(["awake", "asleep"]);
+}, 240_000);
+
 test("at the running limit the thread that has been idle the longest goes to sleep for the new one", async () => {
   const { setLimits, stateOf, launch } = started;
   const [recent, oldest] = [await launch(), await launch()];

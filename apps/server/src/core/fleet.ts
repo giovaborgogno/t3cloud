@@ -158,8 +158,6 @@ interface Awake extends Connected {
   lastSave: number;
 }
 
-const isWorking = ({ activeRun, waitsForPerson, backgroundWork }: Awake) => (activeRun && !waitsForPerson) || backgroundWork;
-
 const AS_SANDBOX_USER_HOME = `if [ "$(id -u)" = 0 ] && id ${SANDBOX_USER} >/dev/null 2>&1; then export HOME=/home/${SANDBOX_USER}; fi;`;
 const giveBackToSandboxUser = (path: string) =>
   `if [ "$(id -u)" = 0 ] && id ${SANDBOX_USER} >/dev/null 2>&1; then chown -R ${SANDBOX_USER}:${SANDBOX_USER} /home/${SANDBOX_USER} ${shellQuote(path)}; fi`;
@@ -379,7 +377,7 @@ export class Fleet {
     return [
       ...leaving.map(([gone]) => ({ free: () => gone })),
       ...prepared.map(([key]) => ({ free: async () => this.discardWarm(key) })),
-      ...idle.map(({ threadId }) => ({ free: () => this.sleep(threadId) })),
+      ...idle.map(({ threadId }) => ({ free: () => this.sleep(threadId, "idle") })),
     ];
   }
 

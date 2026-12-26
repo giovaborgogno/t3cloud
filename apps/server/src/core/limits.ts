@@ -68,7 +68,7 @@ export class SandboxLimits {
     return this.admissions.run(organizationId, async () => {
       const limits = await this.read(organizationId);
       await this.checkMonth(organizationId, limits);
-      if (limits.maxRunning !== null) await this.waitForRoom(organizationId, limits.maxRunning, mayMakeRoom);
+      if (limits.maxRunning !== null) await this.waitForRoom(organizationId, limits.maxRunning, mayMakeRoom, sandboxId);
       return this.take(organizationId, sandboxId);
     });
   }
@@ -87,17 +87,17 @@ export class SandboxLimits {
     return slot;
   }
 
-  async running(organizationId: string) {
+  async running(organizationId: string, except?: string) {
     const taken = [...(this.slots.get(organizationId) ?? [])];
     const counted = new Set(taken.flatMap(({ sandboxIds }) => [...sandboxIds]));
     const rows = await this.db.select({ id: schema.sandbox.id }).from(schema.sandbox)
       .where(and(eq(schema.sandbox.organizationId, organizationId), inArray(schema.sandbox.state, ["starting", "awake"])));
-    return taken.length + rows.filter(({ id }) => !counted.has(id)).length;
+    return taken.length + rows.filter(({ id }) => id !== except && !counted.has(id)).length;
   }
 
-  private async waitForRoom(organizationId: string, maxRunning: number, mayMakeRoom: boolean) {
+  private async waitForRoom(organizationId: string, maxRunning: number, mayMakeRoom: boolean, sandboxId?: string) {
     for (;;) {
-      const excess = (await this.running(organizationId)) - maxRunning + 1;
+      const excess = (await this.running(organizationId, sandboxId)) - maxRunning + 1;
       if (excess <= 0) return;
       const spares = mayMakeRoom ? this.sparesOf(organizationId) : [];
       if (spares.length < excess)
