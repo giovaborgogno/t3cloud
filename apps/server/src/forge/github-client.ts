@@ -47,6 +47,7 @@ function refusalOf(body: Refusal) {
 }
 
 type GraphError = { message: string; type?: string; path?: Array<string | number> };
+const hidesReviewer = ({ type, path }: GraphError) => type === "FORBIDDEN" && path?.at(-1) === "requestedReviewer";
 export type Graph<T> = { data: T; errors: GraphError[] };
 export type Page = { pageInfo: { hasNextPage: boolean; endCursor: string | null } };
 
@@ -186,8 +187,9 @@ export class GitHubClient {
     const response = await this.send(token, "/graphql", { body: { query, variables } });
     const { data, errors = [] } = (await response.json()) as { data?: T | null; errors?: GraphError[] };
     if (errors.some((error) => error.type === "RATE_LIMITED")) throw new ForgeError("rate-limited", "GitHub's rate limit is used up. Try again later.");
-    if (data && (tolerant || !errors.length)) return { data, errors };
-    const first = errors[0];
+    const refusals = errors.filter((error) => !hidesReviewer(error));
+    if (data && (tolerant || !refusals.length)) return { data, errors };
+    const first = refusals[0];
     if (first?.type === "NOT_FOUND") throw new ForgeError("not-found", "GitHub has no such thing, or the connected account can't see it.");
     throw new ForgeError("failed", first ? `GitHub: ${first.message.slice(0, 300)}` : "GitHub gave an empty answer.");
   }

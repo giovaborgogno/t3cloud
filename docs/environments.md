@@ -272,7 +272,8 @@ repositories your GitHub account can access.
 
 New GitHub Apps that t3cloud registers request read and write access to
 Contents, Pull requests, Issues, Actions and Workflows. They request read
-access to Checks and Commit statuses.
+access to Checks and Commit statuses, and to the organization’s Members, which
+is how GitHub names a team asked to review a pull request.
 
 With [**Workflows** write access](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app),
 code in a thread can use your token to push changes to `.github/workflows/`.
@@ -289,7 +290,8 @@ so a job needs approval to read them.
 changes `.github/workflows/`, the app owner can open the app’s settings on
 GitHub and set **Repository permissions → Workflows** to **Read and write**.
 [Approve the change on each installation](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration)
-before trying the push again.
+before trying the push again. Without **Organization permissions → Members** set to
+**Read-only**, pull requests open but leave out the teams asked to review them.
 
 t3cloud deliberately leaves out **Administration**. The app gives agents no
 permission to change repository settings, collaborators or branch rules, or
