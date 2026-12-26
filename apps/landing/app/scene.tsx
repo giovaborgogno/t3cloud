@@ -8,7 +8,7 @@ const NAMES: Record<Agent, string> = { claude: "Claude", codex: "Codex" };
 const APPS = [{ id: "t3code", name: "T3\u00a0Code" }];
 const AGENTS = (["claude", "codex"] as const).map((id) => ({ id, name: NAMES[id], logo: <Logo agent={id} /> }));
 const COUNTS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
-const PROVIDERS = ["E2B", "Daytona", "Freestyle", "Upstash Box", "Vercel Sandbox", "Superserve", "Agent37", "Instabox", "Docker", "Luxor", "Styne", "Maritime", "Buddy"];
+const PROVIDERS = ["E2B", "Daytona", "Freestyle", "Upstash Box", "Vercel Sandbox", "Superserve", "Agent37", "Instabox", "Docker", "Luxor", "Styne", "Maritime", "Buddy", "Boat"];
 
 function count(n: number) {
   return COUNTS[n] ?? String(n);

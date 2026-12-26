@@ -45,7 +45,7 @@ const steps = [
 const questions = [
   ["Does each agent really get its own machine?", "Each thread gets a separate sandbox, so five threads run in five sandboxes. If you choose Docker, those sandboxes share the host’s disk."],
   ["What does it cost?", "t3cloud is free and open source. Your host and your sandbox provider bill separately, and your usual subscription or API charges still apply."],
-  ["Which sandbox providers can I use?", "We’ve tested E2B, Daytona, Freestyle, Upstash Box, Vercel Sandbox, Superserve, Agent37, Instabox and Docker. Support for Luxor, Styne, Maritime and Buddy is experimental."],
+  ["Which sandbox providers can I use?", "We’ve tested E2B, Daytona, Freestyle, Upstash Box, Vercel Sandbox, Superserve, Agent37, Instabox and Docker. Support for Luxor, Styne, Maritime, Buddy and Boat is experimental."],
   ["What happens to my files when a sandbox sleeps?", "Your files survive sleep, and some providers also keep running processes. Push work you want to keep to a remote repo in case your provider deletes the sandbox."],
 ] as const;
 

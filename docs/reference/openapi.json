@@ -132,6 +132,7 @@
                             "maritime",
                             "instabox",
                             "buddy",
+                            "boat",
                             "docker"
                           ]
                         },
@@ -313,6 +314,7 @@
                       "maritime",
                       "instabox",
                       "buddy",
+                      "boat",
                       "docker"
                     ]
                   },
@@ -477,6 +479,7 @@
                           "maritime",
                           "instabox",
                           "buddy",
+                          "boat",
                           "docker"
                         ]
                       },
@@ -793,6 +796,7 @@
                       "maritime",
                       "instabox",
                       "buddy",
+                      "boat",
                       "docker"
                     ]
                   }
@@ -1779,6 +1783,7 @@
                               "maritime",
                               "instabox",
                               "buddy",
+                              "boat",
                               "docker"
                             ]
                           },
@@ -2129,6 +2134,7 @@
                           "maritime",
                           "instabox",
                           "buddy",
+                          "boat",
                           "docker"
                         ]
                       },
@@ -2220,6 +2226,7 @@
                             "maritime",
                             "instabox",
                             "buddy",
+                            "boat",
                             "docker"
                           ]
                         },
@@ -2671,6 +2678,7 @@
                             "maritime",
                             "instabox",
                             "buddy",
+                            "boat",
                             "docker"
                           ]
                         },
@@ -3206,6 +3214,7 @@
                           "maritime",
                           "instabox",
                           "buddy",
+                          "boat",
                           "docker"
                         ]
                       },
@@ -3295,6 +3304,7 @@
                             "maritime",
                             "instabox",
                             "buddy",
+                            "boat",
                             "docker"
                           ]
                         },
@@ -7842,6 +7852,7 @@
                               "maritime",
                               "instabox",
                               "buddy",
+                              "boat",
                               "docker"
                             ]
                           },
@@ -7870,7 +7881,7 @@
                         "additionalProperties": true,
                         "description": "Custom hourly rates in USD per vCPU, per GB of memory and per GB of disk."
                       },
-                      "maxItems": 13
+                      "maxItems": 14
                     }
                   },
                   "required": [
@@ -8036,6 +8047,7 @@
                             "maritime",
                             "instabox",
                             "buddy",
+                            "boat",
                             "docker"
                           ]
                         },
@@ -8064,7 +8076,7 @@
                       "additionalProperties": true,
                       "description": "Custom hourly rates in USD per vCPU, per GB of memory and per GB of disk."
                     },
-                    "maxItems": 13
+                    "maxItems": 14
                   }
                 },
                 "additionalProperties": false,
@@ -8138,6 +8150,7 @@
                               "maritime",
                               "instabox",
                               "buddy",
+                              "boat",
                               "docker"
                             ]
                           },
@@ -8166,7 +8179,7 @@
                         "additionalProperties": true,
                         "description": "Custom hourly rates in USD per vCPU, per GB of memory and per GB of disk."
                       },
-                      "maxItems": 13
+                      "maxItems": 14
                     }
                   },
                   "required": [
