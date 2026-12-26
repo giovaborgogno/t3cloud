@@ -47,7 +47,7 @@ export class AgentSetup {
         workspaceStrategy: { type: "root" },
         initialMessage: { text: promptFor(environment.id), attachments: [] },
       };
-      await this.fleet.launchThread(await this.gateway.begin(session, threadId, payload), threadId, payload);
+      await this.fleet.launching(this.gateway.begin(session, threadId, payload).then((started) => this.fleet.launchThread(started, threadId, payload)));
     } catch (error) {
       if (error instanceof LinkFailure) throw new T3CloudError("precondition_failed", "Connect an agent first, so there is one to do the setup.");
       throw error instanceof T3CloudError ? error : new T3CloudError("provider_error", errorText(error));
