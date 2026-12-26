@@ -183,7 +183,7 @@ export class T3Http {
   private async threadRoute(request: Request, threadId: string, rest: string) {
     const session = await this.requireSession(request, true);
     if (session instanceof Response) return session;
-    const own = await this.gateway.ownThread(session, threadId);
+    const own = await this.gateway.ownThreadInSandbox(session, threadId);
     if (!own) return notFound();
     const saved = await this.gateway.threadBodyAsleep(threadId, rest);
     if (saved) return json(saved);
