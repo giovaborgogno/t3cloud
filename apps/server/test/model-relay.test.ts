@@ -100,7 +100,7 @@ describe("what a sandbox gets", () => {
     const { lines } = await alice.client.call(Ops.buildsLogs, { id: environment.build!.id }) as unknown as { lines: { text: string }[] };
     const log = lines.map(({ text }) => text).join("\n");
     expect(log).toContain("the token is ••••••");
-    expect(log).not.toContain("Model API keys go into the sandbox");
+    expect(log).not.toContain("The build sandbox received model API keys directly");
   });
 
   test("a person's variable wins, and their own base URL leaves both alone", async () => {
@@ -125,7 +125,7 @@ describe("what a sandbox gets", () => {
     try {
       const direct = await readyEnvironment(alice, "direct", { setupScript: "true" });
       const { lines } = await alice.client.call(Ops.buildsLogs, { id: direct.build!.id }) as unknown as { lines: { text: string }[] };
-      expect(lines.map(({ text }) => text).join("\n")).toContain("Model API keys go into the sandbox");
+      expect(lines.map(({ text }) => text).join("\n")).toContain("The build sandbox received model API keys directly");
       const { env } = await launch(direct.id);
       expect(variable(env, "ANTHROPIC_API_KEY")).toBe(KEYS.ANTHROPIC_API_KEY);
       expect(variable(env, "ANTHROPIC_BASE_URL")).toBeUndefined();
@@ -249,7 +249,7 @@ describe("the relay", () => {
     const refused = await messages({ scenario: "bad-key" });
     expect(refused.status).toBe(401);
     const text = await refused.text();
-    expect(text).toContain("refused this organization's API key");
+    expect(text).toContain("rejected the API key saved in t3cloud");
     expect(text).not.toContain(KEYS.ANTHROPIC_API_KEY.slice(-4));
     const redirected = await messages({ scenario: "redirect" });
     expect(redirected.status).toBe(502);

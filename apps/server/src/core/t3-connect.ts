@@ -27,7 +27,7 @@ export class T3ConnectRefused extends Error {
     readonly requestStatus: string | null,
     readonly retryAfterSeconds: number | null,
   ) {
-    super(`T3 Connect refused the call: ${[httpStatus, code, reason].filter(Boolean).join(" ")}`);
+    super(`T3 Connect rejected the request (${[httpStatus, code, reason].filter(Boolean).join(" ")}).`);
   }
 }
 
@@ -108,19 +108,19 @@ export class T3Connect {
     }).then(
       async (response) => ({ response, answer: (await response.json().catch(() => null)) as Record<string, unknown> | null }),
       () => {
-        throw new T3ConnectUnavailable("Could not reach T3 Connect.");
+        throw new T3ConnectUnavailable("Could not reach T3 Connect. Try again later.");
       },
     );
     if (response.ok) {
       try {
         return Schema.decodeUnknownSync(schema)(answer);
       } catch {
-        throw new T3ConnectUnavailable("T3 Connect sent an answer t3cloud doesn't understand.");
+        throw new T3ConnectUnavailable("t3cloud could not read the response from T3 Connect.");
       }
     }
     const code = text(answer?.code);
     if (response.status >= 500 || response.status === 408 || (code === null && response.status !== 429 && response.status !== 401))
-      throw new T3ConnectUnavailable(`T3 Connect is unavailable (HTTP ${response.status}).`);
+      throw new T3ConnectUnavailable(`T3 Connect is unavailable (HTTP ${response.status}). Try again later.`);
     const retryAfter = Number(answer?.retryAfterSeconds ?? response.headers.get("retry-after") ?? Number.NaN);
     throw new T3ConnectRefused(
       response.status, code ?? "unknown", text(answer?.reason), text(answer?.status),

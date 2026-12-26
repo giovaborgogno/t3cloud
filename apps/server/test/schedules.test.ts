@@ -203,7 +203,7 @@ describe("saving a schedule", () => {
     const refused = (fields: Record<string, unknown>, message: RegExp) => expect(call("upsert", input(fields))).rejects.toThrow(message);
     await refused({ schedule: { type: "webhook" } }, /webhook/);
     await refused({ gateScript: "true" }, /command before/);
-    await refused({ projectId: crypto.randomUUID() }, /not one of your environments/);
+    await refused({ projectId: crypto.randomUUID() }, /Choose a project in one of your t3cloud environments/);
     await refused({ threadId: crypto.randomUUID() }, /not found/);
     await refused({ id: "gone", requireExisting: true }, /not found/);
     await refused({ schedule: { type: "once", runAt: "2026-12-26T09:00:00Z" } }, /has passed/);

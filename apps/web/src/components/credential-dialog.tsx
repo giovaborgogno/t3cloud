@@ -38,8 +38,8 @@ export function CredentialDialog({ editing, onClose }: { readonly editing: NonNu
       title={editing.mode === "rotate" ? `Rotate ${editing.name}` : editing.fixedName ? `Add ${editing.name}` : "Add shared secret"}
       description={
         editing.mode === "rotate"
-          ? "New builds and threads in all environments will use the new value. Existing threads keep their current value, except for model API keys kept on the server."
-          : "New builds and threads in all environments receive this secret as an environment variable."
+          ? "New builds and threads use the new value. Existing sandboxes keep their copy. If t3cloud relays requests for this key, the next request uses the new value."
+          : "Builds and threads in all environments can read this secret. For supported model API keys, t3cloud sends a relay token when possible."
       }
     >
       <form onSubmit={submit} noValidate className="grid gap-3">

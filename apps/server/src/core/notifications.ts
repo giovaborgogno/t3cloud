@@ -28,21 +28,21 @@ const BUSY_MS = 250;
 const MAX_ATTEMPTS = 60;
 const CLEARED = "cleared:";
 
-const ASK_AGAIN = "Turn notifications on again to send a new request.";
+const ASK_AGAIN = "Turn phone notifications on again to retry.";
 const ENDED: Record<string, string> = {
-  rejected: `The request was rejected in T3 Code. ${ASK_AGAIN}`,
-  cancelled: `The request was cancelled. ${ASK_AGAIN}`,
-  expired: `The request expired. ${ASK_AGAIN}`,
-  linked: `T3 Connect used the approval, but t3cloud didn't finish connecting. ${ASK_AGAIN}`,
+  rejected: `T3 Code rejected the connection request. ${ASK_AGAIN}`,
+  cancelled: `The connection request was cancelled. ${ASK_AGAIN}`,
+  expired: `The connection request expired. ${ASK_AGAIN}`,
+  linked: `The request was approved, but t3cloud could not finish connecting. ${ASK_AGAIN}`,
 };
-const REMOVED = "T3 Connect no longer accepts notifications from t3cloud. Turn them on again to reconnect.";
-const OTHER_KEY = "Another connection from this t3cloud is already in that T3 account. Remove it in T3 Connect, then turn notifications on again.";
+const REMOVED = "T3 Connect no longer accepts notifications from this server. Turn phone notifications on again to reconnect.";
+const OTHER_KEY = "This T3 account already has a connection to this server. Remove the old connection in T3 Connect, then turn phone notifications on again.";
 
 const HEADLINES: Record<ThreadNotice["phase"], Pick<RelayAgentActivityState, "headline" | "detail">> = {
   waiting_for_approval: { headline: "Approval needed" },
-  waiting_for_input: { headline: "Waiting for input" },
-  completed: { headline: "Agent finished", detail: "Review the completed task." },
-  failed: { headline: "Agent failed", detail: "The agent run failed." },
+  waiting_for_input: { headline: "Your answer is needed" },
+  completed: { headline: "Agent finished", detail: "Open the thread to review the result." },
+  failed: { headline: "Run failed", detail: "Open the thread to see what went wrong." },
 };
 
 const isOwner = ({ organizationId, userId }: Owner) => and(eq(links.organizationId, organizationId), eq(links.userId, userId));
@@ -55,11 +55,11 @@ function masked(address: string) {
 
 function toPersonError(error: unknown) {
   if (error instanceof T3ConnectRefused) {
-    if (error.reason === "invalid_address") return new T3CloudError("invalid_input", "T3 Connect does not accept this email.");
-    if (error.httpStatus === 429) return new T3CloudError("provider_error", "T3 Connect got too many requests. Try again later.");
-    return new T3CloudError("provider_error", "T3 Connect refused the request.");
+    if (error.reason === "invalid_address") return new T3CloudError("invalid_input", "T3 Connect rejected this address. Check the email you use for your T3 account.");
+    if (error.httpStatus === 429) return new T3CloudError("provider_error", "T3 Connect is limiting requests. Try again later.");
+    return new T3CloudError("provider_error", "T3 Connect declined the request.");
   }
-  return new T3CloudError("provider_error", error instanceof Error ? error.message : "Could not reach T3 Connect.");
+  return new T3CloudError("provider_error", error instanceof Error ? error.message : "Could not reach T3 Connect. Try again later.");
 }
 
 export class PhoneNotifications {
@@ -140,7 +140,7 @@ export class PhoneNotifications {
     const key = ownerKey(owner);
     const now = Date.now();
     if (now - (this.lastAction.get(key) ?? 0) < this.timing.cooldown)
-      throw new T3CloudError("conflict", "Wait a few seconds and try again.");
+      throw new T3CloudError("conflict", "Wait ten seconds and try again.");
     this.lastAction.set(key, now);
   }
 
@@ -205,7 +205,7 @@ export class PhoneNotifications {
 
   async test(owner: Owner) {
     const row = await this.read(owner);
-    if (row?.status !== "on") throw new T3CloudError("precondition_failed", "Turn phone notifications on first.");
+    if (row?.status !== "on") throw new T3CloudError("precondition_failed", "Turn on phone notifications before sending a test.");
     this.hurried(owner);
     const secret = await this.open(row);
     const threadId = `t3cloud-test-${randomUUID()}`;

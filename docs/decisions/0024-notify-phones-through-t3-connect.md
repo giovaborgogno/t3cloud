@@ -1,50 +1,56 @@
-# 24. Notify phones through T3 Connect
+# 24. Send phone notifications through T3 Connect
 
 Accepted.
 
 ## Context
 
-T3 Code tells a phone that a thread finished, failed or needs the person through T3 Connect, its
-relay. The T3 server that would send that lives in a sandbox here, without a link to the relay, so
-someone with the laptop closed heard nothing.
+T3 Code sends phone notifications through T3 Connect. The T3 Code server in
+a sandbox has no connection to that service. People who closed their laptops
+could miss a question or the end of a run.
 
-T3's contract has a way in for a machine without an account token: it asks to join an account, and
-the person approves it in T3 Code after comparing a code. The request can leave managed tunnels out,
-which makes a link that only publishes.
+We considered Web Push from the t3cloud web app. That would require a second
+app on the phone and, on iOS, adding it to the Home Screen. Tapping the
+notification wouldn’t open the thread in T3 Code.
 
 ## Decision
 
-t3cloud sends notices through T3 Connect with that request and `managedTunnelsEnabled: false`. The
-other option was Web Push from t3cloud's own page. It would need a second app on the phone, on iOS
-added to the Home Screen, and a tap would not open the thread in T3 Code.
+Have t3cloud ask to join the person’s T3 account for notifications only.
+Request `agent_activity_notifications` and set `managedTunnelsEnabled` to
+`false`. Report a loopback endpoint and keep `/api/connect/*` denied. The
+connection gives T3 Connect no way to open or change threads.
 
-- Each person turns it on, in their own settings, with the email of their T3 account. Nothing contacts
-  the relay before. t3cloud keeps no account token and does not keep the email, only a masked one.
-- Each person has a signing key of their own. The relay stores and delivers by environment and key, so
-  people of one deployment share the environment id the T3 Code apps know and still get only their own
-  notices. The key and the publishing credential are sealed with the organization's key.
-- The link gives the relay no way in. `/api/connect/*` stays denied, the reported endpoint is a
-  loopback address, and the relay refuses to connect to endpoints it does not manage.
-- A notice has the thread's id, title, state and model, the environment's name and a time. T3's contract
-  requires all of them. It never has message text. A title can say what the person asked for.
-- The state comes from the shell updates the server already receives, with T3's rules for when a
-  thread has news. Stopped, quiet, settled, snoozed and delegated runs send nothing.
-- Every notice has a key: the run that ended or the question that waits. t3cloud stores the key before
-  it sends. The proof's id comes from that key, and the relay takes each id once, so a retry or a
-  restart does not notify twice. Unsent notices are stored sealed and go out after a restart.
-- An end waits five seconds, as in T3, so a queued message does not make it false.
+- Each person opts in with their T3 account email, compares the codes and
+  approves the request in T3 Code. The server contacts T3 Connect only after
+  the request. It stores a masked address and needs no T3 account token.
+- Each person has a signing key. T3 Connect uses the environment ID and key
+  together, so people can share the server’s environment ID and receive
+  separate notifications. Encrypt the key and publishing credential with
+  the organization’s key.
+- Send the thread ID, title, status, model, environment name and time. Omit
+  message text. A title can still reveal what the person asked.
+- Use thread updates to detect requests for input or approval, completions
+  and failures. Wait five seconds before reporting an end in case another
+  message starts a run.
+- Identify each notification by the run or request that triggered it. Store
+  the ID and encrypted payload before sending. Reuse the same proof ID when
+  retrying so T3 Connect can recognize a duplicate. Resume pending deliveries
+  after a restart.
 
-These operations are not in the MCP server. An agent could otherwise send thread titles to someone else's account.
+Keep these operations out of MCP. Otherwise an agent could direct thread
+titles to someone else’s account.
 
 ## Consequences
 
-- It depends on T3 Connect, a service of T3's that can change or stop. A T3 upgrade must check it.
-- The relay allows 120 notices a minute per environment id, so everyone on a deployment shares that. Past it
-  t3cloud waits as long as the relay says.
-- The relay does not ring for an end older than two minutes, so an outage longer than that loses its sound.
-- Only waiting, finished and failed states are sent. A Live Activity does not show threads that are working.
-- A subagent's own question is not sent, because t3cloud follows only the thread itself.
-- Turning it off deletes the credential but keeps the key, because the relay ties the account to it until
-  the person removes t3cloud there. For the same reason two people, or one person in two
-  organizations, cannot use the same T3 account from one deployment.
-- A new `T3CLOUD_URL` makes a new environment id, and everyone turns notifications on again.
+- T3 Connect is an external dependency. Check compatibility on T3 Code upgrades.
+  A rate limit can delay notifications for everyone on the server. A prolonged
+  outage can exhaust the retries.
+- A Live Activity won’t show ongoing work. Subagents don’t send their own
+  notifications. A parent thread can still ask for input on background work.
+- Archived threads, side chats and workflow steps send nothing. Delegated or
+  settled runs send no end notification. Completed runs also stay quiet when
+  stopped, snoozed, marked quiet or still waiting for background work.
+- Turning notifications off deletes the publishing credential but retains the
+  signing key. T3 Connect keeps the link until the person removes the machine.
+  Two people on one server can’t use the same T3 account for notifications.
+- Changing `T3CLOUD_URL` changes the environment ID. Each person needs to
+  reconnect to T3 Connect.

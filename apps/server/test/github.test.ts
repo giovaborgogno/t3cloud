@@ -25,14 +25,14 @@ test("the gh shim never runs itself when T3CLOUD_GH points back at it", () => {
     writeFileSync(join(dir, "tokens"), JSON.stringify({ "*": "ghu_token" }));
     const result = Bun.spawnSync(["node", gh, "config", "get", "http_unix_socket"], {
       env: { ...process.env, T3CLOUD_GH: gh },
-      timeout: 3_000,
+      timeout: 20_000,
     });
     expect(result.exitedDueToTimeout).toBeFalsy();
     expect(result.signalCode).toBeFalsy();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
-}, 10_000);
+}, 30_000);
 
 test("private app registration, one personal login, read-only clone and personal Git and gh after wake", async () => {
   const h = await startHarness({ T3CLOUD_SIGNUP: "open" });

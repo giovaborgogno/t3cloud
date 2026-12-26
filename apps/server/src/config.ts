@@ -50,7 +50,7 @@ function readSandboxCredentials(env: Record<string, string | undefined>): Deploy
 
 function readT3ConnectUrl(value: string | undefined) {
   const url = (value?.trim() || "https://relay.t3.codes").replace(/\/+$/, "");
-  if (!URL.canParse(url) || (!url.startsWith("https://") && !isLoopback(url))) throw new Error("T3CLOUD_T3_CONNECT_URL must be an https address.");
+  if (!URL.canParse(url) || (!url.startsWith("https://") && !isLoopback(url))) throw new Error("Set T3CLOUD_T3_CONNECT_URL to an HTTPS URL. HTTP is allowed on localhost.");
   return url;
 }
 

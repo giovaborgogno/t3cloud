@@ -31,9 +31,9 @@
 
 ## List prices
 
-In USD per hour while a sandbox runs. t3cloud uses them for its estimates.
+Hourly rates in USD per unit while a sandbox runs. [Usage](../usage.md) uses these rates unless you set your own. Unknown rates leave hours out of the cost estimate.
 
-| Provider | vCPU | GB of memory | GB of disk | Checked |
+| Provider | vCPU | GB of memory | GB of disk | Last checked |
 | --- | --- | --- | --- | --- |
 | E2B | $0.0504 | $0.0162 | $0 | [2026-12-26](https://e2b.dev/pricing) |
 | Daytona | $0.0504 | $0.0162 | $0.000108 | [2026-12-26](https://www.daytona.io/pricing) |

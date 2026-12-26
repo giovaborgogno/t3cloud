@@ -9,7 +9,9 @@ CLI binaries and their SHA-256 checksums. The server image for amd64 and arm64 i
 | --- | --- |
 | `0.1.0` | That release |
 | `0.1` | The latest patch release in the 0.1 series |
-| `latest` | The latest release |
+| `latest` | The highest stable version |
+
+Patches to older series and prereleases don’t move `latest`.
 
 ## Update a server
 
@@ -57,9 +59,9 @@ gh attestation verify t3cloud-linux-x64 --repo giovaborgogno/t3cloud
    `## [0.1.0] - YYYY-MM-DD`. Include any steps operators need. Leave an empty
    **Unreleased** section at the top.
 
-   The release job uses that version’s section as the GitHub Release notes.
-   A missing or empty section stops the release before anything is published.
-   Preview the notes before tagging. Replace `v0.1.0` with your tag.
+   GitHub Actions checks this section before publishing the image or CLI.
+   If the section is missing or empty, the release stops. Preview the release
+   notes with your version in place of `v0.1.0`.
 
    ```sh
    bun scripts/release-notes.ts v0.1.0
@@ -74,8 +76,8 @@ gh attestation verify t3cloud-linux-x64 --repo giovaborgogno/t3cloud
    git push origin v0.1.0
    ```
 
-4. Pushing the tag starts CI. Once it passes, the workflow builds the image
-   and CLI binaries, publishes the image and creates the GitHub Release.
+4. Pushing the tag starts CI and the notes check. Once both pass, the workflow
+   builds the image and CLI binaries, publishes the image and creates the GitHub Release.
    Check the image tags, release notes and downloads.
 
 ## T3 Code updates
@@ -84,10 +86,19 @@ In the repository’s **Settings → Actions → General**, turn on
 [**Allow GitHub Actions to create and approve pull requests**](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository).
 The nightly workflow needs this permission to open pull requests.
 
-Every night the workflow checks for a newer T3 Code nightly. When it finds one,
-it updates the server version, `T3_PIN`, vendored contracts and gateway inventory.
-It opens or updates a pull request, then starts CI on that branch. If the new
-version breaks a check, you’ll see the failure on the pull request.
+The nightly workflow splits the update into two jobs.
+
+1. The first job checks for a newer T3 Code nightly and updates the server
+   version, `T3_PIN`, vendored contracts and gateway inventory. It has read-only
+   access because it runs T3 Code changes we haven’t reviewed.
+2. The second job has write access. It applies the patch without running the
+   new code, opens or updates a pull request from `t3-nightly` and starts CI
+   on that branch.
+
+If someone other than the GitHub Actions bot wrote the latest commit on
+`t3-nightly`, the workflow leaves the branch alone until you merge or close
+the open pull request. If a run pushed the branch but couldn’t open the pull
+request, the next run tries again.
 
 To update the same files by hand, run `bun run t3:bump` from the repository
 root. Review the diff and run `bun run check` before opening a pull request.

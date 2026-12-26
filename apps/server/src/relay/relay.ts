@@ -63,23 +63,23 @@ export class ModelRelay {
   async handle(request: Request): Promise<Response> {
     const token = sentModelToken(request.headers);
     const sandbox = token && (await relayedSandbox(this.svc, token));
-    if (!sandbox) return refuse(401, "authentication_error", "This token is not valid, or its sandbox is not running.");
+    if (!sandbox) return refuse(401, "authentication_error", "The model token is invalid or its sandbox is no longer running.");
     const url = new URL(request.url);
     const target = relayTarget(url.pathname);
     if (!target || !MODEL_PROVIDERS[target.provider].allowed.some((route) => route.test(`${request.method} ${target.path}`)))
       return request.method === "GET" && request.headers.get("upgrade") && target?.path === "/v1/responses"
-        ? refuse(426, "invalid_request_error", "t3cloud does not relay WebSockets.")
-        : refuse(404, "not_found_error", "t3cloud does not relay this request.");
+        ? refuse(426, "invalid_request_error", "The model relay only accepts HTTP requests. Turn off WebSockets and try again.")
+        : refuse(404, "not_found_error", "The model relay does not support this method or path.");
     const { name, authorize } = MODEL_PROVIDERS[target.provider];
     const key = await this.keyOf(sandbox.organizationId, target.provider);
-    if (!key) return refuse(401, "authentication_error", `This organization has no ${name} API key.`);
+    if (!key) return refuse(401, "authentication_error", `No ${name} API key is available. Add one in t3cloud under Credentials.`);
     const bounded = await withinBodyLimit(request, MAX_UPLOAD_BYTES);
-    if (!bounded) return refuse(413, "request_too_large", "This request is too large.");
+    if (!bounded) return refuse(413, "request_too_large", "Model requests can be up to 50 MiB.");
     return this.ask(bounded, request.signal, `${this.origins[target.provider]}${target.path}${url.search}`, name, key, authorize(key));
   }
 
   private async ask(request: Request, hungUp: AbortSignal, target: string, name: string, key: string, authorization: readonly [string, string]) {
-    const unanswered = () => refuse(502, "api_error", `${name} did not answer.`);
+    const unanswered = () => refuse(502, "api_error", `The model relay received no usable response from ${name}.`);
     try {
       const answer = await fetch(target, {
         method: request.method,
@@ -105,10 +105,10 @@ export class ModelRelay {
     const headers = headersToSandbox(answer.headers, key);
     if (answer.status === 401) {
       await answer.body?.cancel();
-      return refuse(401, "authentication_error", `${name} refused this organization's API key.`, headers);
+      return refuse(401, "authentication_error", `${name} rejected the API key saved in t3cloud. Check it under Credentials.`, headers);
     }
     const body = await readCapped(answer, MAX_ERROR_BYTES);
-    if (!body) return refuse(answer.status, "api_error", `${name} answered with an error.`, headers);
+    if (!body) return refuse(answer.status, "api_error", `${name} returned an error.`, headers);
     return new Response(new TextDecoder().decode(body).replaceAll(key, "••••••"), { status: answer.status, headers });
   }
 }

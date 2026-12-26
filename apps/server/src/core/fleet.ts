@@ -40,7 +40,7 @@ import { UsageLog } from "./usage.ts";
 
 const SET_A_KEY = "Set one in Settings (or with `t3cloud account set-sandbox-key`).";
 export const MISSING_SANDBOX_KEY = `This organization has no sandbox provider key. ${SET_A_KEY}`;
-const GONE = "The thread's sandbox is gone. You can still read its conversation, but not continue it.";
+const GONE = "This thread’s sandbox is gone. You can read any saved messages. Start a new thread to continue working.";
 const hostName = (host: SandboxHost) => (host === "local" ? "local" : SANDBOX_PROVIDERS[host].name);
 const inAnotherAccount = (host: SandboxHost) =>
   `The current ${hostName(host)} API key does not reach this thread's sandbox, which was made with another key. Set a key of that ${hostName(host)} account to open the thread again.`;
@@ -771,7 +771,7 @@ export class Fleet {
       });
       const { env } = models;
       if (models.token) secrets.push(models.token);
-      if (models.unrelayed) log(`Model API keys go into the sandbox, because it can't reach t3cloud at ${this.svc.config.publicUrl}`);
+      if (models.unrelayed) log(`The build sandbox received model API keys directly because it could not reach t3cloud at ${this.svc.config.publicUrl}`);
       const github = build.startedBy
         ? await this.github.build({ organizationId: build.organizationId, userId: build.startedBy }, settings, secrets).catch((error) => {
             log(`GitHub access is unavailable, so the build uses the organization's credentials: ${errorText(error)}`);

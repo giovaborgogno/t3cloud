@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { estimate, hours, numberOrNull, recentMonths, withoutRate, withRate } from "../src/lib/usage.ts";
 
 test("amounts always read as estimates, and an unknown price is not shown as free", () => {
-  expect([null, 0, 0.004, 12.345].map(estimate)).toEqual(["No known price", "~$0.00", "< $0.01", "~$12.35"]);
+  expect([null, 0, 0.004, 12.345].map(estimate)).toEqual(["No rate available", "~$0.00", "< $0.01", "~$12.35"]);
   expect([0, 0.02, 1.25, 1234].map(hours)).toEqual(["0 h", "< 0.1 h", "1.3 h", "1,234 h"]);
 });
 

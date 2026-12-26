@@ -21,8 +21,8 @@ export function PhoneNotifications() {
     <Card>
       <CardHeader
         title="Phone notifications"
-        description="Get a notification in T3 Code when a thread finishes, fails or needs you."
-        action={data?.status === "on" ? <Status tone="success">On</Status> : data?.status === "asking" ? <Status tone="info" live>Waiting for you</Status> : null}
+        description="Get a notification in T3 Code when an agent finishes, fails or needs your input."
+        action={data?.status === "on" ? <Status tone="success">On</Status> : data?.status === "asking" ? <Status tone="info" live>Waiting for approval</Status> : null}
       />
       {notifications.isPending ? (
         <Loading />
@@ -34,14 +34,14 @@ export function PhoneNotifications() {
           {data.status === "off" || data.status === "failed" ? <TurnOn /> : null}
           {data.status === "asking" ? (
             <>
-              <p>In T3 Code, sign in as {data.sentTo}, open T3 Connect in Settings and add the machine if it shows this code.</p>
+              <p>Sign in to T3 Code as {data.sentTo}. Open Settings → T3 Connect. Add this machine only if the codes match.</p>
               <code className="select-all rounded-lg border bg-muted/60 px-3 py-3 text-center text-lg font-medium tracking-widest">{data.code}</code>
             </>
           ) : null}
-          {data.status === "on" ? <p>Sent to the phones of {data.sentTo}.</p> : null}
+          {data.status === "on" ? <p>Notifications go to phones signed in as {data.sentTo}.</p> : null}
           {test.data ? (
             <p role="status">
-              {test.data.phones > 0 ? "Test sent." : "T3 Connect found no phone. Open T3 Code on your phone, sign in to T3 Connect and allow notifications."}
+              {test.data.phones > 0 ? "Test notification sent." : "No phone is connected. Open T3 Code on your phone, sign in to T3 Connect and allow notifications."}
             </p>
           ) : null}
           {failure ? <ErrorState error={failure} /> : null}
@@ -72,10 +72,10 @@ function TurnOn() {
   return (
     <form onSubmit={submit} noValidate className="grid gap-3">
       <Field
-        label="Email of your T3 account"
+        label="T3 account email"
         htmlFor="notifications-email"
         error={attempted ? emailProblem : null}
-        hint="T3 Connect gets each thread's title, state and model and its environment's name, never your messages."
+        hint="Notifications share the thread title, status, model and environment name with T3 Connect. Message text stays private, but titles can reveal what you asked."
       >
         <Input
           id="notifications-email"
