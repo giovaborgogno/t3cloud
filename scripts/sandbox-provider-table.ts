@@ -21,7 +21,16 @@ export function sandboxProviderTable() {
     const { name, notes } = SANDBOX_PROVIDERS[id];
     return notes.length ? [`- **${name}**: ${notes.join(" ")}`] : [];
   });
+  const prices = SANDBOX_PROVIDER_IDS.map((id) => {
+    const { name, price } = SANDBOX_PROVIDERS[id];
+    return price
+      ? [name, `$${price.vcpuHour}`, `$${price.memoryGbHour}`, `$${price.diskGbHour}`, `[${price.checked}](${price.source})`]
+      : [name, "Unknown", "Unknown", "Unknown", ""];
+  });
   const line = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
   const header = ["Provider", "ID", "Largest sandbox", "You choose", "Can limit the internet", "Sandbox URLs", "Sleep keeps", "Status", "Variables"];
-  return `${["# Sandbox provider comparison", "", line(header), line(header.map(() => "---")), ...rows.map(line), "", ...notes].join("\n")}\n`;
+  const priceHeader = ["Provider", "vCPU", "GB of memory", "GB of disk", "Checked"];
+  return `${["# Sandbox provider comparison", "", line(header), line(header.map(() => "---")), ...rows.map(line), "", ...notes, "",
+    "## List prices", "", "In USD per hour while a sandbox runs. t3cloud uses them for its estimates.", "",
+    line(priceHeader), line(priceHeader.map(() => "---")), ...prices.map(line)].join("\n")}\n`;
 }

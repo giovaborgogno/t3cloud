@@ -28,3 +28,23 @@
 - **Instabox**: Free only runs 4 vCPUs with 8 GB of memory and 20 GB of disk. Pro stops at 8 vCPUs, Builder at 16 and Team at 32. The key needs the images:write and images:delete scopes.
 - **Buddy**: The token needs the Sandboxes scope.
 - **Docker**: Sandboxes run on the machine that runs t3cloud and share its disk.
+
+## List prices
+
+In USD per hour while a sandbox runs. t3cloud uses them for its estimates.
+
+| Provider | vCPU | GB of memory | GB of disk | Checked |
+| --- | --- | --- | --- | --- |
+| E2B | $0.0504 | $0.0162 | $0 | [2026-12-26](https://e2b.dev/pricing) |
+| Daytona | $0.0504 | $0.0162 | $0.000108 | [2026-12-26](https://www.daytona.io/pricing) |
+| Freestyle | $0.04032 | $0.0129 | $0.000086 | [2026-12-26](https://www.freestyle.sh/pricing) |
+| Upstash Box | Unknown | Unknown | Unknown |  |
+| Vercel Sandbox | Unknown | Unknown | Unknown |  |
+| Superserve | $0.0504 | $0.0162 | $0 | [2026-12-26](https://www.superserve.ai/pricing) |
+| Luxor | $0.0504 | $0.0162 | $0.000108 | [2026-12-26](https://luxor.ai/pricing) |
+| Agent37 | $0.00275 | $0.0024 | $0.00011 | [2026-12-26](https://www.agent37.com/pricing) |
+| Styne | $0.008 | $0 | $0 | [2026-12-26](https://styne.ai/pricing) |
+| Maritime | $0.0055 | $0.00275 | $0 | [2026-12-26](https://maritime.sh/pricing) |
+| Instabox | $0.004 | $0.00225 | $0.00011 | [2026-12-26](https://instabox.sh/pricing) |
+| Buddy | $0.0144 | $0.0144 | $0.00011 | [2026-12-26](https://buddy.works/pricing) |
+| Docker | Unknown | Unknown | Unknown |  |

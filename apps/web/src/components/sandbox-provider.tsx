@@ -4,7 +4,7 @@ import {
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { useState } from "react";
 import { useOpMutation } from "../lib/api.ts";
-import { keyInput, type Provider } from "../lib/sandbox-provider.ts";
+import { keyInput, providerLabel, type Provider } from "../lib/sandbox-provider.ts";
 import { Button } from "./ui/button.tsx";
 import { Field } from "./ui/field.tsx";
 import { Input, Select } from "./ui/input.tsx";
@@ -37,7 +37,11 @@ export function SandboxProviderForm({ providers, onSaved }: {
         if (input && !save.isPending) save.mutate({ ...input, makeDefault: false });
       }}
     >
-      <Field label="Provider" htmlFor="sandbox-provider">
+      <Field
+        label="Provider"
+        htmlFor="sandbox-provider"
+        hint={provider.tested ? undefined : `Nobody has run t3cloud on ${provider.name} yet, so threads may not work there.`}
+      >
         <Select
           id="sandbox-provider"
           value={provider.id}
@@ -48,7 +52,7 @@ export function SandboxProviderForm({ providers, onSaved }: {
             save.reset();
           }}
         >
-          {choices.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          {choices.map((choice) => <option key={choice.id} value={choice.id}>{providerLabel(choice)}</option>)}
         </Select>
       </Field>
       {provider.credentials.map((field, index) => (

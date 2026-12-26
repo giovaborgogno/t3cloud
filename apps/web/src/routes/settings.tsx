@@ -24,7 +24,7 @@ import { Input } from "../components/ui/input.tsx";
 import { Empty, ErrorState, Loading } from "../components/ui/states.tsx";
 import { Badge, Status } from "../components/ui/status.tsx";
 import { useOp, useOpMutation } from "../lib/api.ts";
-import type { Provider } from "../lib/sandbox-provider.ts";
+import { providerLabel, type Provider } from "../lib/sandbox-provider.ts";
 import { ago, exactTime } from "../lib/time.ts";
 import { problem } from "../lib/validate.ts";
 
@@ -77,7 +77,7 @@ function SandboxAccount() {
             <ul className="divide-y border-b">
               {ready.map((provider) => (
                 <li key={provider.id} className="flex items-center gap-3 px-4 py-2.5 text-[13px]">
-                  <span className="mr-auto font-medium">{provider.name}</span>
+                  <span className="mr-auto font-medium">{providerLabel(provider)}</span>
                   {provider.active ? (
                     <Status tone="success">Default</Status>
                   ) : (
