@@ -294,6 +294,14 @@ export class Gateway {
     return row && row.organizationId === session.organizationId && row.ownerUserId === session.userId ? row : null;
   }
 
+  async ownThreadInSandbox(session: GatewaySession, threadId: string) {
+    const own = await this.ownThread(session, threadId);
+    const starting = own && this.fleet.starting.untilInSandbox(threadId);
+    if (!starting) return own;
+    await starting;
+    return this.ownThread(session, threadId);
+  }
+
   private configStream(session: GatewaySession) {
     const gateway = this;
     return Stream.unwrap(Effect.gen(function* () {
@@ -346,6 +354,7 @@ export class Gateway {
 
   async shellSnapshot(session: GatewaySession, archived: boolean) {
     const snapshotSequence = this.fleet.shells.current(session.organizationId);
+    const starting = archived ? [] : this.fleet.starting.shellsOf(session);
     const [projects, rows, cipher] = await Promise.all([
       archived ? [] : projectsOf(this.svc, session.organizationId),
       this.svc.db
@@ -360,8 +369,9 @@ export class Gateway {
         ),
       this.svc.keys.cipher(session.organizationId),
     ]);
-    const threads = rows
-      .filter((row) => row.shell)
+    const listed = rows.filter((row) => row.shell);
+    const known = new Set(listed.map(({ id }) => id));
+    const threads: Record<string, unknown>[] = listed
       .map((row) => ({
         ...(row.shell as Record<string, unknown>),
         id: row.id,
@@ -371,7 +381,7 @@ export class Gateway {
       schemaVersion: 2,
       snapshotSequence,
       projects,
-      threads: archived ? [] : threads,
+      threads: archived ? [] : [...threads, ...starting.filter(({ id }) => !known.has(String(id)))],
       archivedThreads: archived ? threads : [],
     };
   }
@@ -536,6 +546,7 @@ export class Gateway {
         projectId,
         threadId,
         linkId,
+        launch: payload,
       })
       .catch((error) => {
         throw toDenied(error);
@@ -857,7 +868,7 @@ export class Gateway {
   ) {
     const check = Effect.promise(async () => {
       if (!(await this.stillMember(session))) return { own: null, refusal: null };
-      const own = await this.ownThread(session, threadId);
+      const own = await this.ownThreadInSandbox(session, threadId);
       return { own, refusal: own ? await this.providerRefusal(own.environmentId, payload) : null };
     }).pipe(
       Effect.flatMap(({ own, refusal }) => {

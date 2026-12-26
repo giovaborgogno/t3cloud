@@ -32,6 +32,7 @@ import { allowOut } from "./network.ts";
 import { environmentFolders, publishProjects } from "./projects.ts";
 import { toJson } from "./t3codec.ts";
 import type { Services } from "./services.ts";
+import { StartingThreads, type Launch } from "./starting-threads.ts";
 import { storableShell, waitsForBackgroundWork, waitsForPerson, type ShellHub } from "./shell.ts";
 import { threadToolsServer } from "../mcp/thread-token.ts";
 import { forgetRelay, relayDir, setUpModels } from "../relay/sandbox.ts";
@@ -298,11 +299,13 @@ export class Fleet {
   readonly mcp: McpSignIns;
   readonly usage: UsageLog;
   readonly limits: SandboxLimits;
+  readonly starting: StartingThreads;
 
   constructor(
     private readonly svc: Services,
     readonly shells: ShellHub,
   ) {
+    this.starting = new StartingThreads(shells);
     this.usage = new UsageLog(svc.db);
     this.limits = new SandboxLimits(svc.db, this.usage, (organizationId) => this.sparesOf(organizationId));
     this.settings = new T3Settings(svc);
@@ -1128,7 +1131,9 @@ export class Fleet {
     const set = this.waiters.get(threadId);
     this.waiters.delete(threadId);
     for (const resolve of set ?? []) resolve(awake);
-    if (!awake) for (const listener of this.goneListeners) listener(threadId);
+    if (awake) return;
+    this.starting.remove(threadId);
+    for (const listener of this.goneListeners) listener(threadId);
   }
 
   isAwake(threadId: string) {
@@ -1233,6 +1238,7 @@ export class Fleet {
     projectId: string;
     threadId: string;
     linkId?: string;
+    launch?: Launch;
   }) {
     if (!THREAD_ID.test(input.threadId) && !(input.linkId && IMPORTED_THREAD_ID.test(input.threadId))) throw new T3CloudError("invalid_input", "Thread ids must be letters, digits, - or _.");
     const build = await this.latestBuild(input);
@@ -1253,6 +1259,7 @@ export class Fleet {
       .onConflictDoNothing()
       .returning();
     if (!inserted.length) throw new T3CloudError("conflict", "That thread id is taken.");
+    if (input.launch && !IMPORTED_THREAD_ID.test(input.threadId)) this.starting.add(inserted[0]!, input.launch);
     return this.serialize(input.threadId, async () => {
       const prepared = (await this.takeWarm(input, build)) ?? (await this.prepareFor(input, build));
       const started = await this.claim(prepared, build, inserted[0]!).catch(async (error) => {
@@ -1514,8 +1521,9 @@ export class Fleet {
   }
 
   private async abandonThread(threadId: string) {
-    await this.svc.db.delete(schema.thread).where(eq(schema.thread.id, threadId));
+    const [thread] = await this.svc.db.delete(schema.thread).where(eq(schema.thread.id, threadId)).returning({ organizationId: schema.thread.organizationId });
     this.settle(threadId, false);
+    if (thread) this.shells.publish(thread.organizationId, { kind: "thread.removed", location: "active", threadId });
   }
 
   async launchThread(started: { client: T3Client; worktreePath: string }, threadId: string, payload: Record<string, unknown>) {
@@ -1530,7 +1538,9 @@ export class Fleet {
       },
     };
     try {
-      return await Effect.runPromise(started.client["orchestration.launchThread"]!(request) as Effect.Effect<unknown, unknown>);
+      const launched = await Effect.runPromise(started.client["orchestration.launchThread"]!(request) as Effect.Effect<unknown, unknown>);
+      this.starting.reachedSandbox(threadId);
+      return launched;
     } catch (error) {
       await this.deleteThread(threadId).catch(() => undefined);
       throw error;
@@ -1574,6 +1584,7 @@ export class Fleet {
       lastSave: Date.now(),
     };
     if (awake.shell) awake.listed.resolve();
+    void awake.listed.promise.then(() => this.starting.remove(threadId));
     this.awake.set(threadId, awake);
     this.settle(threadId, true);
     const refresh = upstream.client["server.refreshProviders"]!({ fresh: true }) as Effect.Effect<unknown>;

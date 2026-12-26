@@ -11,6 +11,7 @@ and [Semantic Versioning](https://semver.org/).
 
 - Pair a desktop, browser or phone with your own t3cloud server. Start a thread
   with or without a project and attach files. Each cloud thread gets its own sandbox.
+  It stays in the sidebar while its sandbox starts.
 - Move a thread from a linked machine with its conversation, unpushed commits
   and uncommitted changes.
 - Clone repositories and work with GitHub issues, pull requests and Actions.
