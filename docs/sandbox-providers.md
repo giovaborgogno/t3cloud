@@ -54,8 +54,9 @@ the environment follow the default again.
   t3cloud refuses an environment with a host allowlist instead of running it without one.
 - **Sandbox URLs.** With public URLs, only T3 Code’s own sign-in protects a sandbox.
 - **Sleep.** Every provider keeps files. Some also keep running processes.
-- **Status.** t3cloud has run whole threads on the *tested* providers. *Experimental* ones
-  follow the provider’s documentation and nobody has run them on the real service yet.
+- **Status.** A *tested* provider has passed the [live test](development.md#contributing)
+  from build through sleep, wake and deletion. We haven’t verified a full thread on
+  *experimental* providers yet.
 
 The first build for each size prepares an image in your provider account. Replacing a key
 makes t3cloud prepare it again. The previous image stays at the provider until you delete it.

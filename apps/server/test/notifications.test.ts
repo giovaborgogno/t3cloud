@@ -195,7 +195,7 @@ describe("turning notifications on", () => {
     await phone.turnOn(bobOwner, "alice-t3@example.com");
     relay.approve(relay.latest(), "alice-t3");
     await phone.checkRequests();
-    expect(await phone.get(bobOwner)).toMatchObject({ status: "failed", problem: expect.stringContaining("Another connection") });
+    expect(await phone.get(bobOwner)).toMatchObject({ status: "failed", problem: expect.stringContaining("This T3 account already has a connection") });
   });
 });
 
@@ -215,7 +215,7 @@ describe("sending notices", () => {
       account: "alice-t3", threadId: thread,
       state: {
         environmentId: environment, threadId: thread, projectTitle: "default", threadTitle: "Fix the login", phase: "completed", headline: "Agent finished",
-        detail: "Review the completed task.", modelTitle: "gpt-5", updatedAt: expect.any(String), deepLink: `/threads/${environment}/${thread}`,
+        detail: "Open the thread to review the result.", modelTitle: "gpt-5", updatedAt: expect.any(String), deepLink: `/threads/${environment}/${thread}`,
       } as never,
     }]);
     expect(JSON.stringify(relay.delivered)).not.toContain("secret answer");

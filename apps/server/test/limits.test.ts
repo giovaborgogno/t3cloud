@@ -47,7 +47,7 @@ test("threads launched together never pass the running limit", async () => {
   await setLimits({ maxRunning: 2 });
   const launched = await Promise.all([launch(), launch(), launch(), launch(), launch()]);
   expect(launched.filter(({ started }) => started)).toHaveLength(2);
-  for (const { started, refusal } of launched) if (!started) expect(refusal).toContain("The limit of 2 sandboxes running at once is reached");
+  for (const { started, refusal } of launched) if (!started) expect(refusal).toContain("You’ve reached the limit of 2 running sandboxes");
   expect(await sql()`select id from sandbox where state in ('starting', 'awake')`).toHaveLength(2);
   expect(await alice.client.call(Ops.threadsList, {})).toHaveLength(2);
 }, 240_000);
@@ -133,7 +133,7 @@ test("used up hours refuse a launch, a wake, a build and a sandbox prepared ahea
   await sql()`update sandbox_usage set started_at = date_trunc('month', now(), 'UTC'), last_seen_at = date_trunc('month', now(), 'UTC') + interval '1 minute', ended_at = null
     where thread_id = ${running.threadId}`;
   await setLimits({ monthlyHours: 0.01 });
-  expect((await launch()).refusal).toContain("This month's limit of 0.01 sandbox hours is used up");
+  expect((await launch()).refusal).toContain("You’ve reached your monthly limit of 0.01 sandbox hours");
   expect(await refusal(alice.client.call(Ops.threadsWake, { id: asleep.threadId }))).toMatchObject({ code: "limit_reached" });
   expect(await refusal(alice.client.call(Ops.buildsStart, { environmentId }))).toMatchObject({ code: "limit_reached" });
   await fleet.prewarm(owner);
@@ -145,7 +145,7 @@ test("an environment saved at a limit is kept, and its build says why it did not
   const { alice, environmentId, setLimits, used } = started;
   await setLimits({ monthlyHours: 0 });
   const saved = await alice.client.call(Ops.environmentsUpdate, { id: environmentId, setupScript: "true" });
-  expect(saved).toMatchObject({ setupScript: "true", build: { status: "failed", error: expect.stringContaining("sandbox hours is used up") } });
+  expect(saved).toMatchObject({ setupScript: "true", build: { status: "failed", error: expect.stringContaining("monthly limit of 0 sandbox hours") } });
   expect(saved.readyBuild).not.toBeNull();
 }, 60_000);
 
@@ -157,5 +157,5 @@ test("a used up budget refuses a launch, and a provider with no known price does
   await used("vercel", from, to);
   expect((await launch()).started).toBe(true);
   await used("e2b", from, to);
-  expect((await launch()).refusal).toContain("This month's sandbox budget of $3 is used up, by t3cloud's estimate.");
+  expect((await launch()).refusal).toContain("Estimated sandbox costs have reached your monthly budget of $3.");
 }, 240_000);

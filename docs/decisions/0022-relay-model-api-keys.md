@@ -1,52 +1,57 @@
-# 22. Model API keys stay on the server
+# 22. Relay requests that use shared model API keys
 
 Accepted.
 
 ## Context
 
-Every sandbox got the organization's model API keys as environment variables. Any code there could read
-them and send them elsewhere: a dependency, a setup script, an agent that was tricked. A copied key
-works from anywhere until someone replaces it.
+Each sandbox used to receive the organization’s model API keys as environment
+variables. A dependency, setup script or agent could copy a key and use it
+elsewhere until someone revoked it.
 
 ## Decision
 
-The server relays model requests at `/t3cloud/models/<provider>`, for Anthropic, OpenAI and OpenRouter.
-A sandbox gets a token in place of each key, and the base URLs that its agents read.
+Relay requests for Anthropic, OpenAI and OpenRouter through
+`/t3cloud/models/<provider>`. Give the sandbox a signed token in place of the
+shared keys and set the agents’ base URLs.
 
-- **The token** is signed, names one organization and one sandbox, and is not stored. Each request
-  checks that the sandbox is running and that the organization still has the key. No other API takes it.
-- **The relay** has fixed upstreams and a short list of paths: inference and listing models. It drops the
-  client's credentials, streams answers and never logs keys, tokens or bodies.
-- **Builds** get a token too. It ends with the build, before anyone can start a thread from the snapshot.
-- **Variables of an environment** are for the project's own code, so they stay as they are and win.
-- **Personal accounts** stay as they are.
+- A token identifies one organization and one sandbox. The relay checks the
+  sandbox’s state and looks up the requested provider’s current key on each
+  request. This avoids storing a separate token record.
+- The relay accepts only specific model endpoints at fixed upstream addresses.
+  It replaces client credentials, streams responses and keeps keys, tokens and
+  request bodies out of logs.
+- A build has its own token. A copy in the snapshot won’t work in a thread.
+- Environment variables override shared credentials. A custom base URL bypasses
+  the relay for that provider. Personal accounts use their own credentials.
 
-The agents differ in what they read:
+The agents read different settings.
 
-- Claude Code and OpenCode read `ANTHROPIC_BASE_URL`. Claude Code adds `/v1` and OpenCode doesn't, so the relay takes both.
-- Codex ignores `OPENAI_BASE_URL`, and its app-server ignores `OPENAI_API_KEY`. A launcher passes it a
-  model provider with the relay's address. That provider has no WebSockets, which the relay doesn't
-  carry. The launcher does nothing when Codex has a login or a provider of its own.
-- OpenCode has no variable for OpenRouter's address, so it gets `OPENCODE_CONFIG_CONTENT`.
-- T3 Code reads `ANTHROPIC_BASE_URL` as a custom endpoint and stops showing the Claude account. With a
-  personal Claude account the variable is left out, and a launcher sets it only when Claude uses the token.
+- Claude Code and OpenCode read `ANTHROPIC_BASE_URL`. Claude Code adds `/v1`
+  and OpenCode doesn’t, so the relay accepts both paths.
+- Codex ignores `OPENAI_BASE_URL` and its app server ignores `OPENAI_API_KEY`.
+  A launcher configures a provider with the relay URL and disables WebSockets.
+  It leaves an existing Codex login or provider configuration alone.
+- OpenCode has no variable for OpenRouter’s address. Set it in
+  `OPENCODE_CONFIG_CONTENT` unless the user already supplied that variable.
+- T3 Code treats `ANTHROPIC_BASE_URL` as a custom endpoint and hides the
+  personal Claude account. When one is connected, a launcher sets the URL
+  only when Claude uses the relay token.
 
-A sandbox that can't reach the server gets the real keys, as before. The build checks this before
-any of the project's code runs, and threads follow it. Otherwise code in the snapshot could pretend the
-server is out of reach to get the keys.
+The build checks whether it can reach t3cloud before running project code.
+If it can, threads from that snapshot use the relay even during an outage.
+Otherwise a thread checks again. A failed check sends the actual keys to the
+sandbox. Trusting a second check after a successful build check would let
+code in the snapshot fake an outage to obtain the keys.
 
-We considered:
-
-- **The sandbox provider's network adding the key.** It needs nothing from our server, but only some
-  providers can do it.
-- **Refusing to start without the relay.** Safer, but a server on localhost would have no agents.
-- **Storing random tokens.** It needs a table and a cleanup, and the sandbox's row already says when a token ends.
+We considered asking each sandbox provider to add keys at the network layer.
+Only some providers support that. Requiring the relay would prevent cloud
+sandboxes from using shared model keys with a server on localhost.
 
 ## Consequences
 
-- Code in a sandbox can still spend on the key while the sandbox runs. It can't take the key with it.
-- Model traffic of these threads goes through the server. If the server is down, their agents stop.
-- An answer can take up to an hour and a request can have up to 50 MB. A proxy in front of the server can cut a
-  silent answer earlier.
-- Relay requests don't count as activity, so they don't keep a finished thread awake.
-- What a CLI starts to need at a new path is refused until someone adds it.
+- Code with the token can spend on the organization’s saved model keys while
+  the sandbox runs. The token stops working during sleep and works again on wake.
+- Relayed requests depend on t3cloud. The relay accepts requests up to 50 MiB
+  and allows up to an hour for a response. A proxy can time out sooner.
+- A model request alone won’t keep a thread awake.
+- New API paths stay blocked until the relay explicitly allows them.

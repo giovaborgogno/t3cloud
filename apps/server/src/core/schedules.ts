@@ -38,15 +38,15 @@ const MAX_ID_LENGTH = 200;
 const MAX_PROMPT_LENGTH = 120_000;
 const MAX_ERROR_LENGTH = 500;
 
-const MISSED = "Missed a scheduled run because the server was not running at that time.";
-const INTERRUPTED = "Run was interrupted by a server restart.";
-const NOT_FOUND = "Schedule task not found.";
+const MISSED = "Missed this run by more than ten minutes. t3cloud will try again at the next scheduled time.";
+const INTERRUPTED = "A server restart interrupted this run.";
+const NOT_FOUND = "Scheduled task not found.";
 const LEFT = "You are no longer a member of this organization.";
 const UNSUCCESSFUL: Partial<Record<Runs[number]["status"], string>> = {
   failed: "The agent run failed.",
-  interrupted: "The agent run was stopped.",
-  cancelled: "The message was removed before the agent read it.",
-  rolled_back: "The agent run was undone.",
+  interrupted: "The agent stopped before finishing.",
+  cancelled: "The scheduled message was removed before the agent read it.",
+  rolled_back: "The agent’s turn was rolled back.",
 };
 
 const isKey = ({ organizationId, userId, id }: Key) =>
@@ -63,7 +63,7 @@ function toTaskError(error: unknown) {
   if (error instanceof ScheduledTaskError || error instanceof EnvironmentAuthorizationError) return error;
   if (error instanceof T3CloudError) return new ScheduledTaskError({ message: error.message });
   console.error("[t3cloud] schedule request failed", error);
-  return new ScheduledTaskError({ message: "Could not change the schedule task." });
+  return new ScheduledTaskError({ message: "Could not process the scheduled task request. Try again." });
 }
 
 function latestContinuation(first: Runs[number], runs: Runs) {
@@ -212,20 +212,20 @@ export class ScheduledTasks {
       .select({ projectId: schema.thread.projectId, archived: schema.thread.archived })
       .from(schema.thread)
       .where(and(eq(schema.thread.id, threadId), eq(schema.thread.organizationId, owner.organizationId), eq(schema.thread.ownerUserId, owner.userId)));
-    if (!thread) return refuse("That thread was not found.", taskId);
-    if (thread.archived) return refuse("That thread is archived. Unarchive it or pick another destination.", taskId);
-    if (thread.projectId !== projectId) return refuse("That thread belongs to a different project.", taskId);
+    if (!thread) return refuse("Thread not found. Choose another thread.", taskId);
+    if (thread.archived) return refuse("This thread is archived. Unarchive it or choose another thread.", taskId);
+    if (thread.projectId !== projectId) return refuse("Choose a thread in the selected project.", taskId);
   }
 
   private async upsert(owner: Owner, input: ScheduledTaskUpsertInput) {
     const id = input.id ?? `scheduled-task:${input.commandId ?? crypto.randomUUID()}`;
     const key = { ...ownerOf(owner), id };
-    if (id.length > MAX_ID_LENGTH) refuse("That schedule task id is too long.");
-    if (input.schedule.type === "webhook") return refuse("t3cloud does not run webhook schedules. Pick an interval, a time of day or a date.", id);
-    if (input.gateScript) refuse("t3cloud does not run a command before a scheduled run. Remove it, or put the check in the prompt.", id);
-    if (input.prompt.length > MAX_PROMPT_LENGTH) refuse("That prompt is too long.", id);
+    if (id.length > MAX_ID_LENGTH) refuse("The scheduled task ID exceeds 200 characters.");
+    if (input.schedule.type === "webhook") return refuse("t3cloud does not support webhooks for scheduled tasks. Choose an interval, a time of day or a date.", id);
+    if (input.gateScript) refuse("t3cloud cannot run a command before a scheduled task. Remove the command or describe the check in the prompt.", id);
+    if (input.prompt.length > MAX_PROMPT_LENGTH) refuse("Shorten the prompt to 120,000 characters or fewer.", id);
     const project = await resolveProject(this.svc, owner.organizationId, input.projectId);
-    if (!project) return refuse("That project is not one of your environments.", id);
+    if (!project) return refuse("Project not found. Choose a project in one of your t3cloud environments.", id);
     const refusal = await this.door.refusal(project.environmentId, { modelSelection: input.modelSelection });
     if (refusal) refuse(refusal, id);
     const [before] = await this.svc.db.select({ threadId: tasks.threadId }).from(tasks).where(isKey(key));
@@ -242,7 +242,7 @@ export class ScheduledTasks {
       if (input.requireExisting && !existing) refuse(NOT_FOUND, id);
       if (!existing) {
         const [held] = await tx.select({ count: count() }).from(tasks).where(isOwner(owner));
-        if (held!.count >= MAX_TASKS_PER_PERSON) refuse(`You can have up to ${MAX_TASKS_PER_PERSON} schedule tasks. Delete one first.`);
+        if (held!.count >= MAX_TASKS_PER_PERSON) refuse(`You’ve reached the limit of ${MAX_TASKS_PER_PERSON} scheduled tasks. Delete a task before adding another.`);
       }
       const storedMode = existing?.threadMode ?? "new_thread";
       const threadMode = input.threadMode ?? (storedMode === "new_thread" && input.threadId ? "continue" : storedMode);
@@ -250,7 +250,7 @@ export class ScheduledTasks {
       const leftItsProject = existing !== undefined && existing.projectId !== input.projectId && kept === existing.threadId;
       const unchanged = existing?.enabled === input.enabled && sameSchedule(existing.schedule as Schedule, schedule);
       const next = input.enabled ? nextRun(schedule, now, this.clock.timeZone()) : null;
-      if (!unchanged && input.enabled && !next) refuse("The run time has passed. Pick a time in the future.", id);
+      if (!unchanged && input.enabled && !next) refuse("That time has passed. Choose a future time.", id);
       const values = {
         projectId: input.projectId,
         threadId: threadMode === "new_thread" || leftItsProject ? null : kept,
@@ -286,7 +286,7 @@ export class ScheduledTasks {
       if (existing.enabled === enabled) return existing;
       const now = this.clock.now();
       const next = enabled ? nextRun(existing.schedule as Schedule, now, this.clock.timeZone()) : null;
-      if (enabled && !next) refuse("The run time has passed. Pick a time in the future.", id);
+      if (enabled && !next) refuse("That time has passed. Choose a future time.", id);
       const [updated] = await tx.update(tasks).set({ enabled, nextRunAt: next, updatedAt: now }).where(isKey(key)).returning();
       return updated!;
     });
@@ -306,7 +306,7 @@ export class ScheduledTasks {
     const claimed = await this.svc.db.transaction(async (tx) => {
       const [row] = await tx.select().from(tasks).where(isKey(key)).for("update");
       if (!row) return refuse(NOT_FOUND, id);
-      if (row.lastRunStatus === "running") return refuse("Schedule task is already running.", id);
+      if (row.lastRunStatus === "running") return refuse("This scheduled task is already running.", id);
       const [updated] = await tx.update(tasks).set(this.claim(row, "manual", now)).where(isKey(key)).returning();
       return updated!;
     });
@@ -430,8 +430,8 @@ export class ScheduledTasks {
 
   private async requireOpen(threadId: string) {
     const [thread] = await this.svc.db.select({ archived: schema.thread.archived }).from(schema.thread).where(eq(schema.thread.id, threadId));
-    if (!thread) throw new Error("The thread of this schedule was deleted.");
-    if (thread.archived) throw new Error("The thread of this schedule is archived. Unarchive it or pick another destination.");
+    if (!thread) throw new Error("The thread for this scheduled task was deleted.");
+    if (thread.archived) throw new Error("The thread for this scheduled task is archived. Unarchive it or choose another thread.");
   }
 
   private bind(row: Row, threadId: string) {

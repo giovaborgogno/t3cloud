@@ -6,18 +6,18 @@
 | --- | --- |
 | `DATABASE_URL` | Postgres connection URL. Local setup uses port 5433. |
 | `T3CLOUD_MASTER_KEY` | At least 32 characters. Generate one with `openssl rand -base64 32`. |
-| `T3CLOUD_URL` | The origin browsers, T3 Code and sandboxes use to reach the server. Use HTTPS outside localhost. Sandboxes that can’t reach it get your [model API keys](environments.md#model-api-keys). |
+| `T3CLOUD_URL` | The origin browsers, T3 Code and sandboxes use to reach the server. Use HTTPS outside localhost. If a build can’t reach it, the sandbox can receive [model API keys](environments.md#model-api-keys) directly. |
 | `PORT` | Server port. Defaults to `8787`. |
 | `T3CLOUD_CLIENT_IP_HEADER` | The header in which your reverse proxy sends the client’s address, such as `x-real-ip`. t3cloud limits sign-in attempts per address. The proxy must overwrite any value the client sends. Without this variable everyone behind the proxy shares one limit. Railway sets it up for you. |
 | `T3CLOUD_SANDBOX` | The [sandbox provider](sandbox-providers.md) of the deployment. Defaults to `e2b`. Use `local` only for development on localhost. The server then listens on `127.0.0.1` only. |
 | `E2B_API_KEY` or [another provider's variables](sandbox-providers.md#one-key-for-the-whole-deployment) | Fallback for organizations without a key when sign-up is closed. With open sign-up each user supplies a key. |
 | `T3CLOUD_PREWARM` | On by default. Set to `0` to stop [preparing a sandbox while someone writes](environments.md#how-a-thread-starts). |
 | `T3CLOUD_PERSONAL_PROVIDERS` | Set to `1` to enable [personal provider accounts](provider-sign-in.md). Off by default. |
-| `T3CLOUD_T3_CONNECT_URL` | The T3 Connect relay for [phone notifications](environments.md#phone-notifications). Defaults to `https://relay.t3.codes`, the one the T3 Code apps use. t3cloud contacts it only for people who turn notifications on. |
-| `TZ` | The time zone of [scheduled tasks](environments.md#scheduled-tasks), such as `Europe/Madrid`. Containers usually run in UTC. |
+| `T3CLOUD_T3_CONNECT_URL` | Relay for [phone notifications](environments.md#phone-notifications). Defaults to `https://relay.t3.codes`. t3cloud contacts it only when someone opts in. Use HTTPS outside localhost. |
+| `TZ` | Server time zone for [scheduled tasks](environments.md#scheduled-tasks) that run at a time of day. For example, set `TZ=Europe/Madrid`. Containers usually use UTC. |
 
 Back up `T3CLOUD_MASTER_KEY` separately from Postgres. Without it, t3cloud can’t decrypt
-saved credentials or other encrypted data.
+saved credentials, conversations or other encrypted data.
 
 ## Sign-in
 
@@ -42,7 +42,7 @@ saved credentials or other encrypted data.
 Run this where the server runs, with the same environment variables:
 
 ```sh
-bun apps/server/src/auth/reset-password.ts you@example.com
+bun apps/server/src/auth/reset-password.ts YOUR-EMAIL
 ```
 
 It prints a new password. It also ends that person’s sessions and removes their API keys

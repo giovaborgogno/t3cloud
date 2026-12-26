@@ -75,9 +75,10 @@ updates. Sign-in expires after eight minutes.
 
 Personal credentials apply only to new threads with the provider enabled in both the
 ready build and the current environment. They take precedence over manual provider keys.
-Code in an eligible thread can read its credentials. The build never receives personal
-accounts. Manual credentials remain separate and can still reach builds and threads, except for
-[model API keys kept on the server](environments.md#model-api-keys).
+Code in a thread can read the personal access tokens it receives. Builds never
+receive them. Requests using a personal account go directly to the provider.
+Builds and threads can still use shared credentials, including
+[model API keys through the relay](environments.md#model-api-keys).
 
 This experiment is for evaluating your own infrastructure. Review
 [Anthropic's credential restrictions](https://code.claude.com/docs/en/legal-and-compliance)

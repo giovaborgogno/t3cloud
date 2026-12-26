@@ -239,22 +239,22 @@ export const Account = Schema.Struct({
   }),
 });
 
-export const Month = pattern(/^20\d{2}-(0[1-9]|1[0-2])$/, "must be a month such as 2026-12");
+export const Month = pattern(/^20\d{2}-(0[1-9]|1[0-2])$/, "must use YYYY-MM format, for example 2026-12");
 
 const EstimatedUsd = Schema.NullOr(Schema.Finite).annotate({
-  description: "An estimate in US dollars, or null when none of these hours has a known price.",
+  description: "Estimated cost in USD. Returns null if sandboxes ran but no hours had a rate.",
 });
 
 const UsageFigures = {
   hours: Schema.Finite,
-  unpricedHours: Schema.Finite.annotate({ description: "The part of the hours that has no known price, so the estimate leaves it out." }),
+  unpricedHours: Schema.Finite.annotate({ description: "Hours excluded from the estimate because no rate was available." }),
   estimatedUsd: EstimatedUsd,
 };
 
 export const Usage = Schema.Struct({
   month: Month,
   ...UsageFigures,
-  running: Schema.Int.annotate({ description: "Sandboxes running now, builds and prepared ones included." }),
+  running: Schema.Int.annotate({ description: "Current count of starting and running sandboxes, including builds and sandboxes prepared in advance." }),
   environments: Schema.Array(Schema.Struct({ id: Id, name: Schema.NullOr(Schema.String), ...UsageFigures })),
   threads: Schema.Array(Schema.Struct({ id: Id, title: Schema.NullOr(Schema.String), ...UsageFigures })),
   providers: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, ...UsageFigures })),
@@ -267,7 +267,7 @@ export const ProviderRate = Schema.Struct({
   vcpuHour: UsdPerHour,
   memoryGbHour: UsdPerHour,
   diskGbHour: UsdPerHour,
-}).annotate({ description: "What the organization pays a provider, in US dollars per hour of one vCPU, one GB of memory and one GB of disk." });
+}).annotate({ description: "Custom hourly rates in USD per vCPU, per GB of memory and per GB of disk." });
 
 export const MaxRunning = Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10_000 })));
 export const MonthlyBudget = Schema.NullOr(Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1_000_000 })));

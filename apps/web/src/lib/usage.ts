@@ -9,7 +9,7 @@ const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
 const monthName = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 export function estimate(value: number | null) {
-  if (value === null) return "No known price";
+  if (value === null) return "No rate available";
   return value > 0 && value < 0.01 ? "< $0.01" : `~${usd.format(value)}`;
 }
 

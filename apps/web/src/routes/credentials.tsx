@@ -69,7 +69,7 @@ export function CredentialsPage() {
     <>
       <PageHeader
         title="Credentials"
-        description="Shared secrets are available as environment variables in all environments."
+        description="Shared secrets apply to all environments. An environment variable with the same name takes precedence."
         action={
           <Button variant="primary" onClick={() => setEditing({ mode: "add", name: "", fixedName: false })}>
             <Plus />
@@ -117,7 +117,7 @@ export function CredentialsPage() {
         open={removing !== null}
         onOpenChange={(open) => !open && setRemoving(null)}
         title={`Remove ${removing ?? ""}?`}
-        description="This removes the secret from new builds and threads in all environments. Existing threads keep their current value."
+        description="New builds and threads will lose access to this secret. Existing sandboxes keep any copies. If t3cloud relays requests for this key, those requests will stop working."
         confirmLabel="Remove"
         onConfirm={() => remove.mutateAsync({ name: removing! })}
       />

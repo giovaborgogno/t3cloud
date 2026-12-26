@@ -11,14 +11,7 @@ hosts automatically. Package registry access is optional. Not every
 
 Click **Save and rebuild**. t3cloud clones the repositories and runs the setup script.
 It saves the result as a snapshot. New threads use the latest successful build and
-[start with the newest commits](#how-a-thread-starts). Existing threads keep their sandboxes. When a thread goes idle, t3cloud pauses
-the sandbox. A thread is not idle while its agent works, or waits for subagents or a command it
-runs in the background. A development server left running does not keep it awake. Its files and history are there when you resume.
-
-A thread that needs your approval or your answer also goes idle, if no subagent is still working. T3 Code keeps
-showing that it needs you, and the agent continues when you answer. This works with the providers whose
-sandboxes keep their processes: E2B, Freestyle, Superserve, Luxor, Agent37, Styne, Instabox and Docker. With the others,
-and while a tool outside the sandbox waits for your answer, the thread stays awake until you answer.
+[start with the newest commits](#how-a-thread-starts). Existing threads keep their sandboxes.
 
 With no repositories, the environment appears in T3 Code as one project with an
 empty Git repository. With repositories, each gets its own project. Choose
@@ -43,6 +36,25 @@ New commits can need new dependencies, which come from the setup script. When a 
 new commits and the last build is more than a day old, t3cloud builds the environment
 again in the background. An environment nobody uses isn’t rebuilt.
 
+## Sleep and wake
+
+t3cloud pauses idle sandboxes. A thread stays awake while its agent works or
+waits for a subagent or a background command. Leaving a development server
+running doesn’t keep the sandbox awake.
+
+On [providers that keep processes during sleep](reference/sandbox-providers.md),
+a thread can sleep while it waits for your approval or answer. Answering wakes
+it. A running subagent or a request from an external tool keeps it awake.
+
+You can read a [saved conversation](decisions/0020-keep-conversations-on-the-server.md)
+without waking the sandbox. Sending a message, opening a file or loading an
+image or an older page wakes it. If there’s no saved copy, opening the thread
+also wakes it.
+
+If the provider removes the sandbox, you can still read the last saved copy.
+You’ll need a new thread to keep working. Deleting the thread in t3cloud
+deletes its saved conversation too.
+
 ## Work with it from T3 Code
 
 - **Run on**: a local project and an environment with the same repository appear as one
@@ -59,30 +71,43 @@ again in the background. An environment nobody uses isn’t rebuilt.
 
 ## Scheduled tasks
 
-Schedule a prompt in T3 Code and t3cloud runs it, with your computer off too. Each run starts a new
-thread or goes on in the same one, in the environment of the project you choose. t3cloud wakes the sandbox when it sleeps.
+In T3 Code, choose a project on t3cloud and schedule a prompt. Run it once,
+at an interval or at a time of day. You can start a new thread each time or
+reuse one. t3cloud starts or wakes the sandbox even when your computer is off.
+[Sandbox limits](usage.md#limits) still apply.
 
-- A time of day is in the server's time zone. T3 Code shows which one that is. Set `TZ` on the server to change it.
-- If the server was off, a time of day more than ten minutes past is skipped. An interval or a date runs once when it is back.
-- You can have up to 100. Only you see them, and they stop if you leave the organization.
-- Webhooks and commands before a run are not supported.
-- A schedule that an agent makes with T3 Code's own tools stays in its sandbox, and doesn't run while that sandbox sleeps.
-  Make it yourself in T3 Code instead.
+- Times of day use the server’s time zone. Set [`TZ`](configuration.md#server-variables)
+  to change it. t3cloud skips a fixed time of day missed by more than ten minutes.
+  After downtime, overdue intervals and one-time tasks run once.
+- If a previous message from the task is still queued, t3cloud skips the next
+  run. Deleting a thread removes tasks that send messages to it.
+- You can have up to 100 scheduled tasks. Only you see them. t3cloud disables
+  a task if you’re no longer a member when it runs.
+- t3cloud doesn’t support webhooks or commands that run before the prompt.
+
+Create the task yourself in T3 Code if it needs to run while the sandbox
+sleeps. An agent’s `schedule_task` tool creates a task inside the sandbox.
+It runs only while the sandbox is awake.
 
 ## Phone notifications
 
-t3cloud can notify your phone when a thread finishes, fails or needs you, with your computer off. The
-notification arrives in the T3 Code app through [T3 Connect](decisions/0024-notify-phones-through-t3-connect.md).
+Get a notification in T3 Code when an agent finishes, fails or needs your input.
+Notifications are off by default. Each person sets them up separately.
 
-1. Sign in to T3 Connect in T3 Code on your phone and allow notifications.
-2. In t3cloud, open **Settings → Phone notifications**, enter the email of your T3 account and choose **Turn on**.
-3. In T3 Code, open T3 Connect in Settings and add the machine if it shows the same code.
-4. Choose **Send a test**.
+1. On your phone, sign in to T3 Connect in T3 Code and allow notifications.
+2. In t3cloud, open **Settings → Phone notifications**. Enter your T3 account
+   email and choose **Turn on**.
+3. In T3 Code, open **Settings → T3 Connect**. Add the machine only if the
+   code matches the one in t3cloud.
+4. Return to t3cloud and choose **Send a test**.
 
-T3 Connect gets the title, state and model of each thread and the name of its environment. It never
-gets your messages and can't open or change anything in t3cloud. Notifications are yours alone and off until you turn them on.
+[T3 Connect](decisions/0024-notify-phones-through-t3-connect.md) receives the
+thread ID, title, status, model, environment name and time. Notifications
+omit message text, but a title can reveal what you asked. This connection
+doesn’t give T3 Connect access to your server.
 
-**Turn off** stops them. To take t3cloud off your account too, remove it in T3 Connect.
+Choose **Turn off** to stop notifications. To remove the machine from your
+T3 account too, remove it in T3 Connect.
 
 ## Link another machine
 
@@ -149,28 +174,35 @@ reuse it until its name or version changes.
 
 ## Model API keys
 
-`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OPENROUTER_API_KEY` saved in **Credentials** stay
-on the server. Under the same names, a sandbox gets a token and the address of t3cloud, which
-adds the key and passes requests on to the provider. Claude Code, Codex and OpenCode are set up for this.
+Save `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY` in
+**Credentials**. By default, t3cloud keeps these keys on the server and
+relays model requests from Claude Code, Codex and OpenCode.
 
-- The token works only for running and listing models, and only while its sandbox runs. Code in the
-  sandbox can use it to spend on your key, but can’t read the key.
-- A key you replace or remove in **Credentials** changes at once in open threads that use the token.
-- A build has its own token, which ends with the build. A token that a setup script writes to a file
-  doesn’t work in threads.
-- For your project’s own code, set the key as an environment variable of the environment. Code in the
-  sandbox can read it, and it replaces the shared one.
-- If you set `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL` or `OPENROUTER_BASE_URL` yourself, t3cloud leaves it
-  alone and the sandbox gets that provider’s real key. The same goes for OpenRouter if you set `OPENCODE_CONFIG_CONTENT`.
+The sandbox gets a token in place of the key. Anyone with that token can
+use the organization’s saved model keys through the relay while the sandbox runs.
+You pay for those requests. Replacing or removing a key affects the next
+request, even in an open thread. Each build gets a separate token that stops
+working when the build ends.
 
-Sandboxes need to reach t3cloud for this. If they can’t, for example because it runs on localhost
-with cloud sandboxes, they get the real keys and the build log says so. The build checks this. After you
-change `T3CLOUD_URL`, build again.
+**When the sandbox gets the actual key**
 
-Threads from before this feature keep the keys they started with. Build old environments again if
-their setup script saved a key in a file.
+- A variable in the environment overrides a shared credential with the same
+  name. Builds and threads can read the value you set there.
+- Setting `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL` or `OPENROUTER_BASE_URL`
+  bypasses the relay for that provider. Setting `OPENCODE_CONFIG_CONTENT`
+  also bypasses it for OpenRouter.
+- If a build can’t reach t3cloud, it receives the keys directly and logs a
+  warning. This happens with cloud sandboxes when t3cloud runs on localhost.
+  A thread from that build checks again and gets the keys if it still can’t
+  reach the server. After a successful build check, a temporary outage blocks
+  relayed requests.
 
-[Personal accounts](provider-sign-in.md) don’t go through t3cloud.
+Rebuild after changing [`T3CLOUD_URL`](configuration.md#server-variables).
+Existing sandboxes keep any keys they received. If a setup script saved a
+key in the snapshot, remove that step, replace the key and rebuild.
+
+[Personal account](provider-sign-in.md) sign-ins use separate credentials.
+Their model requests go directly to the provider.
 
 ## MCP servers
 
@@ -232,6 +264,16 @@ For a public app, use **Add another GitHub account** in the repository picker fo
 additional installations. t3cloud lists only installations and repositories your
 GitHub account can access.
 
-The app requests write access to contents, pull requests, issues and Actions.
-It requests read access to checks and commit statuses. It doesn’t request
-permission to edit workflow files.
+New GitHub Apps that t3cloud registers request read and write access to
+Contents, Pull requests, Issues, Actions and Workflows. They request read
+access to Checks and Commit statuses.
+
+**Apps registered before this release keep their old permissions.** If GitHub refuses a push that
+changes `.github/workflows/`, the app owner can open the app’s settings on
+GitHub and set **Repository permissions → Workflows** to **Read and write**.
+[Approve the change on each installation](https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration)
+before trying the push again.
+
+t3cloud deliberately leaves out **Administration**. The app gives agents no
+permission to change repository settings, collaborators or branch rules, or
+to delete the repository.

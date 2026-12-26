@@ -8,10 +8,14 @@ This project is independent of T3 Tools, Inc.
 
 ## What you get
 
-- Set up your repositories, dependencies and secrets once. New threads use the latest successful build.
-- Choose where to run a thread in T3 Code. You can [move a thread](docs/environments.md#link-another-machine)
-  from another machine with your uncommitted changes.
-- Let idle sandboxes sleep. Open a thread again to pick up where you left off.
+- Set up repositories, dependencies and secrets once. New threads use the latest successful build.
+- Start a cloud thread or [move one from another machine](docs/environments.md#link-another-machine)
+  with your uncommitted changes.
+- [Schedule a task](docs/environments.md#scheduled-tasks) and [get a phone notification](docs/environments.md#phone-notifications)
+  when an agent finishes or needs you.
+- [Read saved conversations](docs/environments.md#sleep-and-wake) while sandboxes sleep.
+- [Track sandbox hours and estimated costs](docs/usage.md). Set a monthly budget
+  or limit how many sandboxes run at once.
 
 [Deploy on Railway](#deploy-on-railway) or [use Docker Compose](#self-host-with-docker-compose).
 You’ll need a sandbox provider and access to Codex or Claude Code.
@@ -67,8 +71,9 @@ Your provider can bill for a sandbox as soon as you open the message box. You ca
 
 ## Sandbox providers
 
-Choose a provider for each environment. Tested providers have passed a live test
-that runs a thread through setup, sleep, wake and deletion.
+Choose a provider for each environment. Tested providers have passed the live
+test from build through sleep, wake and deletion. We haven’t verified a full
+thread on experimental providers yet.
 
 | Status | Providers |
 | --- | --- |
@@ -120,7 +125,7 @@ Anthropic API key by default. Threads still run at your sandbox provider.
 
 T3 Code connects to one gateway. The gateway answers some requests itself and checks
 who owns a thread before forwarding requests to the T3 Code server in its sandbox.
-Postgres stores environments, build records and thread metadata.
+Postgres stores environments, builds, scheduled tasks and saved conversations.
 
 ```mermaid
 flowchart LR
@@ -132,13 +137,14 @@ flowchart LR
 
 ## Security
 
-Each person has an organization of their own. t3cloud encrypts saved credentials,
-secret variables and thread titles with that organization’s key. Back up the server’s
+Each person has a separate organization. Its key encrypts credentials, secret
+variables, saved conversations and scheduled prompts. Back up the server’s
 master key separately from Postgres.
 
-Code in a sandbox can read the secrets and access tokens it receives. Only run
-repositories and setup scripts you trust. Read the [security policy](SECURITY.md)
-before opening access to others.
+The [model relay](docs/environments.md#model-api-keys) keeps shared API keys
+on the server when possible. Code in a sandbox can spend through the relay
+and read any credentials it receives. Only run code you trust. Read the
+[security policy](SECURITY.md) before opening access to others.
 
 ## Documentation
 

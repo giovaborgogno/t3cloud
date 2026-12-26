@@ -27,7 +27,8 @@ If you’re unsure whether something is a vulnerability, report it privately.
   If you set `T3CLOUD_CLIENT_IP_HEADER`, have the proxy overwrite that header.
 - Back up `T3CLOUD_MASTER_KEY` separately from Postgres. Each person has a separate
   organization. The master key protects the organization keys that encrypt saved
-  credentials, secret variables and thread titles. A restore needs the original key.
+  credentials, secret variables, conversations and scheduled prompts. A restore
+  needs the original key.
 - Keep `T3CLOUD_SIGNUP=closed`. Set `T3CLOUD_ALLOWED_EMAILS` before exposing the
   server. An empty list allows the first registration. With password sign-up,
   register promptly because t3cloud doesn’t verify the address.
@@ -42,6 +43,9 @@ Code in a build or thread can read the credentials and variables it receives.
 Manual credentials can reach setup scripts. Only run code you trust and grant
 the least access it needs.
 
+- A [model relay token](docs/environments.md#model-api-keys) can spend on the
+  organization’s saved model keys while its sandbox runs. Custom endpoints or
+  an unreachable server can put the keys themselves in the sandbox.
 - A thread’s [GitHub token](docs/environments.md#github-access) can reach every
   repository shared by your account and the app, even if the environment clones none.
 - Threads can read the access tokens they receive for [personal accounts](docs/provider-sign-in.md)

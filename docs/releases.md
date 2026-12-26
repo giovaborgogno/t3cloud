@@ -57,9 +57,9 @@ gh attestation verify t3cloud-linux-x64 --repo giovaborgogno/t3cloud
    `## [0.1.0] - YYYY-MM-DD`. Include any steps operators need. Leave an empty
    **Unreleased** section at the top.
 
-   The release job uses that version’s section as the GitHub Release notes.
-   A missing or empty section stops the release before anything is published.
-   Preview the notes before tagging. Replace `v0.1.0` with your tag.
+   GitHub Actions checks this section before publishing the image or CLI.
+   If the section is missing or empty, the release stops. Preview the release
+   notes with your version in place of `v0.1.0`.
 
    ```sh
    bun scripts/release-notes.ts v0.1.0
@@ -74,8 +74,8 @@ gh attestation verify t3cloud-linux-x64 --repo giovaborgogno/t3cloud
    git push origin v0.1.0
    ```
 
-4. Pushing the tag starts CI. Once it passes, the workflow builds the image
-   and CLI binaries, publishes the image and creates the GitHub Release.
+4. Pushing the tag starts CI and the notes check. Once both pass, the workflow
+   builds the image and CLI binaries, publishes the image and creates the GitHub Release.
    Check the image tags, release notes and downloads.
 
 ## T3 Code updates

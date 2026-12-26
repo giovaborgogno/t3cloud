@@ -40,7 +40,7 @@ export function SandboxProviderForm({ providers, onSaved }: {
       <Field
         label="Provider"
         htmlFor="sandbox-provider"
-        hint={provider.tested ? undefined : `Nobody has run t3cloud on ${provider.name} yet, so threads may not work there.`}
+        hint={provider.tested ? undefined : `We haven’t verified a full thread on ${provider.name} yet. You may have trouble starting or resuming one.`}
       >
         <Select
           id="sandbox-provider"

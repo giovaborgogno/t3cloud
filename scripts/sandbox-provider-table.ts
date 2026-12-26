@@ -29,8 +29,8 @@ export function sandboxProviderTable() {
   });
   const line = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
   const header = ["Provider", "ID", "Largest sandbox", "You choose", "Can limit the internet", "Sandbox URLs", "Sleep keeps", "Status", "Variables"];
-  const priceHeader = ["Provider", "vCPU", "GB of memory", "GB of disk", "Checked"];
+  const priceHeader = ["Provider", "vCPU", "GB of memory", "GB of disk", "Last checked"];
   return `${["# Sandbox provider comparison", "", line(header), line(header.map(() => "---")), ...rows.map(line), "", ...notes, "",
-    "## List prices", "", "In USD per hour while a sandbox runs. t3cloud uses them for its estimates.", "",
+    "## List prices", "", "Hourly rates in USD per unit while a sandbox runs. [Usage](../usage.md) uses these rates unless you set your own. Unknown rates leave hours out of the cost estimate.", "",
     line(priceHeader), line(priceHeader.map(() => "---")), ...prices.map(line)].join("\n")}\n`;
 }

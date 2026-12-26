@@ -24,7 +24,7 @@ export function UsagePage() {
     <>
       <PageHeader
         title="Usage"
-        description="How long your sandboxes ran and what that costs, as an estimate."
+        description="Sandbox hours and estimated costs by month."
         action={
           <Select aria-label="Month" className="w-44" value={month} onChange={(event) => setMonth(event.target.value)}>
             {months.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
@@ -64,13 +64,13 @@ function Month({ usage, limits }: { readonly usage: UsageValue; readonly limits:
           <Figure label="Running now" value={String(usage.running)} limit={limits?.maxRunning != null ? `Limit ${limits.maxRunning}` : null} />
         </dl>
         <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">
-          Estimates use list prices or your own rates. They leave out plan fees, credits, taxes and the disk of sleeping sandboxes. Months are in UTC.
-          {usage.unpricedHours > 0 ? ` ${hours(usage.unpricedHours)} ran at a provider with no known price and are not in the estimate.` : null}
+          Months start at midnight UTC. Estimates use list prices or your rates. They exclude plan fees, credits, free allowances, taxes, network traffic and disk charges during sleep.
+          {usage.unpricedHours > 0 ? ` Hours without a rate are excluded from the estimate (${hours(usage.unpricedHours)}).` : null}
         </p>
       </Card>
       <Breakdown title="By environment" rows={usage.environments.map((row) => ({ ...row, label: row.name ?? "Deleted environment" }))} />
       <Breakdown title="By provider" rows={usage.providers.map((row) => ({ ...row, label: row.name }))} />
-      <Breakdown title="Your top threads" rows={usage.threads.map((row) => ({ ...row, label: row.title ?? "Deleted or untitled thread" }))} />
+      <Breakdown title="Your threads by estimated cost" rows={usage.threads.map((row) => ({ ...row, label: row.title ?? "Deleted or untitled thread" }))} />
     </>
   );
 }
@@ -92,7 +92,7 @@ function Breakdown({ title, rows }: { readonly title: string; readonly rows: rea
     <Card>
       <CardHeader title={title} />
       {rows.length === 0 ? (
-        <Empty title="Nothing ran this month" />
+        <Empty title="No usage for this month" />
       ) : (
         <ul className="divide-y">
           {rows.map((row) => (
@@ -126,9 +126,9 @@ function NumberField({ id, label, hint, error, value, onChange, placeholder }: {
 }
 
 const LIMIT_FIELDS = [
-  { name: "maxRunning", label: "Sandboxes running at once", schema: MaxRunning, hint: "Builds count too. At the limit, an idle thread sleeps to make room." },
-  { name: "monthlyBudgetUsd", label: "Monthly budget in USD", schema: MonthlyBudget, hint: "Compared with the estimate." },
-  { name: "monthlyHours", label: "Sandbox hours per month", schema: MonthlyHours, hint: "Works for every provider, also without a known price." },
+  { name: "maxRunning", label: "Maximum running sandboxes", schema: MaxRunning, hint: "Includes builds. Idle threads can sleep to make room." },
+  { name: "monthlyBudgetUsd", label: "Monthly budget (USD)", schema: MonthlyBudget, hint: "Counts estimated costs only. Hours without a rate don’t count." },
+  { name: "monthlyHours", label: "Sandbox hours per month", schema: MonthlyHours, hint: "Counts all hours, even without a rate." },
 ] as const;
 
 function LimitsForm({ limits }: { readonly limits: LimitsValue }) {
@@ -145,7 +145,7 @@ function LimitsForm({ limits }: { readonly limits: LimitsValue }) {
   };
   return (
     <Card>
-      <CardHeader title="Limits" description="At a limit, t3cloud refuses to start, wake or build. It never stops an agent that is working." />
+      <CardHeader title="Limits" description="Limits apply when a sandbox starts or wakes. Running agents can exceed monthly limits. Clear a field to remove its limit." />
       <form noValidate onSubmit={submit} className="grid gap-4 px-4 py-4">
         <div className="grid gap-4 sm:grid-cols-3">
           {fields.map(({ name, label, hint, text, error }) => (
@@ -178,7 +178,7 @@ function Rates({ limits }: { readonly limits: LimitsValue }) {
   const values = RATE_FIELDS.map((field) => {
     const text = edits[field.name] ?? (own ?? provider.price)?.[field.name].toString() ?? "";
     const value = numberOrNull(text) ?? 0;
-    return { ...field, text, value, error: value >= 0 && value <= 1_000 ? null : "must be between 0 and 1000" };
+    return { ...field, text, value, error: value >= 0 && value <= 1_000 ? null : "must be between 0 and 1,000" };
   });
   const choose = (id: SandboxProviderId) => {
     save.reset();
@@ -193,7 +193,7 @@ function Rates({ limits }: { readonly limits: LimitsValue }) {
   };
   return (
     <Card>
-      <CardHeader title="Rates" description="What you pay each provider, in USD per hour. Your own rate replaces the list price in every estimate." />
+      <CardHeader title="Rates" description="Enter hourly rates in USD for each resource. Changes apply to past months too. Blank fields count as zero." />
       <form noValidate onSubmit={submit} className="grid gap-4 px-4 py-4">
         <div className="grid gap-4 sm:grid-cols-4">
           <Field
@@ -201,9 +201,9 @@ function Rates({ limits }: { readonly limits: LimitsValue }) {
             htmlFor="rate-provider"
             className="content-start"
             hint={
-              own ? "Your own rate" : provider.price ? (
-                <a className="text-info hover:underline" href={provider.price.source} target="_blank" rel="noreferrer">List price on {provider.price.checked}</a>
-              ) : "No known price"
+              own ? "Custom rate" : provider.price ? (
+                <a className="text-info hover:underline" href={provider.price.source} target="_blank" rel="noreferrer">List price checked {provider.price.checked}</a>
+              ) : "No rate available"
             }
           >
             <Select id="rate-provider" value={chosen} disabled={save.isPending} onChange={(event) => choose(event.target.value as SandboxProviderId)}>
@@ -220,7 +220,7 @@ function Rates({ limits }: { readonly limits: LimitsValue }) {
           <Button type="submit" pending={save.isPending}>Save rate</Button>
           {own ? (
             <Button variant="ghost" disabled={save.isPending} onClick={() => save.mutate({ rates: withoutRate(limits.rates, chosen) })}>
-              Remove your rate
+              Remove custom rate
             </Button>
           ) : null}
           {save.isSuccess ? <Status tone="success">Saved</Status> : null}

@@ -144,7 +144,7 @@ export const credentialsList = operation({
   id: "credentials.list",
   summary: "List credentials by name",
   description:
-    "Lists the credentials agents and git use (CLAUDE_CODE_OAUTH_TOKEN, OPENAI_API_KEY, GITHUB_TOKEN and any other). Values are write-only and never returned.",
+    "Lists saved credential names and when each value last changed. The API never returns the values.",
   method: "GET",
   path: "/credentials",
   input: Schema.Struct({}),
@@ -158,7 +158,7 @@ export const credentialsSet = operation({
   id: "credentials.set",
   summary: "Add or replace a credential",
   description:
-    "Stores a credential under a variable name, encrypted. Every thread gets it as an environment variable when it starts. ANTHROPIC_API_KEY, OPENAI_API_KEY and OPENROUTER_API_KEY stay on the server when sandboxes can reach it: threads get a token instead. Setting an existing name replaces its value.",
+    "Encrypts a shared credential and replaces any value saved under the same name. New builds and threads receive it as an environment variable unless the environment overrides it. For ANTHROPIC_API_KEY, OPENAI_API_KEY and OPENROUTER_API_KEY, t3cloud sends a relay token when possible. An unreachable server or a custom provider endpoint can expose the key to the sandbox.",
   method: "POST",
   path: "/credentials",
   input: Schema.Struct({
@@ -174,7 +174,7 @@ export const credentialsSet = operation({
 export const credentialsDelete = operation({
   id: "credentials.delete",
   summary: "Remove a credential",
-  description: "Removes a credential. Threads already running keep the value they started with, except for model API keys kept on the server, which stop working at once.",
+  description: "Removes the saved credential. The model relay stops using it immediately. Existing sandboxes keep any copies they received.",
   method: "DELETE",
   path: "/credentials/{name}",
   input: Schema.Struct({ name: VariableName }),
@@ -548,9 +548,9 @@ export const repositoriesAvailable = operation({
 
 export const notificationsGet = operation({
   id: "notifications.get",
-  summary: "Show your phone notifications",
+  summary: "Check your phone notification settings",
   description:
-    "Returns whether your phone gets a notification when one of your threads finishes, fails or needs you. While t3cloud waits for you to add it in T3 Code, it also returns the code to compare.",
+    "Returns your connection status and any error. While approval is pending, compare the returned code with the one in T3 Code.",
   method: "GET",
   path: "/notifications",
   input: Schema.Struct({}),
@@ -564,7 +564,7 @@ export const notificationsTurnOn = operation({
   id: "notifications.turnOn",
   summary: "Turn on phone notifications",
   description:
-    "Asks T3 Connect to let t3cloud notify the phones of the T3 account with this email. Approve it in T3 Code if it shows the same code. T3 Connect gets the thread's title, state and model and the environment's name, never your messages, and cannot reach t3cloud.",
+    "Requests permission to notify phones signed in to this T3 account. Approve the request in T3 Code only if the codes match. T3 Connect receives the thread title, status, model and environment name. Notifications omit message text.",
   method: "POST",
   path: "/notifications",
   input: Schema.Struct({ email: Email }),
@@ -577,7 +577,7 @@ export const notificationsTurnOn = operation({
 export const notificationsTurnOff = operation({
   id: "notifications.turnOff",
   summary: "Turn off phone notifications",
-  description: "Stops notifications and deletes t3cloud's access to T3 Connect. The machine stays listed in T3 Connect until you remove it there.",
+  description: "Stops notifications and deletes the saved publishing credential. Remove the machine in T3 Connect to take it off your account.",
   method: "DELETE",
   path: "/notifications",
   input: Schema.Struct({}),
@@ -590,7 +590,7 @@ export const notificationsTurnOff = operation({
 export const notificationsTest = operation({
   id: "notifications.test",
   summary: "Send a test notification to your phone",
-  description: "Sends one notification and returns how many phones T3 Connect sent it to.",
+  description: "Asks T3 Connect to send a test notification and returns the number of deliveries it reports.",
   method: "POST",
   path: "/notifications/test",
   input: Schema.Struct({}),
@@ -602,9 +602,9 @@ export const notificationsTest = operation({
 
 export const usageGet = operation({
   id: "usage.get",
-  summary: "Show what sandboxes used in a month",
+  summary: "Show monthly sandbox hours and estimated costs",
   description:
-    "Returns the hours sandboxes ran in a calendar month (UTC) and what they cost, as an estimate: totals, by environment, by provider, and your threads that used the most. Builds and sandboxes prepared ahead count too. The month defaults to the current one.",
+    "Returns totals for a UTC calendar month, a breakdown by environment and provider, and up to 20 of your threads ranked by estimated cost. Totals include builds and sandboxes prepared in advance. Defaults to the current month.",
   method: "GET",
   path: "/usage",
   input: Schema.Struct({ month: Schema.optionalKey(Month) }),
@@ -616,8 +616,8 @@ export const usageGet = operation({
 
 export const usageLimits = operation({
   id: "usage.limits",
-  summary: "Show the organization's sandbox limits and rates",
-  description: "Returns how many sandboxes may run at once, the monthly budget and hours, and the rates that replace a provider's list price. Null means no limit.",
+  summary: "Show sandbox limits and custom rates",
+  description: "Returns the organization’s running sandbox limit, monthly budget, monthly hours limit and custom hourly rates. A null limit means no restriction.",
   method: "GET",
   path: "/usage/limits",
   input: Schema.Struct({}),
@@ -629,9 +629,9 @@ export const usageLimits = operation({
 
 export const usageSetLimits = operation({
   id: "usage.setLimits",
-  summary: "Limit how many sandboxes run and what they may cost",
+  summary: "Set sandbox limits and custom rates",
   description:
-    "Changes the limits sent and keeps the rest. Null removes a limit. At a limit t3cloud refuses to start, wake or build, and never stops an agent that is working. The budget uses estimates and leaves out providers with no known price; monthlyHours covers every provider. The rates sent replace all the ones there.",
+    "Omit a limit to keep it or pass null to remove it. Limits apply when sandboxes start or wake, including builds. Running agents can exceed a monthly limit. The budget counts estimated costs only. monthlyHours covers every provider. Passing rates replaces all custom rates, including for past months.",
   method: "PATCH",
   path: "/usage/limits",
   input: Schema.Struct({

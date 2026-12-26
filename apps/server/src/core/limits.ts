@@ -5,7 +5,7 @@ import * as schema from "@t3cloud/db/schema";
 import { KeyedQueue } from "./keyed-queue.ts";
 import { currentMonth, figuresOf, type Rates, type UsageLog } from "./usage.ts";
 
-const WHERE_TO_CHANGE = "in Usage (or with `t3cloud usage set-limits`)";
+const WHERE_TO_CHANGE = "in Usage → Limits or with `t3cloud usage set-limits`";
 
 export interface Spare {
   readonly free: () => Promise<unknown>;
@@ -59,9 +59,9 @@ export class SandboxLimits {
     if (monthlyBudgetUsd === null && monthlyHours === null) return;
     const { hours, estimatedUsd } = figuresOf(await this.usage.month(organizationId, currentMonth()), rates);
     if (monthlyBudgetUsd !== null && (estimatedUsd ?? 0) >= monthlyBudgetUsd)
-      throw reached(`This month's sandbox budget of $${monthlyBudgetUsd} is used up, by t3cloud's estimate. Change it ${WHERE_TO_CHANGE}.`);
+      throw reached(`Estimated sandbox costs have reached your monthly budget of $${monthlyBudgetUsd}. Change the budget ${WHERE_TO_CHANGE}.`);
     if (monthlyHours !== null && hours >= monthlyHours)
-      throw reached(`This month's limit of ${monthlyHours} sandbox hours is used up. Change it ${WHERE_TO_CHANGE}.`);
+      throw reached(`You’ve reached your monthly limit of ${monthlyHours} sandbox hours. Change the limit ${WHERE_TO_CHANGE}.`);
   }
 
   admit(organizationId: string, { mayMakeRoom, sandboxId }: { readonly mayMakeRoom: boolean; readonly sandboxId?: string }): Promise<Slot> {
@@ -101,7 +101,7 @@ export class SandboxLimits {
       if (excess <= 0) return;
       const spares = mayMakeRoom ? this.sparesOf(organizationId) : [];
       if (spares.length < excess)
-        throw reached(`The limit of ${maxRunning} ${maxRunning === 1 ? "sandbox" : "sandboxes"} running at once is reached, and not enough of them are idle. Put a thread to sleep, or change the limit ${WHERE_TO_CHANGE}.`);
+        throw reached(`You’ve reached the limit of ${maxRunning} running ${maxRunning === 1 ? "sandbox" : "sandboxes"}. Put a thread to sleep or raise the limit ${WHERE_TO_CHANGE}.`);
       await spares[0]!.free().catch((error) => console.error("[t3cloud] could not make room for another sandbox", error));
     }
   }

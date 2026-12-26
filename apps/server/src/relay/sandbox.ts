@@ -13,7 +13,7 @@ const realBinary = (name: Launched) => `T3CLOUD_RELAY_${name.toUpperCase()}`;
 
 const launcher = (name: Launched, body: readonly string[]) => [
   "#!/bin/sh",
-  `if [ -z "$${realBinary(name)}" ]; then echo "${name}: not found" >&2; exit 127; fi`,
+  `if [ -z "$${realBinary(name)}" ]; then echo "Could not find ${name} on the sandbox PATH." >&2; exit 127; fi`,
   ...body,
   `exec "$${realBinary(name)}" "$@"`,
 ].join("\n");
