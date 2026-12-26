@@ -4,6 +4,7 @@ import { DEFAULT_RESOURCES } from "@t3cloud/contract/sizes";
 import {
   bigserial,
   boolean,
+  bytea,
   index,
   integer,
   jsonb,
@@ -272,6 +273,18 @@ export const thread = pgTable(
   },
   (table) => [index("thread_environment_idx").on(table.organizationId, table.environmentId)],
 );
+
+export const conversation = pgTable("conversation", {
+  threadId: text("thread_id")
+    .primaryKey()
+    .references(() => thread.id, { onDelete: "cascade" }),
+  organizationId: organizationId(),
+  sequence: integer("sequence").notNull(),
+  eventLogId: text("event_log_id"),
+  recent: bytea("recent").notNull(),
+  complete: bytea("complete"),
+  savedAt: timestamp("saved_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 export const t3Settings = pgTable(
   "t3_settings",

@@ -185,6 +185,8 @@ export class T3Http {
     if (session instanceof Response) return session;
     const own = await this.gateway.ownThread(session, threadId);
     if (!own) return notFound();
+    const saved = await this.gateway.threadBodyAsleep(threadId, rest);
+    if (saved) return json(saved);
     const { endpoint, token } = await this.fleet.endpointFor(threadId);
     const search = new URL(request.url).search;
     const upstream = await askSandbox(endpointUrl(endpoint, `/api/orchestration/threads/${encodeURIComponent(threadId)}${rest}${search}`), {

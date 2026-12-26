@@ -12,6 +12,7 @@ import * as schema from "@t3cloud/db/schema";
 import { isMember } from "../auth/actor.ts";
 import type { Approvals } from "../core/approvals.ts";
 import { repositoryFailure, type ProjectClones, type StartInput } from "../core/clones.ts";
+import type { SavedConversation } from "../core/conversations.ts";
 import { threadIdFromPath, threadWorkspace, type Fleet, type ProviderStatus } from "../core/fleet.ts";
 import { AssetAttachmentNotFoundError, type AssetResource } from "@t3tools/contracts/assets";
 import { assetThread, isPendingAttachment, wrapAssetUrl } from "./assets.ts";
@@ -38,6 +39,7 @@ export interface MethodPolicy {
   readonly open?: boolean;
   readonly beforeThread?: boolean;
   readonly passive?: boolean;
+  readonly whileAsleep?: "wait" | "saved" | "remembered" | { readonly answer: unknown };
 }
 
 export const METHODS = inventory as Record<string, MethodPolicy>;
@@ -173,7 +175,9 @@ export class Gateway {
   private seenKey(session: GatewaySession, method: string, payload: Record<string, unknown>) {
     const path = normalizedPath(pathOf(payload) ?? "");
     if (path.length > MAX_REMEMBERED_PATH) return null;
-    const shape = `${payload.omitResult === true ? "o" : ""}${payload.localOnly === true ? "l" : ""}`;
+    const shape = method === "review.getDiffPreview"
+      ? JSON.stringify([payload.baseRef, payload.ignoreWhitespace, payload.sourceKind])
+      : `${payload.omitResult === true ? "o" : ""}${payload.localOnly === true ? "l" : ""}`;
     return `${session.organizationId}\u0000${session.userId}\u0000${method}\u0000${shape}\u0000${path}`;
   }
 
@@ -438,6 +442,60 @@ export class Gateway {
     return attach();
   }
 
+  private async conversationAsleep(threadId: string, payload: Record<string, unknown>) {
+    if (this.fleet.isAwake(threadId)) return null;
+    const { conversations } = this.fleet;
+    const takesRecent = payload.acceptBoundedSnapshot === true;
+    const gone = await this.fleet.isGone(threadId);
+    const complete = takesRecent && !gone ? null : await conversations.read(threadId, "complete");
+    const saved = complete?.upToDate ? complete : await conversations.read(threadId, "recent");
+    return saved?.snapshot.hasMoreHistory && !takesRecent && !gone ? null : saved;
+  }
+
+  private readAsleep(session: GatewaySession, threadId: string, payload: Record<string, unknown>, { eventLogId, snapshot }: SavedConversation) {
+    const method = "orchestration.subscribeThread";
+    const heldLog = typeof payload.eventLogId === "string" ? payload.eventLogId : eventLogId;
+    const upToDate = typeof payload.afterSequence === "number" && payload.afterSequence >= snapshot.snapshotSequence && heldLog === eventLogId;
+    const items = [
+      ...(upToDate ? [] : [{ kind: "snapshot", ...snapshot }]),
+      ...(payload.requestCompletionMarker === true ? [{ kind: "synchronized", ...(eventLogId !== null && { eventLogId }) }] : []),
+    ];
+    const resumed = {
+      ...payload,
+      afterSequence: upToDate ? payload.afterSequence : snapshot.snapshotSequence,
+      ...(eventLogId !== null && { eventLogId }),
+    };
+    return Stream.concat(
+      Stream.fromIterable(items).pipe(Stream.map((item) => fromJson(method, item))),
+      this.onceAwake(session, threadId, method, resumed, false),
+    );
+  }
+
+  private onceAwake(session: GatewaySession, threadId: string, method: string, payload: Record<string, unknown>, remember: boolean) {
+    return Stream.unwrap(
+      awakeOrGone(this.fleet, threadId).pipe(
+        Effect.map((awake) =>
+          awake ? (this.forward(session, threadId, method, payload, true, remember) as Stream.Stream<unknown, unknown>) : Stream.never,
+        ),
+      ),
+    );
+  }
+
+  async threadBodyAsleep(threadId: string, route: string) {
+    if (this.fleet.isAwake(threadId)) return null;
+    const { conversations } = this.fleet;
+    if (route === "/bounded") {
+      const saved = await this.conversationAsleep(threadId, { acceptBoundedSnapshot: true });
+      return saved && { ...saved.snapshot, ...(saved.eventLogId !== null && { eventLogId: saved.eventLogId }) };
+    }
+    if (route === "/history") return null;
+    const saved = await conversations.read(threadId, "complete");
+    if (!saved?.upToDate && !(saved && (await this.fleet.isGone(threadId)))) return null;
+    const { snapshotSequence, projection } = saved.snapshot;
+    if (route === "") return { snapshotSequence, projection };
+    return { threadId, title: projection.thread.title, updatedAt: projection.updatedAt, items: projection.visibleTurnItems };
+  }
+
   private static(
     tag: string,
     policy: { answer?: unknown; items?: readonly unknown[]; open?: boolean },
@@ -675,13 +733,13 @@ export class Gateway {
         const threadId = payload.threadId;
         if (typeof threadId !== "string") return this.deny(stream, `t3cloud needs a thread for ${method}.`);
         if (method.startsWith("provider.mcpSignIn.")) return this.threadSignIn(session, threadId, method, payload);
-        return this.guardThread(session, threadId, method, payload, stream);
+        return this.guardThread(session, threadId, method, payload, stream, undefined, policy);
       }
       case "path": {
         const path = pathOf(payload);
         if (path === null || !safePath(path)) return this.pathless(method, payload, policy, stream);
         const threadId = threadIdFromPath(path);
-        if (threadId) return this.guardThread(session, threadId, method, payload, stream, path, policy.passive);
+        if (threadId) return this.guardThread(session, threadId, method, payload, stream, path, policy);
         return this.pathless(method, payload, policy, stream, path);
       }
     }
@@ -694,6 +752,8 @@ export class Gateway {
       const enabled = yield* Effect.promise(() => this.allowedProviders(own.environmentId));
       if (typeof payload.instanceId === "string" && !enabled.has(payload.instanceId))
         return yield* Effect.fail(denied("t3cloud: this provider is disabled."));
+      if (payload.fresh !== true && !this.fleet.isAwake(threadId) && (yield* Effect.promise(() => this.stillMember(session))))
+        return { providers: yield* Effect.promise(() => providerCatalog(this.svc, this.fleet, session, own.environmentId)) };
       const answer = yield* this.guardThread(session, threadId, "server.refreshProviders", payload, false, cwd) as Effect.Effect<{
         providers: readonly { instanceId: string }[];
       }, unknown>;
@@ -772,6 +832,11 @@ export class Gateway {
     }
   }
 
+  private async visitAsleep(threadId: string, visitedAt: string) {
+    await this.fleet.visitAsleep(threadId, visitedAt);
+    return { sequence: (await this.fleet.conversations.sequenceOf(threadId)) ?? 0 };
+  }
+
   private guardThread(
     session: GatewaySession,
     threadId: string,
@@ -779,7 +844,7 @@ export class Gateway {
     payload: Record<string, unknown>,
     stream: boolean,
     path?: string,
-    passive?: boolean,
+    { passive, whileAsleep }: Pick<MethodPolicy, "passive" | "whileAsleep"> = {},
   ) {
     const check = Effect.promise(async () => {
       if (!(await this.stillMember(session))) return { own: null, refusal: null };
@@ -796,27 +861,31 @@ export class Gateway {
             return Effect.fail(denied("t3cloud: that path is outside the thread's workspace."));
         }
         if (method === "vcs.removeWorktree" && path !== undefined) return Effect.succeed("done" as const);
-        if (passive && !this.fleet.isAwake(threadId)) return Effect.succeed("passive" as const);
-        return Effect.succeed("forward" as const);
+        if (this.fleet.isAwake(threadId)) return Effect.succeed("forward" as const);
+        if (passive) return Effect.succeed("passive" as const);
+        return whileAsleep === undefined ? Effect.succeed("forward" as const) : Effect.succeed("asleep" as const);
       }),
+    );
+    const withSaved = Effect.flatMap(check, (decision) =>
+      Effect.promise(async () => ({
+        decision,
+        saved: decision === "asleep" && whileAsleep === "saved" ? await this.conversationAsleep(threadId, payload) : null,
+      })),
     );
     if (stream)
       return Stream.unwrap(
-        Effect.map(check, (decision) => {
+        Effect.map(withSaved, ({ decision, saved }) => {
+          if (saved) return this.readAsleep(session, threadId, payload, saved);
+          if (decision === "asleep" && whileAsleep === "wait") return this.onceAwake(session, threadId, method, payload, false);
           if (decision === "passive") {
             const seen = this.remembered(session, threadId, method, payload);
-            const later = Stream.unwrap(
-              awakeOrGone(this.fleet, threadId).pipe(
-                Effect.map((awake) =>
-                  awake ? (this.forward(session, threadId, method, payload, true, true) as Stream.Stream<unknown, unknown>) : Stream.never,
-                ),
-              ),
-            );
+            const later = this.onceAwake(session, threadId, method, payload, true);
             return seen === undefined ? later : Stream.concat(Stream.make(seen), later);
           }
           return this.forward(session, threadId, method, payload, true, Boolean(passive)) as Stream.Stream<unknown, unknown>;
         }),
       );
+    const remember = Boolean(passive) || (whileAsleep === "remembered" && payload.metadataOnly === true);
     const call = Effect.flatMap(check, (decision) => {
       if (decision === "done") return Effect.succeed(null);
       if (decision === "passive") {
@@ -825,7 +894,20 @@ export class Gateway {
         const answer = beforeThreadAnswer(method, payload);
         return Effect.sync(() => fromJson(method, answer && "answer" in answer ? answer.answer : null));
       }
-      if (method !== "orchestration.dispatchCommand") return this.forward(session, threadId, method, payload, false, Boolean(passive)) as Effect.Effect<unknown, unknown>;
+      const onward = () => this.forward(session, threadId, method, payload, false, remember) as Effect.Effect<unknown, unknown>;
+      if (decision === "asleep") {
+        if (typeof whileAsleep === "object") return Effect.sync(() => fromJson(method, whileAsleep.answer));
+        if (whileAsleep === "remembered") {
+          const seen = remember ? this.remembered(session, threadId, method, payload) : undefined;
+          return seen === undefined ? onward() : Effect.succeed(seen);
+        }
+        return Effect.flatMap(Effect.promise(() => this.conversationAsleep(threadId, {})), (saved) =>
+          saved ? Effect.sync(() => fromJson(method, saved.snapshot.projection)) : onward(),
+        );
+      }
+      if (method !== "orchestration.dispatchCommand") return onward();
+      if (payload.type === "thread.visit" && typeof payload.visitedAt === "string" && !this.fleet.isAwake(threadId))
+        return Effect.promise(() => this.visitAsleep(threadId, payload.visitedAt as string));
       const forward = Effect.tryPromise({ try: () => this.attachments.deliver(session, threadId, payload), catch: toDenied }).pipe(
         Effect.flatMap((delivered) => this.forward(session, threadId, method, delivered, false) as Effect.Effect<unknown, unknown>),
       );
