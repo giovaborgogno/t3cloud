@@ -8,3 +8,5 @@ export function keyInput(provider: Provider, values: Readonly<Record<string, str
   const complete = filled.length > 0 && filled.every(([name, value]) => value.length >= (name === "apiKey" ? 8 : 1));
   return complete ? { ...(Object.fromEntries(filled) as { apiKey: string }), provider: provider.id } : null;
 }
+
+export const providerLabel = ({ name, tested }: Pick<Provider, "name" | "tested">) => (tested ? name : `${name} (experimental)`);

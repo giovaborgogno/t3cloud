@@ -46,7 +46,7 @@ import {
   type RepositoryDraft,
   type VariableDraft,
 } from "../lib/draft.ts";
-import type { Provider } from "../lib/sandbox-provider.ts";
+import { providerLabel, type Provider } from "../lib/sandbox-provider.ts";
 import { problem } from "../lib/validate.ts";
 import { GitHubButton } from "./github.tsx";
 import { CredentialDialog } from "./credential-dialog.tsx";
@@ -458,7 +458,7 @@ function SandboxProviderPanel({ chosen, byDefault, providers, loading, problem, 
         onChange={(event) => onChange(offered.find(({ id }) => id === event.target.value)?.id ?? null)}
       >
         <option value="">Default ({SANDBOX_PROVIDERS[byDefault].name})</option>
-        {offered.map(({ id, name, configured }) => <option key={id} value={id}>{configured ? name : `${name} (no key)`}</option>)}
+        {offered.map((provider) => <option key={provider.id} value={provider.id}>{provider.configured ? providerLabel(provider) : `${provider.name} (no key)`}</option>)}
       </Select>
     </Field>
   );
