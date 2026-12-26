@@ -150,6 +150,7 @@ export class LinkThreads {
       try {
         if (baseRef || branch) await checkOutBase(this.fleet, threadId, started.worktreePath, baseRef, branch);
         await this.fleet.launchThread(started, threadId, payload);
+        await this.fleet.whenListed(threadId);
         const run = text(input.message) ? await this.send(caller, threadId, input) : null;
         return { threadId, link: address, projectId, modelSelection, runId: run?.runId ?? null, status: run?.status ?? null };
       } catch (error) {
@@ -182,7 +183,9 @@ export class LinkThreads {
       await this.fleet.deleteThread(threadId);
     }
     try {
-      return await this.importNew(caller, threadId, handoffId, input);
+      const moved = await this.importNew(caller, threadId, handoffId, input);
+      await this.fleet.whenListed(threadId);
+      return moved;
     } catch (error) {
       if (await this.gateway.ownThread(link, threadId)) await this.fleet.deleteThread(threadId);
       throw new LinkFailure("thread_not_found", errorText(error));
