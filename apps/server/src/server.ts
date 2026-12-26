@@ -93,7 +93,9 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
   const links = new LinkServer(services, fleet, gateway, (id) => t3.closeConnection(id));
   const t3 = new T3Http(services, fleet, gateway, links);
   usecases.onConnectionRevoked = (id) => t3.closeConnection(id);
+  await gateway.schedules.load();
   await fleet.boot();
+  await gateway.schedules.start();
   void usecases.buildAfterRestart().catch((error) => console.error("[t3cloud] could not check the builds after a restart", error));
 
   return {
@@ -107,6 +109,7 @@ export async function createT3Cloud(config: Config): Promise<T3Cloud> {
     handlers,
     mcp,
     stop: async () => {
+      gateway.schedules.stop();
       await links.stop();
       await gateway.attachments.stop();
       await fleet.stop();

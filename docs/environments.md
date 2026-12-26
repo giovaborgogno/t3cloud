@@ -57,6 +57,18 @@ again in the background. An environment nobody uses isn’t rebuilt.
   repositories. It reads and changes them as you, through [GitHub access](#github-access) or, without
   it, the `GITHUB_TOKEN` in **Credentials**.
 
+## Scheduled tasks
+
+Schedule a prompt in T3 Code and t3cloud runs it, with your computer off too. Each run starts a new
+thread or goes on in the same one, in the environment of the project you choose. t3cloud wakes the sandbox when it sleeps.
+
+- A time of day is in the server's time zone. T3 Code shows which one that is. Set `TZ` on the server to change it.
+- If the server was off, a time of day more than ten minutes past is skipped. An interval or a date runs once when it is back.
+- You can have up to 100. Only you see them, and they stop if you leave the organization.
+- Webhooks and commands before a run are not supported.
+- A schedule that an agent makes with T3 Code's own tools stays in its sandbox, and doesn't run while that sandbox sleeps.
+  Make it yourself in T3 Code instead.
+
 ## Link another machine
 
 A machine that runs T3 Code can move threads to t3cloud and delegate work to it.

@@ -341,3 +341,44 @@ export const providerAccount = pgTable(
   },
   (table) => [uniqueIndex("provider_account_owner_uidx").on(table.organizationId, table.userId, table.provider)],
 );
+
+export interface ScheduledRun {
+  readonly commandId: string;
+  readonly messageId: string;
+  readonly threadId: string;
+  readonly launched: boolean;
+  readonly trigger: "scheduled" | "manual";
+  readonly dueAt: string | null;
+}
+
+export const scheduledTask = pgTable(
+  "scheduled_task",
+  {
+    organizationId: organizationId(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    projectId: text("project_id").notNull(),
+    threadId: text("thread_id").references(() => thread.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    schedule: jsonb("schedule").$type<Record<string, unknown> & { type: string }>().notNull(),
+    options: jsonb("options").$type<Record<string, unknown>>().notNull(),
+    threadMode: text("thread_mode").$type<"new_thread" | "continue" | "fresh_session">().notNull(),
+    sendMode: text("send_mode").$type<"queue" | "auto">().notNull(),
+    enabled: boolean("enabled").notNull(),
+    nextRunAt: timestamp("next_run_at", { withTimezone: true }),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+    lastRunStatus: text("last_run_status").$type<"never" | "running" | "succeeded" | "failed">().notNull().default("never"),
+    lastRunError: text("last_run_error"),
+    lastRunQueued: boolean("last_run_queued").notNull().default(false),
+    lastRunInProgress: boolean("last_run_in_progress").notNull().default(false),
+    run: jsonb("run").$type<ScheduledRun>(),
+    runCount: integer("run_count").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.organizationId, table.userId, table.id] }),
+    index("scheduled_task_due_idx").on(table.nextRunAt),
+    index("scheduled_task_thread_idx").on(table.threadId),
+  ],
+);

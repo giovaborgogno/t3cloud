@@ -279,6 +279,30 @@ describe("T3 keeps organizations apart", () => {
     expect((await alice.client.call(Ops.threadsGet, { id: aliceThread })).environmentName).toBe("alice-app");
   }, 90_000);
 
+  test("Bob cannot see, change or run Alice's schedules, or hear of them", async () => {
+    const fixture = fixtures["scheduledTasks.upsert"]!;
+    const saved = await aliceRpc.call("scheduledTasks.upsert", {
+      ...fixture, projectId: aliceProject, title: "alice-schedule", prompt: "alice-prompt", enabled: true, modelSelection: { instanceId: "codex", model: "gpt-5" },
+    });
+    const { id } = (saved.exit!.value as { task: { id: string } }).task;
+    const bobHears = bobRpc.call("scheduledTasks.subscribe", {}, 2, 3000).catch(() => null);
+    expect(JSON.stringify((await bobRpc.call("scheduledTasks.subscribe", {})).chunks)).not.toContain("alice-");
+    for (const [tag, payload] of Object.entries({
+      "scheduledTasks.setEnabled": { id, enabled: false },
+      "scheduledTasks.runNow": { id },
+      "scheduledTasks.upsert": { ...fixture, projectId: aliceProject },
+    })) expect({ tag, failure: failureTag(await bobRpc.call(tag, payload)) }).toEqual({ tag, failure: "ScheduledTaskError" });
+    const { projectId } = (await bobRpc.call("projects.ensureScratch", {})).exit!.value as { projectId: string };
+    const intoHerThread = await bobRpc.call("scheduledTasks.upsert", { ...fixture, projectId, modelSelection: { instanceId: "codex", model: "gpt-5" }, threadId: aliceThread });
+    expect(failureTag(intoHerThread)).toBe("ScheduledTaskError");
+    expect((await bobRpc.call("scheduledTasks.delete", { id })).exit?._tag).toBe("Success");
+    await aliceRpc.call("scheduledTasks.setEnabled", { id, enabled: false });
+    expect(await bobHears).toBeNull();
+    const kept = (await aliceRpc.call("scheduledTasks.subscribe", {})).chunks[0] as { tasks: unknown[] };
+    expect(kept.tasks).toMatchObject([{ id, title: "alice-schedule", prompt: "alice-prompt", enabled: false, runCount: 0 }]);
+    expect(JSON.stringify(await harness.t3cloud.services.db.$client`select * from scheduled_task`)).not.toContain("alice-");
+  }, 60_000);
+
   test("Bob cannot read or change pull requests, issues or clones through Alice's project", async () => {
     const { github } = harness.t3cloud.fleet;
     const request = github["request" as never];
