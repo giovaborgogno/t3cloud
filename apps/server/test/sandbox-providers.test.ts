@@ -16,6 +16,7 @@ import { SANDBOX_ENTRIES, SDK_PROVIDERS } from "../src/sandbox/providers.ts";
 import { bridge, type SdkBinding } from "../src/sandbox/sdk/bridge.ts";
 import { SandboxError } from "../src/sandbox/sdk/errors.ts";
 import { instaboxLimits } from "../src/sandbox/sdk/instabox.ts";
+import { PREPARE_BASE } from "../src/sandbox/sdk/user.ts";
 import { createT3Cloud } from "../src/server.ts";
 import { fakeSdkProvider } from "./fixtures/sdk-provider.ts";
 
@@ -190,10 +191,58 @@ describe("the provider registry", () => {
     expect(instaboxLimits([])).toEqual(SANDBOX_PROVIDERS.instabox.limits);
   });
 
+  test("Instabox answers a snapshot before it is uploaded, and says when it is", async () => {
+    let uploaded = false;
+    const { forking } = SDK_PROVIDERS.instabox(dummy, 600_000);
+    const { sent } = await answering((method) => ({ id: "sn-1", status: method === "GET" && uploaded ? "ready" : "pending" }), async () => {
+      const { id, saved } = await forking!.start("m-1");
+      expect(id).toBe("sn-1");
+      expect(await Promise.race([saved.then(() => "saved"), Bun.sleep(50).then(() => "uploading")])).toBe("uploading");
+      uploaded = true;
+      await saved;
+    });
+    expect(sent[0]).toStartWith("POST /v1/machines/m-1/snapshots");
+    expect(new Set(sent.slice(1))).toEqual(new Set(["GET /v1/snapshots/sn-1"]));
+    const failed = await answering((method) => ({ id: "sn-2", status: method === "GET" ? "failed" : "pending", error: "disk gone" }), async () =>
+      (await forking!.start("m-1")).saved.then(() => "saved", (error: Error) => error.message));
+    expect(failed.result).toContain("disk gone");
+    let reads = 0;
+    const cut = await answering((method) => {
+      if (method === "GET" && ++reads === 1) throw Object.assign(new Error("closed"), { code: "ECONNRESET" });
+      return { id: "sn-3", status: method === "GET" ? "ready" : "pending" };
+    }, async () => (await forking!.start("m-1")).saved.then(() => "saved"));
+    expect(cut.result).toBe("saved");
+  });
+
+  test("Instabox waits only for the snapshots of the machine it is about to remove", async () => {
+    const { forking } = SDK_PROVIDERS.instabox(dummy, 600_000);
+    let reads = 0;
+    const list = () => ({ snapshots: [
+      { id: "sn-1", sourceMachineId: "m-1", status: ++reads > 1 ? "ready" : "pending" },
+      { id: "sn-2", sourceMachineId: "m-2", status: "pending" },
+    ] });
+    await answering(list, () => forking!.untilSaved("m-1"));
+    expect(reads).toBe(2);
+  });
+
+  test("Instabox copies a running machine with its own labels, and removes a copy that failed", async () => {
+    const { forking } = SDK_PROVIDERS.instabox(dummy, 600_000);
+    const answer = (state: string) => (method: string, path: string) =>
+      path.endsWith("/fork") ? { id: "op-1", machineId: "m-2", state: "running" } : path.startsWith("/v1/operations/") ? { id: "op-1", machineId: "m-2", state } : { id: "op-2", machineId: "m-2", state: "succeeded", method };
+    const { sent, result } = await answering(answer("succeeded"), () => forking!.fork("m-1", { t3cloud: "thread" }));
+    expect(result).toBe("m-2");
+    expect(sent[0]).toStartWith("POST /v1/machines/m-1/fork");
+    expect(sent[0]).toContain('"metadata":{"t3cloud":"thread"}');
+    const failed = await answering(answer("failed"), () => forking!.fork("m-1", {}).then(() => "copied", (error: Error) => error.message));
+    expect(failed.result).toContain("the copy ended failed");
+    expect(failed.sent.some((line) => line.startsWith("DELETE /v1/machines/m-2"))).toBe(true);
+  });
+
   test("the image moves the home folders to the disk that holds the workspace, and only where that is another disk", () => {
     const steps = (root?: string) => sandboxImage("base", "0.1.0", { cpus: 4, memoryGb: 16, diskGb: 30 }, root).steps.map(({ command }) => command);
     expect(steps()).toContain("mkdir -p /t3cloud && chmod 777 /t3cloud");
     expect(steps().join()).not.toContain("ln -s");
+    expect(PREPARE_BASE).toContain('ln -s "$home" /home/user');
     const step = steps("/data/t3cloud").find((command) => command.includes("ln -s"));
     expect(step).toContain("for home in /root /home/user;");
     expect(step).toContain("ln -s /data/t3cloud-homes$home $home");
@@ -404,6 +453,122 @@ describe("the bridge to the SDK", () => {
     refused = false;
     await prepare(gate, "base-3");
     expect(deleted).toHaveLength(2);
+  });
+
+  const uploading = (forks: "work" | "fail" = "work") => {
+    const upload = Promise.withResolvers<void>();
+    const parts: { fake?: ReturnType<typeof fakeSdkProvider> } = {};
+    const forked: string[] = [];
+    const started = start({
+      forking: {
+        start: async (id) => ({ id: (await parts.fake!.provider.snapshot!(id)).id, saved: upload.promise }),
+        untilSaved: () => upload.promise.catch(() => undefined),
+        async fork(id, labels) {
+          if (forks === "fail") throw new Error("no room for a copy");
+          forked.push(id);
+          return (await parts.fake!.provider.create({ labels } as never)).id;
+        },
+      },
+    });
+    parts.fake = started.fake;
+    return { ...started, upload, forked };
+  };
+  const eventually = async (check: () => boolean) => {
+    for (const end = Date.now() + 5_000; !check() && Date.now() < end;) await Bun.sleep(5);
+    expect(check()).toBe(true);
+  };
+
+  test("while a snapshot uploads its sandboxes are copies of the source, which stays until it is saved", async () => {
+    const { fake, gate, upload, forked } = uploading();
+    const name = await prepare(gate);
+    const build = await gate.create(account, template(name));
+    expect(forked).toEqual(["box-1"]);
+    const snapshot = await gate.snapshot(account, build);
+    const removal = gate.kill(account, build);
+    const thread = await gate.create(account, { ...template(name), source: { kind: "snapshot", id: snapshot } });
+    expect(forked).toEqual(["box-1", build]);
+    expect(await gate.state(account, build)).toBe("running");
+    upload.resolve();
+    await removal;
+    await eventually(() => fake.sandboxes.size === 1);
+    expect([...fake.sandboxes.keys()]).toEqual([thread]);
+    await gate.create(account, { ...template(name), source: { kind: "snapshot", id: snapshot } });
+    expect(fake.created.at(-1)).toMatchObject({ from: snapshot });
+    await gate.create(account, template(name));
+    expect(forked).toHaveLength(2);
+  });
+
+  test("a copy that cannot be made falls back to the snapshot", async () => {
+    const { fake, gate, upload } = uploading("fail");
+    const name = await prepare(gate);
+    await gate.create(account, template(name));
+    expect(fake.created.at(-1)).toMatchObject({ from: [...fake.snapshots][0] });
+    upload.resolve();
+    await eventually(() => fake.sandboxes.size === 1);
+  });
+
+  test("a snapshot that could not be saved is deleted, and its image is built again", async () => {
+    const { fake, gate, upload } = uploading();
+    const name = await prepare(gate);
+    upload.reject(new Error("upload lost"));
+    await eventually(() => fake.sandboxes.size === 0);
+    expect(fake.snapshots.size).toBe(0);
+    expect(await refusal(gate.create(account, template(name)))).toMatchObject({ code: "not_found" });
+    await prepare(gate);
+    expect(fake.calls.filter((call) => call === "snapshot")).toHaveLength(2);
+  });
+
+  test("a build that waits for another build's image says so", async () => {
+    const { gate } = start();
+    const lines: string[][] = [[], []];
+    await Promise.all(lines.map((log) => gate.prepare(account, "base-1", "0.1.0", size, (line) => log.push(line), async () => undefined)));
+    expect(lines[0]!.join("\n")).toContain("once per size and T3 version");
+    expect(lines[1]!).toEqual([expect.stringContaining("Waiting for the Fake template")]);
+  });
+
+  describe("a command longer than the provider allows", () => {
+    const longer = () => {
+      const { fake, gate } = start({ longestCommandMs: 1_500 });
+      const runs: string[] = [];
+      writeFileSync(join(machine, "id"), "#!/bin/sh\necho 501\n", { mode: 0o755 });
+      writeFileSync(join(machine, "sudo"), '#!/bin/sh\nshift 4\nexec "$@"\n', { mode: 0o755 });
+      const really = (command: string, stdin = "") => {
+        runs.push(command);
+        const { exitCode, stdout } = Bun.spawnSync(["bash", "-c", command], { stdin: Buffer.from(stdin), env: { ...process.env, PATH: `${machine}:${process.env.PATH}` } });
+        return { exitCode, stdout: String(stdout) };
+      };
+      return { fake, gate, runs, really };
+    };
+
+    test("takes one call when it ends in time", async () => {
+      const { fake, gate, runs, really } = longer();
+      const ref = await gate.create(account, template(await prepare(gate)));
+      fake.exec = really;
+      expect(await gate.exec(account, ref, "echo hola; exit 4", { timeoutMs: 60_000 })).toMatchObject({ exitCode: 4, stdout: "hola\n" });
+      expect(runs).toHaveLength(1);
+    });
+
+    test("is followed again after a call ends or its connection is lost", async () => {
+      const { fake, gate, really } = longer();
+      const ref = await gate.create(account, template(await prepare(gate)));
+      let calls = 0;
+      fake.exec = (command, stdin) => {
+        const answer = really(command, stdin);
+        return ++calls === 1 ? { ...answer, exitCode: null } : answer;
+      };
+      expect(await gate.exec(account, ref, "echo one; sleep 2; echo two; exit 6", { timeoutMs: 60_000 })).toMatchObject({ exitCode: 6, stdout: "one\ntwo\n" });
+      expect(calls).toBeGreaterThan(2);
+    });
+
+    test("is stopped when its time is over", async () => {
+      const { fake, gate, really } = longer();
+      const ref = await gate.create(account, template(await prepare(gate)));
+      fake.exec = really;
+      const marker = join(machine, "too-late");
+      expect(await refusal(gate.exec(account, ref, `sleep 5; touch ${marker}`, { timeoutMs: 2_000 }))).toMatchObject({ code: "timeout" });
+      await Bun.sleep(3_500);
+      expect(await Bun.file(marker).exists()).toBe(false);
+    }, 15_000);
   });
 
   test("a sandbox that fails to finish starting is removed", async () => {

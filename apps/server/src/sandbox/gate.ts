@@ -17,6 +17,7 @@ interface Opened {
   readonly label: string;
   readonly adapter: SandboxAdapter;
   readonly images: Map<string, Promise<string>>;
+  readonly missing: Map<string, Promise<boolean>>;
   limits: { readonly value: Promise<SandboxResources>; readonly expires: number } | null;
 }
 
@@ -43,6 +44,7 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
       label,
       adapter: open({ credentials: account.credentials, pauseAfterMs: PAUSE_AFTER_MS, images: stores(key) }),
       images: new Map(),
+      missing: new Map(),
       limits: null,
     };
     accounts.set(key, fresh);
@@ -66,22 +68,29 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
       return reading.value;
     },
     async prepare(account, base, t3Version, resources, log, onBuilder) {
-      const { adapter, images, label } = opened(account);
+      const { adapter, images, missing, label } = opened(account);
       const { root } = entryFor(account);
       const name = imageName(base, resources);
       const known = images.get(name);
-      if (known) return known;
+      if (known) {
+        void missing.get(name)?.then((building) => {
+          if (building) log(`Waiting for the ${label} template ${name}, which another build is making`);
+        });
+        return known;
+      }
       const ensure = (async () => {
-        if (await adapter.hasImage(name)) return name;
+        const present = adapter.hasImage(name);
+        missing.set(name, present.then((found) => !found, () => false));
+        if (await present) return name;
         log(
-          `Building the ${label} template ${name} (${describeSize(resources)}) in this ${label} account. This happens once per size.`,
+          `Building the ${label} template ${name} (${describeSize(resources)}) in this ${label} account. This happens once per size and T3 version.`,
         );
         await adapter.buildImage(sandboxImage(base, t3Version, resources, typeof root === "string" ? root : undefined), log, onBuilder);
         log(`${label} template ${name} is ready`);
         return name;
       })();
       images.set(name, ensure);
-      ensure.catch(() => images.delete(name));
+      ensure.catch(() => images.delete(name)).finally(() => missing.delete(name));
       return ensure;
     },
     async create(account, spec) {

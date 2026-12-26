@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import * as Ops from "@t3cloud/contract";
@@ -95,4 +95,25 @@ test("deleting an environment while it builds still deletes the snapshot the bui
   expect(created.build?.status === "queued" || created.build?.status === "running").toBe(true);
   await alice.client.call(Ops.environmentsDelete, { id: created.id });
   expect(existsSync(snapshots) ? readdirSync(snapshots).length : 0).toBe(before);
+}, 60_000);
+
+test("a build is ready before its sandbox is removed", async () => {
+  const { db, provider } = harness.t3cloud.services;
+  const removing = Promise.withResolvers<void>();
+  const kill = provider.kill.bind(provider);
+  const held = spyOn(provider, "kill").mockImplementation(async (account, ref) => {
+    await removing.promise;
+    await kill(account, ref);
+  });
+  try {
+    const { build } = await alice.client.call(Ops.environmentsCreate, { name: "removed-later" });
+    await until(() => alice.client.call(Ops.buildsGet, { id: build!.id }), ({ status }) => status === "ready");
+    const states = async () => (await db.$client`select state from sandbox where build_id = ${build!.id}`).map((row: { state?: string }) => row.state);
+    await until(states, ([state]) => state === "deleting");
+    removing.resolve();
+    await until(states, ([state]) => state === "gone");
+  } finally {
+    removing.resolve();
+    held.mockRestore();
+  }
 }, 60_000);

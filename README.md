@@ -77,8 +77,8 @@ thread on experimental providers yet.
 
 | Status | Providers |
 | --- | --- |
-| Tested | E2B, Daytona, Freestyle, Upstash Box, Vercel Sandbox, Superserve, Agent37, Docker |
-| Experimental | Luxor, Styne, Maritime, Instabox, Buddy |
+| Tested | E2B, Daytona, Freestyle, Upstash Box, Vercel Sandbox, Superserve, Agent37, Instabox, Docker |
+| Experimental | Luxor, Styne, Maritime, Buddy |
 
 [Compare sizes, network controls and what survives sleep](docs/reference/sandbox-providers.md).
 [Docker as a sandbox provider](docs/sandbox-providers.md#docker) runs threads on the server’s

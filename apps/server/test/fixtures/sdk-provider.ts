@@ -13,7 +13,7 @@ export function fakeSdkProvider() {
     created: [] as CreateInput[],
     calls: [] as string[],
     fail: null as Error | null,
-    exec: (_command: string, _stdin?: string): { exitCode: number | null; timedOut?: boolean; output?: string } => ({ exitCode: 0 }),
+    exec: (_command: string, _stdin?: string): { exitCode: number | null; timedOut?: boolean; output?: string; stdout?: string } => ({ exitCode: 0 }),
   };
   const find = (id: string) => {
     if (state.fail) throw state.fail;
@@ -41,9 +41,10 @@ export function fakeSdkProvider() {
     },
     async exec(id: string, { command, stdin, onChunk }: Parameters<Provider["exec"]>[1]) {
       find(id);
-      const { exitCode, timedOut = false, output = "" } = state.exec(command, stdin as string | undefined);
+      const { exitCode, timedOut = false, output = "", stdout = "" } = state.exec(command, stdin as string | undefined);
       if (output) onChunk?.({ stream: "stderr", text: output } as never);
-      return { exitCode, timedOut, stdout: "", stderr: output };
+      if (stdout) onChunk?.({ stream: "stdout", text: stdout } as never);
+      return { exitCode, timedOut, stdout, stderr: output };
     },
     previewUrl: async (id: string, port: number) => ({ url: `https://${port}-${id}.example.com`, headers: {} }),
     async snapshot(id: string) {

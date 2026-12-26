@@ -15,7 +15,6 @@ body:
         - Luxor (tenki)
         - Styne (styne)
         - Maritime (maritime)
-        - Instabox (instabox)
         - Buddy (buddy)
     validations:
       required: true

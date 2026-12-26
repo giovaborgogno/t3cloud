@@ -33,6 +33,8 @@ export const PREPARE_BASE = [
   "apt-get update",
   "apt-get install -y curl ca-certificates xz-utils sudo git procps util-linux",
   `id ${SANDBOX_USER} >/dev/null 2>&1 || useradd -m -s /bin/bash ${SANDBOX_USER}`,
+  `home=$(getent passwd ${SANDBOX_USER} | cut -d: -f6)`,
+  `if [ "$home" != ${HOME} ] && [ -d "$home" ] && [ ! -e ${HOME} ]; then ln -s "$home" ${HOME}; fi`,
   `mkdir -p ${HOME} && chown -R ${SANDBOX_USER}: ${HOME}`,
   'if [ "$(node -p "process.versions.node.split(\'.\')[0]" 2>/dev/null)" != 24 ]; then',
   `case "$(uname -m)" in x86_64) arch=x64 sum=${NODE_SUMS.x64} ;; aarch64|arm64) arch=arm64 sum=${NODE_SUMS.arm64} ;; *) echo "No Node.js build for $(uname -m)" >&2; exit 1 ;; esac`,

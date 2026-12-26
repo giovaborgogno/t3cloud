@@ -68,7 +68,7 @@ describe.skipIf(!LIVE)(`${name}, live`, () => {
     await owner.client.call(Ops.environmentsUpdate, {
       id: "default",
       repositories: [{ url: "octocat/Hello-World" }],
-      setupScript: 'echo "$GREETING" > Hello-World/greeting.txt; id -u > Hello-World/setup-user.txt; free -g | awk "NR==2{print \\$2}" > Hello-World/memory.txt',
+      setupScript: 'echo "$GREETING" > Hello-World/greeting.txt; id -u > Hello-World/setup-user.txt; free -g | awk "NR==2{print \\$2}" > Hello-World/memory.txt; echo kept > ~/from-setup.txt',
       variables: [{ name: "GREETING", value: "hola", secret: true }],
       providers: ["codex"],
       ...(credentials.length ? {} : { resources }),
@@ -97,6 +97,7 @@ describe.skipIf(!LIVE)(`${name}, live`, () => {
     expect(realCpus).toBeGreaterThanOrEqual(cpus);
     expect(realDiskGb).toBeGreaterThanOrEqual(Math.floor(diskGb * 0.9) - 1);
     expect(homeDiskGb).toBe(realDiskGb);
+    expect((await provider.exec(account, ref, "cat ~/from-setup.txt")).stdout.trim()).toBe("kept");
     expect(await readFile(tree, "greeting.txt")).toBe("hola");
     expect(await readFile(tree, "README")).toContain("Hello World");
     expect(await readFile(tree, "setup-user.txt")).toBe("0");
@@ -110,6 +111,6 @@ describe.skipIf(!LIVE)(`${name}, live`, () => {
     took("it woke up");
 
     await owner.client.call(Ops.threadsDelete, { id: threadId });
-    expect(await until(mine, (left) => left.length === 0, MINUTE)).toEqual([]);
+    expect(await until(mine, (left) => left.length === 0, 3 * MINUTE)).toEqual([]);
   }, 30 * MINUTE);
 });
