@@ -6,19 +6,22 @@ import routes from "../src/gateway/http-routes.json" with { type: "json" };
 import { METHODS } from "../src/gateway/rpc.ts";
 import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
 import { approve, link, postJson, register } from "./fixtures/link.ts";
-import { startHarness, type Harness, type Member } from "./harness.ts";
+import { startRelay, type FakeRelay } from "./fixtures/relay.ts";
+import { startHarness, until, type Harness, type Member } from "./harness.ts";
 import { RawRpc, failureTag } from "./rpc.ts";
 import { attach, decodes, launchPayload, openRpc, pair, readyEnvironment, ticket } from "./t3.ts";
 
 const fixtures = payloads as Record<string, unknown>;
 
 let harness: Harness;
+let relay: FakeRelay;
 let alice: Member;
 let token: string;
 let rpc: RawRpc;
 
 beforeAll(async () => {
-  harness = await startHarness();
+  relay = startRelay();
+  harness = await startHarness({ T3CLOUD_T3_CONNECT_URL: relay.url });
   alice = await harness.signUp("alice@example.com");
   token = (await pair(harness, alice)).token;
   rpc = await openRpc(harness, token);
@@ -27,6 +30,7 @@ beforeAll(async () => {
 afterAll(async () => {
   rpc?.close();
   await harness?.close();
+  relay?.stop();
 }, 60_000);
 
 describe("inventory", () => {
@@ -484,6 +488,80 @@ describe("threads", () => {
     const reply = await rpc.call("orchestration.launchThread", launchPayload(crypto.randomUUID()), 1, 30_000);
     expect(failureTag(reply)).toBe("EnvironmentAuthorizationError");
   });
+});
+
+describe("schedules", () => {
+  const save = (fields: Record<string, unknown>) => rpc.call("scheduledTasks.upsert", {
+    ...(fixtures["scheduledTasks.upsert"] as Record<string, unknown>), modelSelection: { instanceId: "codex", model: "gpt-5" }, title: "nightly", prompt: "check the build", ...fields,
+  });
+
+  test("a window saves, turns off, runs and deletes a schedule, and the others see it", async () => {
+    const environment = await readyEnvironment(alice, "scheduled", { providers: ["codex"] });
+    const watching = rpc.call("scheduledTasks.subscribe", {}, 2);
+    const saved = await save({ projectId: environment.id, enabled: true, threadMode: "continue" });
+    decodes("scheduledTasks.upsert", saved.exit!.value);
+    const { id } = (saved.exit!.value as { task: { id: string } }).task;
+    const [empty, listed] = (await watching).chunks as { tasks: unknown[]; timeZone: string }[];
+    decodes("scheduledTasks.subscribe", listed);
+    expect(empty!.tasks).toEqual([]);
+    expect(listed).toMatchObject({ tasks: [{ id, title: "nightly", enabled: true }], timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    const off = await rpc.call("scheduledTasks.setEnabled", { id, enabled: false });
+    expect(off.exit!.value).toMatchObject({ task: { enabled: false, nextRunAt: null } });
+
+    const ran = await rpc.call("scheduledTasks.runNow", { id }, 1, 60_000);
+    decodes("scheduledTasks.runNow", ran.exit!.value);
+    const { threadId, runCount } = (ran.exit!.value as { task: { threadId: string; runCount: number } }).task;
+    expect({ threadId: typeof threadId, runCount }).toEqual({ threadId: "string", runCount: 1 });
+    const client = await harness.t3cloud.fleet.clientFor(threadId);
+    const sent = await Effect.runPromise(client["orchestration.getThreadProjection"]!({ threadId, fields: ["messages"] }) as Effect.Effect<{ messages: unknown[] }>);
+    expect(sent.messages).toMatchObject([{ text: "check the build", scheduledTaskId: id, role: "user" }]);
+    const shell = await rpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 1);
+    expect((shell.chunks[0] as { snapshot: { threads: unknown[] } }).snapshot.threads).toContainEqual(expect.objectContaining({ id: threadId, title: "nightly" }));
+
+    const listedTask = async () => ((await rpc.call("scheduledTasks.subscribe", {})).chunks[0] as { tasks: { lastRunInProgress?: boolean }[] }).tasks[0]!;
+    await until(listedTask, (task) => !task.lastRunInProgress, 60_000);
+    const again = await rpc.call("scheduledTasks.runNow", { id }, 1, 60_000);
+    expect(again.exit!.value).toMatchObject({ task: { threadId, runCount: 2 } });
+    expect((await rpc.call("scheduledTasks.delete", { id })).exit!.value).toEqual({ id });
+    expect(((await rpc.call("scheduledTasks.subscribe", {})).chunks[0] as { tasks: unknown[] }).tasks).toEqual([]);
+  }, 120_000);
+
+  test("webhooks, commands before a run and providers the environment lacks are refused with a reason", async () => {
+    const { projectId } = (await rpc.call("projects.ensureScratch", {})).exit!.value as { projectId: string };
+    for (const [fields, message] of [
+      [{ schedule: { type: "webhook" } }, "webhook"],
+      [{ gateScript: "true" }, "command before"],
+      [{ modelSelection: { instanceId: "nobody", model: "x" } }, "does not offer"],
+    ] as const) {
+      const reply = await save({ projectId, ...fields });
+      expect(failureTag(reply)).toBe("ScheduledTaskError");
+      expect(reply.exit!.cause![0]!.error!.message).toContain(message);
+    }
+  });
+});
+
+describe("phone notifications", () => {
+  test("a run that ends in a real sandbox reaches the phone of the person who asked for it", async () => {
+    const { notifications } = harness.t3cloud;
+    const environment = await readyEnvironment(alice, "notified", { providers: ["codex"] });
+    const asked = await alice.client.call(Ops.notificationsTurnOn, { email: "alice@t3.example" });
+    expect(asked).toMatchObject({ status: "asking", code: relay.codeOf(relay.latest()) });
+    relay.approve(relay.latest(), "alice-t3");
+    await notifications.checkRequests();
+    expect(await alice.client.call(Ops.notificationsGet, {})).toMatchObject({ status: "on", sentTo: "a***@t3.example", code: null });
+
+    const threadId = crypto.randomUUID();
+    const launched = await rpc.call("orchestration.launchThread", {
+      ...launchPayload(environment.id, threadId), title: "Fix the login", initialMessage: { text: "words only for the agent", attachments: [] },
+    }, 1, 60_000);
+    expect(launched.exit?._tag).toBe("Success");
+    await until(async () => relay.delivered.length, (count) => count > 0, 60_000);
+    expect(relay.delivered).toMatchObject([{ account: "alice-t3", threadId, state: { phase: "failed", threadTitle: "Fix the login", projectTitle: "notified", modelTitle: "gpt-5" } }]);
+    expect(JSON.stringify(relay.delivered)).not.toContain("words only");
+    expect(await alice.client.call(Ops.notificationsTest, {}).catch((error: Error) => error.message)).toEqual({ phones: 1 });
+    await alice.client.call(Ops.notificationsTurnOff, {});
+    expect(await alice.client.call(Ops.notificationsGet, {})).toMatchObject({ status: "off", sentTo: null });
+  }, 120_000);
 });
 
 describe("attachments", () => {

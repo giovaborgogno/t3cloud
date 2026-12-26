@@ -26,6 +26,9 @@ export const purpose = {
   sandboxToken: (sandboxId: string) => `sandbox-token:${sandboxId}`,
   t3Settings: (owner: AccountOwner) => JSON.stringify(["t3-settings", owner.organizationId, owner.userId]),
   mcpGrant: (owner: AccountOwner, key: string) => JSON.stringify(["mcp", owner.organizationId, owner.userId, key]),
+  scheduledTask: (owner: AccountOwner, id: string) => JSON.stringify(["scheduled-task", owner.organizationId, owner.userId, id]),
+  phoneLink: (owner: AccountOwner) => JSON.stringify(["phone-link", owner.organizationId, owner.userId]),
+  phoneNotice: (threadId: string) => `phone-notice:${threadId}`,
   githubAccount: (owner: AccountOwner) => JSON.stringify(["github", owner.organizationId, owner.userId]),
   providerAccount: (owner: AccountOwner, provider: string) => JSON.stringify([owner.organizationId, owner.userId, provider]),
 };

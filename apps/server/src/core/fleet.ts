@@ -251,6 +251,11 @@ class SnapshotGone extends Error {}
 const startFailed = (error: unknown) =>
   new T3CloudError("provider_error", `Starting the thread's sandbox failed: ${errorText(error)}`);
 
+export interface ThreadShellUpdate extends Owner {
+  readonly threadId: string;
+  readonly shell: Record<string, unknown>;
+}
+
 export class Fleet {
   private readonly awake = new Map<string, Awake>();
   private readonly warm = new Map<string, Warm>();
@@ -267,6 +272,13 @@ export class Fleet {
   onThreadGone(listener: (threadId: string) => void) {
     this.goneListeners.add(listener);
     return () => this.goneListeners.delete(listener);
+  }
+
+  private readonly shellListeners = new Set<(update: ThreadShellUpdate) => void>();
+
+  onThreadShell(listener: (update: ThreadShellUpdate) => void) {
+    this.shellListeners.add(listener);
+    return () => this.shellListeners.delete(listener);
   }
 
   readonly providers: PersonalProviders;
@@ -1523,6 +1535,8 @@ export class Fleet {
         location: "active",
         thread,
       });
+    for (const hear of this.shellListeners)
+      hear({ organizationId: awake.thread.organizationId, userId: awake.thread.ownerUserId, threadId: awake.threadId, shell: thread });
   }
 
   private async saveConversation(awake: Awake) {

@@ -7,12 +7,14 @@ import {
   BuildSummary,
   Connection,
   Credential,
+  Email,
   Environment,
   EnvironmentSummary,
   Id,
   Name,
   Network,
   Ok,
+  PhoneNotifications,
   ProviderKind,
   RepositoryInput,
   Resources,
@@ -537,6 +539,60 @@ export const repositoriesAvailable = operation({
   mcp: { readOnly: true },
 });
 
+export const notificationsGet = operation({
+  id: "notifications.get",
+  summary: "Show your phone notifications",
+  description:
+    "Returns whether your phone gets a notification when one of your threads finishes, fails or needs you. While t3cloud waits for you to add it in T3 Code, it also returns the code to compare.",
+  method: "GET",
+  path: "/notifications",
+  input: Schema.Struct({}),
+  output: PhoneNotifications,
+  permission: "organization:read",
+  cli: {},
+  mcp: false,
+});
+
+export const notificationsTurnOn = operation({
+  id: "notifications.turnOn",
+  summary: "Turn on phone notifications",
+  description:
+    "Asks T3 Connect to let t3cloud notify the phones of the T3 account with this email. Approve it in T3 Code if it shows the same code. T3 Connect gets the thread's title, state and model and the environment's name, never your messages, and cannot reach t3cloud.",
+  method: "POST",
+  path: "/notifications",
+  input: Schema.Struct({ email: Email }),
+  output: PhoneNotifications,
+  permission: "organization:read",
+  cli: { args: ["email"] },
+  mcp: false,
+});
+
+export const notificationsTurnOff = operation({
+  id: "notifications.turnOff",
+  summary: "Turn off phone notifications",
+  description: "Stops notifications and deletes t3cloud's access to T3 Connect. The machine stays listed in T3 Connect until you remove it there.",
+  method: "DELETE",
+  path: "/notifications",
+  input: Schema.Struct({}),
+  output: Ok,
+  permission: "organization:read",
+  cli: {},
+  mcp: false,
+});
+
+export const notificationsTest = operation({
+  id: "notifications.test",
+  summary: "Send a test notification to your phone",
+  description: "Sends one notification and returns how many phones T3 Connect sent it to.",
+  method: "POST",
+  path: "/notifications/test",
+  input: Schema.Struct({}),
+  output: Schema.Struct({ phones: Schema.Int }),
+  permission: "organization:read",
+  cli: {},
+  mcp: false,
+});
+
 export const operations = [
   accountGet,
   accountSetSandboxKey,
@@ -571,6 +627,10 @@ export const operations = [
   githubStatus,
   githubAuth,
   repositoriesAvailable,
+  notificationsGet,
+  notificationsTurnOn,
+  notificationsTurnOff,
+  notificationsTest,
 ] as const;
 
 export type AnyOperation = (typeof operations)[number];

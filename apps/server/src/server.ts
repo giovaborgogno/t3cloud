@@ -15,6 +15,7 @@ import { migrateDatabase, openDatabase } from "@t3cloud/db";
 import { ProjectClones } from "./core/clones.ts";
 import { Fleet } from "./core/fleet.ts";
 import { Keys } from "./core/keys.ts";
+import { PhoneNotifications } from "./core/notifications.ts";
 import { Approvals } from "./core/approvals.ts";
 import type { Services } from "./core/services.ts";
 import { ShellHub } from "./core/shell.ts";
@@ -42,6 +43,7 @@ export interface T3Cloud {
   readonly fleet: Fleet;
   readonly usecases: UseCases;
   readonly gateway: Gateway;
+  readonly notifications: PhoneNotifications;
   readonly t3: T3Http;
   readonly handlers: Handlers;
   readonly mcp: McpServer;
@@ -91,12 +93,15 @@ export async function createT3Cloud(config: Config, modelOrigins?: ModelOrigins)
   const auth = makeAuth(config, db, { onUserCreated: (user) => usecases.provisionOrganization(user).then(() => undefined) });
   const approvals = new Approvals();
   const gateway = new Gateway(services, fleet, new ProjectClones(services, fleet, usecases), new Forge(services, fleet), approvals);
-  const handlers = makeHandlers(services, auth, usecases, new AgentSetup(services, fleet, usecases, gateway));
+  const notifications = new PhoneNotifications(services, fleet);
+  const handlers = makeHandlers(services, auth, usecases, new AgentSetup(services, fleet, usecases, gateway), notifications);
   const mcp = new McpServer(services, auth, fleet, approvals, handlers, new AgentOAuth(services, auth));
   const links = new LinkServer(services, fleet, gateway, (id) => t3.closeConnection(id));
   const t3 = new T3Http(services, fleet, gateway, links);
   usecases.onConnectionRevoked = (id) => t3.closeConnection(id);
+  await Promise.all([gateway.schedules.load(), notifications.load()]);
   await fleet.boot();
+  await Promise.all([gateway.schedules.start(), notifications.start()]);
   void usecases.buildAfterRestart().catch((error) => console.error("[t3cloud] could not check the builds after a restart", error));
 
   return {
@@ -106,11 +111,14 @@ export async function createT3Cloud(config: Config, modelOrigins?: ModelOrigins)
     fleet,
     usecases,
     gateway,
+    notifications,
     t3,
     handlers,
     mcp,
     models: new ModelRelay(services, modelOrigins),
     stop: async () => {
+      gateway.schedules.stop();
+      await notifications.stop();
       await links.stop();
       await gateway.attachments.stop();
       await fleet.stop();
