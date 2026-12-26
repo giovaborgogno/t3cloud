@@ -1,0 +1,47 @@
+name: T3 Code nightly
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: t3-nightly
+
+jobs:
+  update:
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.fork == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BRANCH: t3-nightly
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+      - id: bump
+        run: bun scripts/t3-bump.ts --summary "$RUNNER_TEMP/summary.md"
+      - name: Open or update the pull request
+        if: steps.bump.outputs.version
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          title="Update T3 Code to $VERSION"
+          if git fetch -q --depth 1 origin "$BRANCH" && [ "$(git show FETCH_HEAD:T3_PIN)" = "$(cat T3_PIN)" ]; then
+            echo "$BRANCH already has $VERSION"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add --all
+          git commit -qm "$title"
+          git push --force origin "$BRANCH"
+          open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then gh pr edit "$open" --title "$title" --body-file "$RUNNER_TEMP/summary.md"
+          else gh pr create --base "$GITHUB_REF_NAME" --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/summary.md"; fi
+          gh workflow run ci.yml --ref "$BRANCH"
