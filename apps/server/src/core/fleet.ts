@@ -19,6 +19,7 @@ import { SANDBOX_USER } from "../sandbox/sdk/user.ts";
 import { shellQuote } from "../sandbox/shell-quote.ts";
 import { askT3, connectUpstream, untilT3Answers, type T3Client, type Upstream } from "../sandbox/upstream.ts";
 import { purpose } from "../vault/vault.ts";
+import { Conversations } from "./conversations.ts";
 import { fastForwardCommand, fetchCommand, followsABranch, movedForward } from "./fresh-code.ts";
 import { GitHub, type GitHubBinding } from "./github.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
@@ -36,7 +37,7 @@ import { T3Settings, changesMcpServers, sandboxSettings } from "./t3settings.ts"
 
 const SET_A_KEY = "Set one in Settings (or with `t3cloud account set-sandbox-key`).";
 export const MISSING_SANDBOX_KEY = `This organization has no sandbox provider key. ${SET_A_KEY}`;
-const GONE = "The thread's sandbox is gone, and its history with it.";
+const GONE = "The thread's sandbox is gone. You can still read its conversation, but not continue it.";
 const hostName = (host: SandboxHost) => (host === "local" ? "local" : SANDBOX_PROVIDERS[host].name);
 const inAnotherAccount = (host: SandboxHost) =>
   `The current ${hostName(host)} API key does not reach this thread's sandbox, which was made with another key. Set a key of that ${hostName(host)} account to open the thread again.`;
@@ -60,6 +61,7 @@ const WARM_PROBE = "5 seconds";
 const REACH_SECONDS = 2;
 const FETCH_MS = 45_000;
 const LISTED_WITHIN_MS = 10_000;
+const SAVE_WHILE_WORKING_MS = 5 * 60_000;
 const REBUILD_AFTER_MS = 24 * 60 * 60_000;
 const THREAD_ID = /^(?!thread-import-)[A-Za-z0-9_-]{1,80}$/;
 const IMPORTED_THREAD_ID = /^thread:import:[0-9a-f]{32}$/;
@@ -124,6 +126,8 @@ interface Warm {
 
 const keepsProcessesAsleep = (host: SandboxHost) => host !== "local" && SANDBOX_PROVIDERS[host].sleep === "memory";
 
+const isLater = (time: string, than: unknown) => typeof than !== "string" || Date.parse(time) > Date.parse(than);
+
 const warmKey = ({ organizationId, userId }: Owner) => JSON.stringify([organizationId, userId]);
 
 interface Awake extends Connected {
@@ -136,6 +140,9 @@ interface Awake extends Connected {
   shell: Record<string, unknown> | null;
   stored: string | null;
   readonly listed: PromiseWithResolvers<void>;
+  unsaved: boolean;
+  saving: Promise<void> | null;
+  lastSave: number;
 }
 
 const AS_SANDBOX_USER_HOME = `if [ "$(id -u)" = 0 ] && id ${SANDBOX_USER} >/dev/null 2>&1; then export HOME=/home/${SANDBOX_USER}; fi;`;
@@ -261,6 +268,7 @@ export class Fleet {
   readonly providers: PersonalProviders;
   readonly github: GitHub;
   readonly settings: T3Settings;
+  readonly conversations: Conversations;
   readonly mcp: McpSignIns;
 
   constructor(
@@ -268,6 +276,7 @@ export class Fleet {
     readonly shells: ShellHub,
   ) {
     this.settings = new T3Settings(svc);
+    this.conversations = new Conversations(svc);
     this.mcp = new McpSignIns(svc, (owner) => void this.refreshMcp(owner));
     this.github = new GitHub(svc, (owner) => this.refreshGitHub(owner));
     this.providers = new PersonalProviders(svc, async (owner, accountsChanged) => {
@@ -1408,6 +1417,9 @@ export class Fleet {
       shell: connected.thread.shell,
       stored: null,
       listed: Promise.withResolvers(),
+      unsaved: true,
+      saving: null,
+      lastSave: Date.now(),
     };
     if (awake.shell) awake.listed.resolve();
     this.awake.set(threadId, awake);
@@ -1438,7 +1450,8 @@ export class Fleet {
     let thread: Record<string, unknown> | undefined;
     if (item.kind === "snapshot") {
       const snapshot = item.snapshot as { threads: Record<string, unknown>[] };
-      thread = snapshot.threads.find((candidate) => own(candidate));
+      const listed = snapshot.threads.find((candidate) => own(candidate));
+      thread = listed && this.withVisitWhileAsleep(awake, listed);
     } else if (item.kind === "thread.updated" && own(item.thread as Record<string, unknown>)) {
       thread = item.thread as Record<string, unknown>;
     } else if (item.kind === "thread.patched" && item.threadId === awake.threadId) {
@@ -1447,7 +1460,9 @@ export class Fleet {
     } else return;
     if (!thread) return;
     awake.lastActivity = Date.now();
+    const finished = awake.activeRun && !thread.activeRunId;
     awake.activeRun = Boolean(thread.activeRunId);
+    awake.unsaved = true;
     awake.backgroundWork = waitsForBackgroundWork(thread);
     const keepsProcesses = keepsProcessesAsleep(awake.placement.sandboxProvider);
     awake.waitsForPerson = keepsProcesses && waitsForPerson(thread);
@@ -1466,6 +1481,7 @@ export class Fleet {
       awake.stored = stored;
       awake.listed.resolve();
     }
+    if (finished) void this.saveConversation(awake);
     if (archived)
       this.shells.publish(awake.thread.organizationId, {
         kind: "thread.removed",
@@ -1478,6 +1494,45 @@ export class Fleet {
         location: "active",
         thread,
       });
+  }
+
+  private async saveConversation(awake: Awake) {
+    while (awake.saving) await awake.saving;
+    if (!awake.unsaved) return;
+    awake.unsaved = false;
+    awake.lastSave = Date.now();
+    awake.saving = this.conversations.save(awake).then((saved) => {
+      awake.saving = null;
+      if (!saved) awake.unsaved = true;
+    });
+    await awake.saving;
+  }
+
+  private withVisitWhileAsleep({ threadId, thread, upstream }: Awake, shell: Record<string, unknown>) {
+    const visitedAt = thread.shell?.lastVisitedAt;
+    if (typeof visitedAt !== "string" || !isLater(visitedAt, shell.lastVisitedAt)) return shell;
+    const visit = { type: "thread.visit", commandId: crypto.randomUUID(), threadId, visitedAt };
+    void Effect.runPromise(upstream.client["orchestration.dispatchCommand"]!(visit) as Effect.Effect<unknown, unknown>).catch((error) =>
+      console.error("[t3cloud] could not record that a thread was read while it slept", error),
+    );
+    return { ...shell, lastVisitedAt: visitedAt };
+  }
+
+  async visitAsleep(threadId: string, visitedAt: string) {
+    const [row] = await this.svc.db.select().from(schema.thread).where(eq(schema.thread.id, threadId));
+    const seen = row?.shell?.lastVisitedAt;
+    if (!row?.shell || !isLater(visitedAt, seen)) return;
+    const shell = { ...row.shell, lastVisitedAt: visitedAt };
+    await this.svc.db.update(schema.thread).set({ shell }).where(eq(schema.thread.id, threadId));
+    const cipher = await this.svc.keys.cipher(row.organizationId);
+    const title = row.title ? cipher.open(row.title, purpose.threadTitle(threadId)) : "New thread";
+    if (!row.archived)
+      this.shells.publish(row.organizationId, { kind: "thread.updated", location: "active", thread: { ...shell, id: threadId, title } });
+  }
+
+  async isGone(threadId: string) {
+    const [row] = await this.svc.db.select({ state: schema.sandbox.state }).from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
+    return !row || row.state === "gone" || row.state === "deleting";
   }
 
   async whenListed(threadId: string) {
@@ -1617,7 +1672,9 @@ export class Fleet {
 
   sleep(threadId: string, onlyIfLeft = false) {
     return this.serialize(threadId, async () => {
-      if (onlyIfLeft && this.awake.has(threadId)) return;
+      const awake = this.awake.get(threadId);
+      if (onlyIfLeft && awake) return;
+      if (awake) await this.saveConversation(awake);
       await this.detach(threadId);
       const [row] = await this.svc.db.select().from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
       if (!row?.providerRef || row.state === "gone" || row.state === "deleting") return;
@@ -1683,6 +1740,7 @@ export class Fleet {
         await this.sleep(awake.threadId).catch((error) => console.error("[t3cloud] sleep failed", error));
         return;
       }
+      if (awake.activeRun && now - awake.lastSave > SAVE_WHILE_WORKING_MS) void this.saveConversation(awake);
       if (now - awake.lastKeepAlive > KEEP_ALIVE_MS) {
         awake.lastKeepAlive = now;
         const account = await accountOf(row);

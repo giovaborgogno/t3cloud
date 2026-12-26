@@ -323,7 +323,8 @@
   "orchestration.getThreadProjection": {
     "key": "thread",
     "policy": "thread",
-    "stream": false
+    "stream": false,
+    "whileAsleep": "saved"
   },
   "orchestration.getThreadTitles": {
     "key": "global",
@@ -383,7 +384,8 @@
   "orchestration.subscribePromptSuggestion": {
     "key": "thread",
     "policy": "thread",
-    "stream": true
+    "stream": true,
+    "whileAsleep": "wait"
   },
   "orchestration.subscribeShell": {
     "key": "global",
@@ -393,7 +395,8 @@
   "orchestration.subscribeThread": {
     "key": "thread",
     "policy": "thread",
-    "stream": true
+    "stream": true,
+    "whileAsleep": "saved"
   },
   "peerLinks.answerRequest": {
     "key": "thread",
@@ -469,7 +472,14 @@
   "preview.list": {
     "key": "thread",
     "policy": "thread",
-    "stream": false
+    "stream": false,
+    "whileAsleep": {
+      "answer": {
+        "sessions": [],
+        "serverEpoch": "asleep",
+        "revision": 0
+      }
+    }
   },
   "preview.open": {
     "key": "thread",
@@ -857,7 +867,8 @@
     "beforeThread": true,
     "key": "path",
     "policy": "path",
-    "stream": false
+    "stream": false,
+    "whileAsleep": "remembered"
   },
   "scheduledTasks.delete": {
     "key": "global",
@@ -1259,7 +1270,8 @@
   "subscribeHtmlPreviewTheme": {
     "key": "thread",
     "policy": "thread",
-    "stream": true
+    "stream": true,
+    "whileAsleep": "wait"
   },
   "subscribePreviewEvents": {
     "items": [],
@@ -1317,7 +1329,8 @@
   "subscribeWorktreeSetup": {
     "key": "thread",
     "policy": "thread",
-    "stream": true
+    "stream": true,
+    "whileAsleep": "wait"
   },
   "terminal.attach": {
     "key": "thread",

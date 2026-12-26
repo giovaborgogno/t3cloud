@@ -307,6 +307,31 @@ describe("T3 keeps organizations apart", () => {
     }
   });
 
+  test("Bob cannot read Alice's conversation while her thread sleeps, or mark it as read", async () => {
+    await alice.client.call(Ops.threadsSleep, { id: aliceThread });
+    const [{ shell: before }] = await harness.t3cloud.services.db.$client`select shell from thread where id = ${aliceThread}`;
+    const visit = { type: "thread.visit", commandId: crypto.randomUUID(), threadId: aliceThread, visitedAt: new Date(Date.now() + 60_000).toISOString() };
+    for (const [tag, payload] of [
+      ["orchestration.subscribeThread", { threadId: aliceThread, requestCompletionMarker: true, acceptBoundedSnapshot: true }],
+      ["orchestration.getThreadProjection", { threadId: aliceThread }],
+      ["orchestration.dispatchCommand", visit],
+      ["preview.list", { threadId: aliceThread }],
+      ["subscribeWorktreeSetup", { threadId: aliceThread }],
+      ["server.refreshProviders", { cwd: aliceWorktree }],
+    ] as const)
+      expect({ tag, failure: failureTag(await bobRpc.call(tag, payload)) }).toEqual({ tag, failure: "EnvironmentAuthorizationError" });
+    const token = (await pair(harness, bob)).token;
+    for (const suffix of ["", "/bounded", "/transcript"]) {
+      const response = await fetch(`${harness.url}/api/orchestration/threads/${aliceThread}${suffix}`, {
+        headers: { authorization: `Bearer ${token}`, "x-t3-orchestration-protocol": "2" },
+      });
+      expect({ suffix, status: response.status }).toEqual({ suffix, status: 404 });
+    }
+    const [{ shell: after }] = await harness.t3cloud.services.db.$client`select shell from thread where id = ${aliceThread}`;
+    expect(after).toEqual(before);
+    expect((await alice.client.call(Ops.threadsGet, { id: aliceThread })).sandbox?.state).toBe("asleep");
+  }, 60_000);
+
   test("Alice's shell events never reach Bob", async () => {
     const bobShell = bobRpc.call("orchestration.subscribeShell", fixtures["orchestration.subscribeShell"], 3, 4000).catch(() => null);
     harness.t3cloud.fleet.shells.publish(aliceOrganization, {

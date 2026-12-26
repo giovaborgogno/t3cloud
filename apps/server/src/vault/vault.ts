@@ -22,6 +22,7 @@ export const purpose = {
   credential: (name: string) => `credential:${name}`,
   variable: (environmentId: string, name: string) => `variable:${environmentId}:${name}`,
   threadTitle: (threadId: string) => `thread-title:${threadId}`,
+  conversation: (threadId: string, part: "recent" | "complete") => `conversation:${part}:${threadId}`,
   sandboxToken: (sandboxId: string) => `sandbox-token:${sandboxId}`,
   t3Settings: (owner: AccountOwner) => JSON.stringify(["t3-settings", owner.organizationId, owner.userId]),
   mcpGrant: (owner: AccountOwner, key: string) => JSON.stringify(["mcp", owner.organizationId, owner.userId, key]),
@@ -48,16 +49,22 @@ export class OrganizationCipher {
     private readonly organizationId: string,
   ) {}
 
+  sealBytes(plain: Buffer, purpose: string) {
+    return seal(this.key, plain, `${this.organizationId}:${purpose}`);
+  }
+
+  openBytes(sealed: Buffer, purpose: string) {
+    return open(this.key, sealed, `${this.organizationId}:${purpose}`);
+  }
+
   seal(plain: string, purpose: string) {
-    const context = `${this.organizationId}:${purpose}`;
-    return `${VERSION}.${seal(this.key, Buffer.from(plain), context).toString("base64")}`;
+    return `${VERSION}.${this.sealBytes(Buffer.from(plain), purpose).toString("base64")}`;
   }
 
   open(sealed: string, purpose: string) {
     const [version, body] = sealed.split(".");
     if (version !== VERSION || !body) throw new Error("unreadable sealed value");
-    const context = `${this.organizationId}:${purpose}`;
-    return open(this.key, Buffer.from(body, "base64"), context).toString();
+    return this.openBytes(Buffer.from(body, "base64"), purpose).toString();
   }
 }
 
