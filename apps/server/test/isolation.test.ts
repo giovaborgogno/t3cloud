@@ -75,7 +75,7 @@ describe("each sign-up gets its own organization", () => {
     const start = await alice.client.call(Ops.githubAuth, { action: "register" });
     const state = new URL(start.url!).searchParams.get("state")!;
     await refused(bob.client.call(Ops.githubAuth, { action: "complete", state, code: "not-a-code" }), ["invalid_input"]);
-    expect(await bob.client.call(Ops.githubStatus, {})).toEqual({ app: null, login: null, manageUrl: null, visibility: "private" });
+    expect(await bob.client.call(Ops.githubStatus, {})).toEqual({ app: null, login: null, manageUrl: null, visibility: "public" });
     await refused(bob.client.call(Ops.githubAuth, { action: "identify" }));
     expect(await bob.client.call(Ops.repositoriesAvailable, {})).toEqual([]);
   });

@@ -56,7 +56,7 @@ function readT3ConnectUrl(value: string | undefined) {
 
 export function readConfig(env: Record<string, string | undefined> = process.env): Config {
   const port = Number(env.PORT ?? 8787);
-  const githubAppVisibility = env.T3CLOUD_GITHUB_APP_VISIBILITY?.trim() || "private";
+  const githubAppVisibility = env.T3CLOUD_GITHUB_APP_VISIBILITY?.trim() || "public";
   if (githubAppVisibility !== "public" && githubAppVisibility !== "private")
     throw new Error("T3CLOUD_GITHUB_APP_VISIBILITY must be private or public.");
   const [appClientId, appClientSecret, appPrivateKey] = [

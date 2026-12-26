@@ -34,7 +34,7 @@ saved credentials, conversations or other encrypted data.
 
 | Variable | Value |
 | --- | --- |
-| `T3CLOUD_GITHUB_APP_VISIBILITY` | `private` by default. Set to `public` to allow installations on other accounts. |
+| `T3CLOUD_GITHUB_APP_VISIBILITY` | `public` by default, so one app covers your personal account and your organizations. Set to `private` to allow installation only on [the account that owns the app](environments.md#app-registration). |
 | `T3CLOUD_GITHUB_APP_CLIENT_ID`, `T3CLOUD_GITHUB_APP_CLIENT_SECRET`, `T3CLOUD_GITHUB_APP_PRIVATE_KEY` | Set all three to [share a GitHub App](railway.md#optional-one-github-app-for-everyone). The PEM key accepts literal `\n` for line breaks. |
 
 ## Reset a password

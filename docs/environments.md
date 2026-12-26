@@ -255,16 +255,17 @@ Uninstall the app on GitHub to end its access to the repositories.
 By default, each user registers a GitHub App. The server can also use a
 [shared app](railway.md#optional-one-github-app-for-everyone).
 `T3CLOUD_GITHUB_APP_VISIBILITY` controls new registrations. Existing connections
-keep their setting until you disconnect.
+keep their setting until you disconnect. To move from a private app to a public
+one, disconnect, connect again and delete the old app on GitHub.
 
 | Visibility | Where you can install the app |
 | --- | --- |
-| `private` (default) | Only on the account that owns it. Registration uses your personal account. To register under an organization, start in **Credentials → GitHub → Advanced**. |
-| `public` | Choose a personal account or organization on GitHub at installation. Other users can see the app’s homepage URL and install it. |
+| `public` (default) | Choose a personal account or organization on GitHub at installation. Other users can see the app’s homepage URL and install it, but that gives them no access to your repositories. |
+| `private` | Only on the account that owns it. Registration uses your personal account. To register under an organization, start in **Credentials → GitHub → Advanced**. |
 
-For a public app, use **Add another GitHub account** in the repository picker for
-additional installations. t3cloud lists only installations and repositories your
-GitHub account can access.
+With a public app, choose **Add another account or organization** in the repository
+picker to install it on each account you need. t3cloud lists only installations and
+repositories your GitHub account can access.
 
 New GitHub Apps that t3cloud registers request read and write access to
 Contents, Pull requests, Issues, Actions and Workflows. They request read

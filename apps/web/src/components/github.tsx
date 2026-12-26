@@ -106,7 +106,7 @@ export function GitHubButton({ onSelect, dirty = false }: { onSelect?: (name: st
             <Button pending={pending} onClick={() => begin({ action: "identify" })}>Authorize GitHub account</Button>}
           {account.login && repos.isSuccess && (!repos.data.length || account.visibility === "public") &&
             <Button disabled={pending} onClick={() => begin({ action: "install" })}>
-              {repos.data?.length ? "Add another GitHub account" : "Install GitHub App"} <ArrowUpRight />
+              {repos.data?.length ? "Add another account or organization" : "Install GitHub App"} <ArrowUpRight />
             </Button>}
           {account.manageUrl && <a className="text-center text-[13px] text-muted-foreground hover:text-foreground" href={account.manageUrl} target="_blank" rel="noreferrer">Manage access on GitHub ↗</a>}
         </div>
@@ -121,7 +121,7 @@ export function GitHubAccount() {
   const disconnect = useOpMutation(githubAuth, { invalidates: [githubStatus, repositoriesAvailable] });
   const account = status.data;
   const description = account?.login ? "Connected as @" + account.login
-    : account?.visibility === "public" ? "This deployment's GitHub App is public. Choose accounts and repositories on GitHub."
+    : account?.visibility === "public" ? "Choose your accounts, organizations and repositories on GitHub."
     : "Open pull requests and check Actions from your threads.";
   return (
     <Card>

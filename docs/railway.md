@@ -68,7 +68,7 @@ Generate a client secret and a private key, then set these variables on the `t3c
 | `T3CLOUD_GITHUB_APP_CLIENT_ID` | The GitHub App client ID |
 | `T3CLOUD_GITHUB_APP_CLIENT_SECRET` | The GitHub App client secret |
 | `T3CLOUD_GITHUB_APP_PRIVATE_KEY` | The private key PEM; `\n` escapes are accepted |
-| `T3CLOUD_GITHUB_APP_VISIBILITY` | `public` when the app installs on any account |
+| `T3CLOUD_GITHUB_APP_VISIBILITY` | Leave unset when the app installs on any account. Set to `private` if it installs only on its owner’s account |
 
 Each person still authorizes their own GitHub account and installs the app on their own
 repositories. t3cloud stores each user’s connection and tokens. The app’s secret and key stay in Railway.
