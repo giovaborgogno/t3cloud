@@ -57,6 +57,7 @@ export async function startHarness(overrides: Record<string, string> = {}, model
     T3CLOUD_MASTER_KEY: "test-master-key-that-is-long-enough-0123456789",
     T3CLOUD_DEV_LOGIN: "1",
     T3CLOUD_SANDBOX: "local",
+    T3CLOUD_T3_CONNECT_URL: "http://127.0.0.1:9",
     T3CLOUD_LOCAL_SANDBOX_DIR: sandboxes,
     ...overrides,
   });

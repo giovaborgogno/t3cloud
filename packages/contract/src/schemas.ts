@@ -240,3 +240,16 @@ export const Account = Schema.Struct({
 });
 
 export const Ok = Schema.Struct({ ok: Schema.Literal(true) });
+
+export const Email = Schema.String.check(
+  Schema.isPattern(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, { message: "must be an email address" }),
+  Schema.isMaxLength(320, { message: "is at most 320 characters" }),
+);
+
+export const PhoneNotifications = Schema.Struct({
+  status: Schema.Literals(["off", "asking", "on", "failed"]),
+  sentTo: Schema.NullOr(Schema.String),
+  code: Schema.NullOr(Schema.String),
+  expiresAt: Schema.NullOr(Timestamp),
+  problem: Schema.NullOr(Schema.String),
+});

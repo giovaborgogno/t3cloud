@@ -12,6 +12,7 @@ import {
 import { Plus, TriangleAlert } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { ConnectButton } from "../components/connect.tsx";
+import { PhoneNotifications } from "../components/phone-notifications.tsx";
 import { accountQueries, SandboxProviderForm } from "../components/sandbox-provider.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Card, CardHeader, PageHeader } from "../components/ui/card.tsx";
@@ -36,6 +37,7 @@ export function SettingsPage() {
         <Agents />
         <ApiKeys />
         <Connections />
+        <PhoneNotifications />
       </div>
     </>
   );

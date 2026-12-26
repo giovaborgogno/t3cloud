@@ -18,7 +18,8 @@ import { AssetAttachmentNotFoundError, type AssetResource } from "@t3tools/contr
 import { assetThread, isPendingAttachment, wrapAssetUrl } from "./assets.ts";
 import { Attachments, type AnnouncedFile } from "./attachments.ts";
 import { defaultProject, projectIdFromPath, projectsOf, resolveProject } from "../core/projects.ts";
-import type { Services } from "../core/services.ts";
+import { ScheduledTasks } from "../core/schedules.ts";
+import type { Owner, Services } from "../core/services.ts";
 import type { ShellItem } from "../core/shell.ts";
 import { purpose } from "../vault/vault.ts";
 import { T3_AUTH } from "./http.ts";
@@ -170,6 +171,7 @@ export class Gateway {
   private readonly memberships = new WeakMap<object, { checked: number; ok: boolean }>();
   private readonly mcp: McpServers;
   readonly attachments: Attachments;
+  readonly schedules: ScheduledTasks;
   private readonly owners = new Map<string, ThreadOwnership & { checked: number }>();
 
   private seenKey(session: GatewaySession, method: string, payload: Record<string, unknown>) {
@@ -231,6 +233,13 @@ export class Gateway {
   ) {
     this.mcp = new McpServers(fleet);
     this.attachments = new Attachments(fleet);
+    const unattended = (owner: Owner): GatewaySession => ({ ...owner, connectionId: "schedule" });
+    this.schedules = new ScheduledTasks(svc, fleet, {
+      launch: (owner, payload) => this.launch(unattended(owner), payload),
+      dispatch: (owner, command) =>
+        Effect.runPromise(this.handle(unattended(owner), "orchestration.dispatchCommand", command) as Effect.Effect<unknown, unknown>),
+      refusal: (environmentId, payload) => this.providerRefusal(environmentId, payload),
+    });
     fleet.onThreadGone((threadId) => {
       this.forgetThread(threadId);
       approvals.forget(threadId);
@@ -655,7 +664,7 @@ export class Gateway {
             error instanceof Error && !("_tag" in error) ? toDenied(error) : error,
         });
       default:
-        return this.forge.answer(session, method, payload) ?? Effect.fail(denied(`t3cloud does not answer ${method}.`));
+        return this.schedules.answer(session, method, payload) ?? this.forge.answer(session, method, payload) ?? Effect.fail(denied(`t3cloud does not answer ${method}.`));
     }
   }
 

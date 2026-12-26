@@ -13,6 +13,8 @@
 | `E2B_API_KEY` or [another provider's variables](sandbox-providers.md#one-key-for-the-whole-deployment) | Fallback for organizations without a key when sign-up is closed. With open sign-up each user supplies a key. |
 | `T3CLOUD_PREWARM` | On by default. Set to `0` to stop [preparing a sandbox while someone writes](environments.md#how-a-thread-starts). |
 | `T3CLOUD_PERSONAL_PROVIDERS` | Set to `1` to enable [personal provider accounts](provider-sign-in.md). Off by default. |
+| `T3CLOUD_T3_CONNECT_URL` | The T3 Connect relay for [phone notifications](environments.md#phone-notifications). Defaults to `https://relay.t3.codes`, the one the T3 Code apps use. t3cloud contacts it only for people who turn notifications on. |
+| `TZ` | The time zone of [scheduled tasks](environments.md#scheduled-tasks), such as `Europe/Madrid`. Containers usually run in UTC. |
 
 Back up `T3CLOUD_MASTER_KEY` separately from Postgres. Without it, t3cloud can’t decrypt
 saved credentials or other encrypted data.

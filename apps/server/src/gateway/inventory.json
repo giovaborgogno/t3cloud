@@ -872,7 +872,7 @@
   },
   "scheduledTasks.delete": {
     "key": "global",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "scheduledTasks.getWebhookDelivery": {
@@ -895,28 +895,22 @@
   },
   "scheduledTasks.runNow": {
     "key": "global",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "scheduledTasks.setEnabled": {
     "key": "global",
-    "policy": "deny",
+    "policy": "native",
     "stream": false
   },
   "scheduledTasks.subscribe": {
-    "items": [
-      {
-        "tasks": []
-      }
-    ],
     "key": "global",
-    "open": true,
-    "policy": "static",
+    "policy": "native",
     "stream": true
   },
   "scheduledTasks.upsert": {
     "key": "thread",
-    "policy": "thread",
+    "policy": "native",
     "stream": false
   },
   "secrets.answerRequest": {
