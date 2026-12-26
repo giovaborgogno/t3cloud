@@ -1,6 +1,6 @@
 export const SANDBOX_PROVIDER_IDS = [
   "e2b", "daytona", "freestyle", "upstash", "vercel", "superserve", "tenki",
-  "agent37", "styne", "maritime", "instabox", "buddy", "docker",
+  "agent37", "styne", "maritime", "instabox", "buddy", "boat", "docker",
 ] as const;
 
 export type SandboxProviderId = (typeof SANDBOX_PROVIDER_IDS)[number];
@@ -238,6 +238,24 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     tested: false,
     price: listPrice("https://buddy.works/pricing", 0.0144, 0.0144, 0.00011),
     notes: ["The token needs the Sandboxes scope."],
+  },
+  boat: {
+    name: "Boat",
+    website: "https://boat.dev",
+    keyUrl: "https://boat.dev/dashboard?tab=api-keys",
+    credentials: [key("API key", "BOAT_API_KEY")],
+    ...fixed([2, 4, 51], [4, 8, 51], [8, 16, 111], [16, 32, 251]),
+    network: "open",
+    preview: "private",
+    sleep: "disk",
+    tested: false,
+    price: listPrice("https://docs.boat.dev/pricing.md", 0.009, 0),
+    notes: [
+      "New Boat accounts need the $100 plan or higher, because the smaller one can't save snapshots. 16 vCPUs need the $250 plan, and cost $0.20 an hour instead of the $0.144 t3cloud estimates.",
+      "The key needs the ci preset, and stops working after 30 days unless you give it a longer life.",
+      "Boat keeps the disk of a sleeping thread for at least 14 days, and may delete it after that.",
+      "What a setup script leaves in /tmp, /var/tmp, /var/cache or ~/.cache is not saved.",
+    ],
   },
   docker: {
     name: "Docker",

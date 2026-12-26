@@ -13,6 +13,7 @@ import { sandboxImage } from "../src/sandbox/image.ts";
 import { memoryImages } from "../src/sandbox/image-store.ts";
 import type { SandboxAccount } from "../src/sandbox/provider.ts";
 import { SANDBOX_ENTRIES, SDK_PROVIDERS } from "../src/sandbox/providers.ts";
+import { boatLimits, boatState } from "../src/sandbox/sdk/boat.ts";
 import { bridge, type SdkBinding } from "../src/sandbox/sdk/bridge.ts";
 import { SandboxError } from "../src/sandbox/sdk/errors.ts";
 import { instaboxLimits } from "../src/sandbox/sdk/instabox.ts";
@@ -236,6 +237,115 @@ describe("the provider registry", () => {
     const failed = await answering(answer("failed"), () => forking!.fork("m-1", {}).then(() => "copied", (error: Error) => error.message));
     expect(failed.result).toContain("the copy ended failed");
     expect(failed.sent.some((line) => line.startsWith("DELETE /v1/machines/m-2"))).toBe(true);
+  });
+
+  const boatMachine = (state: string, more: object = {}) => ({ sandbox: { id: "bx_1", state, createdAt: "2026-12-26T00:00:00Z", ...more } });
+  const calls = (sent: readonly string[]) => sent.map((call) => call.split(" ").slice(0, 2).join(" ").replace("/api/v1", ""));
+
+  test("Boat starts a thread from its snapshot, private, without the account's secrets, and with stops that keep databases whole", async () => {
+    const { sandboxes } = SDK_PROVIDERS.boat(dummy, 600_000);
+    const created: unknown[] = [];
+    await answering((_, __, body) => (created.push(body), boatMachine("provisioning")), () =>
+      sandboxes.create({ from: "t3cloud-saved", labels: { t3cloud: "thread" }, size: { cpu: 8, memoryMb: 16_384 } }));
+    expect(created).toEqual([{
+      from: "t3cloud-saved", keepFiles: true, type: "large", labels: { t3cloud: "thread" }, ttlSeconds: 600, noEnv: true, visibility: "private",
+      setupScript: "sudo touch /etc/boat-exact-stop",
+    }]);
+  });
+
+  test("Boat asks again for the same sandbox when it does not hear back, instead of paying for two", async () => {
+    const { sandboxes } = SDK_PROVIDERS.boat(dummy, 600_000);
+    const keys: (string | null)[] = [];
+    const real = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      keys.push(new Request(input, init).headers.get("idempotency-key"));
+      return keys.length === 1 ? Response.json({ error: "unavailable" }, { status: 503 }) : Response.json(boatMachine("provisioning"));
+    }) as typeof fetch;
+    try {
+      expect((await sandboxes.create({ from: "t3cloud-saved", labels: {} })).id).toBe("bx_1");
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(/^[a-z0-9-]{36}$/);
+    expect(keys[1]).toBe(keys[0]!);
+  });
+
+  test("Boat refuses to build an image on a plan that can't save it", async () => {
+    const { sandboxes } = SDK_PROVIDERS.boat(dummy, 600_000);
+    const attempt = (available: boolean) => answering(
+      (method) => (method === "GET" ? { features: [{ key: "savedSnapshots", label: "Saved snapshots", available }] } : boatMachine("provisioning")),
+      () => sandboxes.create({ labels: { t3cloud: "image" }, network: "all" }).then(({ id }) => id, (error: Error) => error.message),
+    );
+    const refused = await attempt(false);
+    expect(refused.result).toContain("$100 plan");
+    expect(calls(refused.sent)).toEqual(["GET /limits"]);
+    expect((await attempt(true)).result).toBe("bx_1");
+  });
+
+  test("Boat waits for a sandbox to be ready, and says why one did not start", async () => {
+    const { afterCreate } = SDK_PROVIDERS.boat(dummy, 600_000);
+    const resources = { cpus: 4, memoryGb: 8, diskGb: 51 };
+    const states = ["provisioning", "ready"];
+    const { sent } = await answering(() => boatMachine(states.shift()!), () => afterCreate!("bx_1", resources));
+    expect(sent).toHaveLength(2);
+    const { result } = await answering(() => boatMachine("error", { error: "no machine" }), () => afterCreate!("bx_1", resources).catch((error: Error) => error.message));
+    expect(result).toContain("it is error (no machine)");
+  });
+
+  test("Boat sleeps with an exact stop and waits until the disk is saved", async () => {
+    const { pause } = SDK_PROVIDERS.boat(dummy, 600_000);
+    const states = ["archiving", "archived"];
+    const { sent } = await answering((method) => (method === "POST" ? {} : boatMachine(states.shift()!)), () => pause!("bx_1"));
+    expect(sent[0]).toBe('POST /api/v1/sandboxes/bx_1/stop {"exact":true}');
+    expect(sent).toHaveLength(3);
+    const { result } = await answering(() => boatMachine("running", { stop: { status: "failed", error: "disk busy" } }), () => pause!("bx_1").catch((error: Error) => error.message));
+    expect(result).toContain("did not stop: disk busy");
+  });
+
+  test("Boat wakes a sandbox only after its stop has finished", async () => {
+    const { resume } = SDK_PROVIDERS.boat(dummy, 600_000);
+    const states = ["archiving", "archived", "ready"];
+    const { sent } = await answering((method) => (method === "POST" ? {} : boatMachine(states.shift()!)), () => resume!("bx_1"));
+    expect(calls(sent)).toEqual(["GET /sandboxes/bx_1", "GET /sandboxes/bx_1", "POST /sandboxes/bx_1/resume", "GET /sandboxes/bx_1"]);
+    expect(sent[2]).toEndWith('{"ttlSeconds":600}');
+  });
+
+  test("Boat keeps a sandbox awake without ever shortening its life", async () => {
+    const { sent } = await answering(() => boatMachine("running"), () => SDK_PROVIDERS.boat(dummy, 600_000).keepRunning!("bx_1"));
+    expect(sent).toEqual(['PATCH /api/v1/sandboxes/bx_1 {"ttlSeconds":600,"extendOnly":true}']);
+  });
+
+  test("Boat saves an exact snapshot, and removes one it could not finish", async () => {
+    const { sandboxes } = SDK_PROVIDERS.boat(dummy, 600_000);
+    const save = (status: string) => answering(() => ({ snapshot: { status, error: "disk full" } }), () => sandboxes.snapshot!("bx_1").then(({ id }) => id, (error: Error) => error.message));
+    const saved = await save("ready");
+    expect(saved.result).toMatch(/^t3cloud-[a-z0-9-]{36}$/);
+    expect(saved.sent).toEqual([
+      'PATCH /api/v1/sandboxes/bx_1 {"ttlSeconds":1800,"extendOnly":true}',
+      `POST /api/v1/saved-snapshots {"sandboxId":"bx_1","name":"${saved.result}","exact":true}`,
+      `GET /api/v1/saved-snapshots/${saved.result}`,
+    ]);
+    const failed = await save("failed");
+    expect(failed.result).toContain("the snapshot was not saved: disk full");
+    expect(failed.sent.at(-1)).toStartWith("DELETE /api/v1/saved-snapshots/t3cloud-");
+  });
+
+  test("Boat lists only t3cloud's sandboxes, over every page", async () => {
+    const page = (id: string, labels: object, more: boolean) => ({ sandboxes: [{ ...boatMachine("archived").sandbox, id, labels }], pageInfo: { hasMore: more, nextCursor: more ? "next" : null } });
+    const pages = [page("bx_1", { t3cloud: "thread" }, true), page("bx_2", {}, false)];
+    const { sent, result } = await answering(() => pages.shift()!, () => SDK_PROVIDERS.boat(dummy, 600_000).list!());
+    expect(sent).toHaveLength(2);
+    expect(result).toEqual([{ ref: "bx_1", metadata: { t3cloud: "thread" }, state: "paused" }]);
+  });
+
+  test("Boat offers the machines the plan allows, and knows when a disk is gone", () => {
+    const machineTypes = ["small", "default", "large", "xlarge"].map((type) => ({ type, available: type !== "xlarge" }));
+    expect(boatLimits({ machineTypes })).toEqual({ cpus: 8, memoryGb: 16, diskGb: 111 });
+    expect(boatLimits({})).toEqual(SANDBOX_PROVIDERS.boat.limits);
+    expect(boatState({ state: "archived" })).toBe("paused");
+    expect(boatState({ state: "archived", dataExpiredAt: "2026-12-26T00:00:00Z" })).toBe("gone");
+    expect(boatState({ state: "cancelled" })).toBe("gone");
   });
 
   test("the image moves the home folders to the disk that holds the workspace, and only where that is another disk", () => {

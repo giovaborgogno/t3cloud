@@ -14,6 +14,7 @@
 | [Maritime](https://maritime.sh) | `maritime` | 16 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | No | Private | Files | Experimental | `MARITIME_API_KEY` |
 | [Instabox](https://instabox.sh) | `instabox` | 32 vCPUs, 64 GB, 200 GB of disk | 5 sizes, disk of your choice | No | Public | Processes and files | Tested | `INSTABOX_API_KEY` |
 | [Buddy](https://buddy.works) | `buddy` | 12 vCPUs, 24 GB, 50 GB of disk | 4 sizes, each with its disk | No | Public | Files | Experimental | `BUDDY_TOKEN`, `BUDDY_WORKSPACE` |
+| [Boat](https://boat.dev) | `boat` | 16 vCPUs, 32 GB, 251 GB of disk | 4 sizes, each with its disk | No | Private | Files | Experimental | `BOAT_API_KEY` |
 | [Docker](https://www.docker.com) | `docker` | 32 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | No | Private | Processes and files | Tested | None |
 
 - **E2B**: More than 8 GB of memory needs E2B's Pro plan.
@@ -27,6 +28,7 @@
 - **Maritime**: The key needs the sandboxes scope. Maritime deletes a sandbox that runs for 24 hours. t3cloud moves that limit while the sandbox is in use, so keep t3cloud running.
 - **Instabox**: Free only runs 4 vCPUs with 8 GB of memory and 20 GB of disk. Pro stops at 8 vCPUs, Builder at 16 and Team at 32. The key needs the images:read, images:write and images:delete scopes.
 - **Buddy**: The token needs the Sandboxes scope.
+- **Boat**: New Boat accounts need the $100 plan or higher, because the smaller one can't save snapshots. 16 vCPUs need the $250 plan, and cost $0.20 an hour instead of the $0.144 t3cloud estimates. The key needs the ci preset, and stops working after 30 days unless you give it a longer life. Boat keeps the disk of a sleeping thread for at least 14 days, and may delete it after that. What a setup script leaves in /tmp, /var/tmp, /var/cache or ~/.cache is not saved.
 - **Docker**: Sandboxes run on the machine that runs t3cloud and share its disk.
 
 ## List prices
@@ -47,4 +49,5 @@ Hourly rates in USD per unit while a sandbox runs. [Usage](../usage.md) uses the
 | Maritime | $0.0055 | $0.00275 | $0 | [2026-12-26](https://maritime.sh/pricing) |
 | Instabox | $0.004 | $0.00225 | $0.00011 | [2026-12-26](https://instabox.sh/pricing) |
 | Buddy | $0.0144 | $0.0144 | $0.00011 | [2026-12-26](https://buddy.works/pricing) |
+| Boat | $0.009 | $0 | $0 | [2026-12-26](https://docs.boat.dev/pricing.md) |
 | Docker | Unknown | Unknown | Unknown |  |

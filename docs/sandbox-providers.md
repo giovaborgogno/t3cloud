@@ -47,8 +47,8 @@ the environment follow the default again.
   an environment asks for a size your account doesn’t have, the build log says which size
   t3cloud used instead. When you move an environment to another provider, its size changes to
   the nearest one offered there.
-- **Disk.** Most providers let you choose it. Upstash, Vercel, Styne and Buddy give one disk
-  with each size. Some charge for the disk while a thread sleeps, so check the price before
+- **Disk.** Most providers let you choose it. Upstash, Vercel, Styne, Buddy and Boat give one
+  disk with each size. Some charge for the disk while a thread sleeps, so check the price before
   you choose a large one.
 - **Internet access.** Some providers can’t limit which hosts a sandbox reaches. There
   t3cloud refuses an environment with a host allowlist instead of running it without one.
