@@ -100,7 +100,7 @@ export function Scene({ brand, actions, deploy, repo, children }: { brand: React
           <div className="cue hero" data-cue="0 0.055" data-on="true">
             <h1>
               <Words>Every</Words><span className="word" style={{ "--i": 1 } as CSSProperties}><Highlight options={APPS} /></span> <Words from={2}>thread</Words><br />
-              <Words from={3}>gets its own computer.</Words>
+              <Words from={3}>gets its own cloud computer.</Words>
             </h1>
             <p>Cloud environments you host yourself. Free and open source.</p>
             {actions}
@@ -166,8 +166,8 @@ export function Scene({ brand, actions, deploy, repo, children }: { brand: React
       <section className="act morning" data-act="morning">
         <div className="stage">
           <Cue at="0.36 1" className="line">
-            <h2><Words>Leave the cat where it is.</Words></h2>
-            <p>Turn on notifications to hear when your agent finishes or needs you, then open the same thread on your phone.</p>
+            <h2><Words>Get notified on your phone.</Words></h2>
+            <p>Hear when your agent finishes or needs you, then open the same thread.</p>
           </Cue>
           <Cue at="0.62 1" className="bubble"><Logo agent="claude" /><span><b>Agent finished</b>Make search 100x faster</span></Cue>
         </div>
