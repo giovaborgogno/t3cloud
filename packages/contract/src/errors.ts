@@ -8,6 +8,7 @@ export const ErrorCodes = {
   conflict: { status: 409, exit: 5, retryable: false },
   precondition_failed: { status: 412, exit: 6, retryable: false },
   sandbox_account_missing: { status: 412, exit: 6, retryable: false },
+  limit_reached: { status: 412, exit: 6, retryable: false },
   provider_error: { status: 502, exit: 7, retryable: true },
   internal: { status: 500, exit: 1, retryable: true },
 } as const;

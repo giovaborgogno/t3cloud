@@ -2,7 +2,7 @@ import { accountGet, environmentsList } from "@t3cloud/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, Outlet, useLocation, useNavigate } from "@tanstack/react-router";
 import { RedirectTo } from "../components/redirect.tsx";
-import { Box, Boxes, KeyRound, LogOut, Plus, Settings } from "lucide-react";
+import { Box, Boxes, ChartColumn, KeyRound, LogOut, Plus, Settings } from "lucide-react";
 import type { ComponentType } from "react";
 import { BrandMark } from "../components/brand.tsx";
 import { ErrorState, Loading } from "../components/ui/states.tsx";
@@ -10,9 +10,10 @@ import { isUnauthenticated, useOp } from "../lib/api.ts";
 import { FirstVisit } from "./onboarding.tsx";
 import { signOut } from "../lib/auth.ts";
 
-const nav: Array<{ to: "/environments" | "/credentials" | "/settings"; label: string; icon: ComponentType<{ className?: string }> }> = [
+const nav: Array<{ to: "/environments" | "/credentials" | "/usage" | "/settings"; label: string; icon: ComponentType<{ className?: string }> }> = [
   { to: "/environments", label: "Environments", icon: Boxes },
   { to: "/credentials", label: "Credentials", icon: KeyRound },
+  { to: "/usage", label: "Usage", icon: ChartColumn },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -115,7 +116,7 @@ export function AppShell() {
         <div className="flex h-12 items-center gap-0.5 border-b px-2 md:hidden">
           <Link to="/environments" className="mr-1 flex items-center gap-2 font-semibold" aria-label="t3cloud home">
             <BrandMark />
-            <span className="hidden min-[390px]:inline">t3cloud</span>
+            <span className="hidden min-[460px]:inline">t3cloud</span>
           </Link>
           {nav.map((item) => (
             <Link

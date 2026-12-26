@@ -1,11 +1,12 @@
 import { sql } from "drizzle-orm";
-import type { SandboxProviderId } from "@t3cloud/contract";
+import type { SandboxProviderId, SandboxRate } from "@t3cloud/contract";
 import { DEFAULT_RESOURCES } from "@t3cloud/contract/sizes";
 import {
   bigserial,
   boolean,
   bytea,
   foreignKey,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -428,3 +429,38 @@ export const phoneNotice = pgTable(
     index("phone_notice_owner_idx").on(table.organizationId, table.userId),
   ],
 );
+
+export type UsageKind = "thread" | "prepared" | "build";
+
+export const sandboxUsage = pgTable(
+  "sandbox_usage",
+  {
+    id: id(),
+    organizationId: organizationId(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    sandboxId: text("sandbox_id").notNull(),
+    environmentId: text("environment_id").notNull(),
+    threadId: text("thread_id"),
+    kind: text("kind").$type<UsageKind>().notNull(),
+    sandboxProvider: text("sandbox_provider").$type<SandboxHost>().notNull(),
+    cpus: integer("cpus").notNull(),
+    memoryGb: integer("memory_gb").notNull(),
+    diskGb: integer("disk_gb").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("sandbox_usage_open_uidx").on(table.sandboxId).where(sql`${table.endedAt} is null`),
+    index("sandbox_usage_month_idx").on(table.organizationId, table.startedAt),
+  ],
+);
+
+export const usageLimits = pgTable("usage_limits", {
+  organizationId: organizationId().primaryKey(),
+  maxRunning: integer("max_running"),
+  monthlyBudgetUsd: doublePrecision("monthly_budget_usd"),
+  monthlyHours: doublePrecision("monthly_hours"),
+  rates: jsonb("rates").$type<Partial<Record<SandboxProviderId, SandboxRate>>>().notNull().default({}),
+  updatedAt: updatedAt(),
+});

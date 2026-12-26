@@ -54,5 +54,8 @@ export function makeHandlers(svc: Services, auth: Auth, usecases: UseCases, agen
     "notifications.turnOn": (actor, input) => notifications.turnOn(actor, input.email),
     "notifications.turnOff": (actor) => notifications.turnOff(actor),
     "notifications.test": (actor) => notifications.test(actor),
+    "usage.get": (actor, input) => usecases.usageGet(actor, input),
+    "usage.limits": (actor) => usecases.usageLimits(actor),
+    "usage.setLimits": (actor, input) => usecases.usageSetLimits(actor, input),
   };
 }

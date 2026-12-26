@@ -21,6 +21,17 @@ export interface CredentialField {
   readonly env: string;
 }
 
+export interface SandboxRate {
+  readonly vcpuHour: number;
+  readonly memoryGbHour: number;
+  readonly diskGbHour: number;
+}
+
+export interface SandboxPrice extends SandboxRate {
+  readonly source: string;
+  readonly checked: string;
+}
+
 export interface SandboxProviderInfo {
   readonly name: string;
   readonly website: string;
@@ -33,11 +44,17 @@ export interface SandboxProviderInfo {
   readonly preview: "private" | "public";
   readonly sleep: "memory" | "disk";
   readonly tested: boolean;
+  readonly price: SandboxPrice | null;
   readonly operatorOnly?: true;
   readonly notes: readonly string[];
 }
 
 const key = (label: string, env: string): CredentialField => ({ name: "apiKey", label, env });
+
+const PRICES_CHECKED = "2026-12-26";
+
+const listPrice = (source: string, vcpuHour: number, memoryGbHour: number, diskGbHour = 0): SandboxPrice =>
+  ({ vcpuHour, memoryGbHour, diskGbHour, source, checked: PRICES_CHECKED });
 
 const fixed = (...list: readonly (readonly [cpus: number, memoryGb: number, ...disksGb: number[]])[]) => {
   const sizes = list.flatMap(([cpus, memoryGb, ...disksGb]) => disksGb.map((diskGb) => ({ cpus, memoryGb, diskGb })));
@@ -56,6 +73,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "private",
     sleep: "memory",
     tested: true,
+    price: listPrice("https://e2b.dev/pricing", 0.0504, 0.0162),
     notes: ["More than 8 GB of memory needs E2B's Pro plan."],
   },
   daytona: {
@@ -69,6 +87,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "private",
     sleep: "disk",
     tested: true,
+    price: listPrice("https://www.daytona.io/pricing", 0.0504, 0.0162, 0.000108),
     notes: [
       "The key needs the sandboxes and snapshots permissions, and read:limits to show your real limits.",
       "Limiting the internet to some hosts needs Daytona's Tier 3 or higher.",
@@ -85,6 +104,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "public",
     sleep: "memory",
     tested: true,
+    price: listPrice("https://www.freestyle.sh/pricing", 0.04032, 0.0129, 0.000086),
     notes: ["The free plan stops at 4 vCPUs, 8 GB of memory and 32 GB of disk, and Hobby at 8 vCPUs, 16 GB and 64 GB."],
   },
   upstash: {
@@ -97,6 +117,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "public",
     sleep: "disk",
     tested: true,
+    price: null,
     notes: [],
   },
   vercel: {
@@ -114,6 +135,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "public",
     sleep: "disk",
     tested: true,
+    price: null,
     notes: ["Hobby stops at 4 vCPUs and 45 minutes per run, and Pro at 8 vCPUs and 24 hours. A longer run restarts from its disk."],
   },
   superserve: {
@@ -128,6 +150,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "private",
     sleep: "memory",
     tested: true,
+    price: listPrice("https://www.superserve.ai/pricing", 0.0504, 0.0162),
     notes: ["The free plan stops at 2 vCPUs, 4 GB of memory and 8 GB of disk, and Developer at 4 vCPUs and 16 GB."],
   },
   tenki: {
@@ -141,6 +164,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "public",
     sleep: "memory",
     tested: false,
+    price: listPrice("https://luxor.ai/pricing", 0.0504, 0.0162, 0.000108),
     notes: ["Luxor was called Tenki before.", "Luxor pauses a sandbox an hour after t3cloud stops looking after it, and deletes a paused one when your workspace's pause retention ends."],
   },
   agent37: {
@@ -153,6 +177,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "private",
     sleep: "memory",
     tested: true,
+    price: listPrice("https://www.agent37.com/pricing", 0.00275, 0.0024, 0.00011),
     notes: ["Before the first top-up, Agent37 runs up to 32 GB of memory at once across all your sandboxes."],
   },
   styne: {
@@ -165,6 +190,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "private",
     sleep: "memory",
     tested: false,
+    price: listPrice("https://styne.ai/pricing", 0.008, 0),
     notes: ["Starter and Pro stop at 8 vCPUs and 16 GB of memory."],
   },
   maritime: {
@@ -178,6 +204,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "private",
     sleep: "disk",
     tested: false,
+    price: listPrice("https://maritime.sh/pricing", 0.0055, 0.00275),
     notes: ["The key needs the sandboxes scope.", "Maritime deletes a sandbox that runs for 24 hours. t3cloud moves that limit while the sandbox is in use, so keep t3cloud running."],
   },
   instabox: {
@@ -193,6 +220,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "public",
     sleep: "memory",
     tested: false,
+    price: listPrice("https://instabox.sh/pricing", 0.004, 0.00225, 0.00011),
     notes: ["Free only runs 4 vCPUs with 8 GB of memory and 20 GB of disk. Pro stops at 8 vCPUs, Builder at 16 and Team at 32. The key needs the images:write and images:delete scopes."],
   },
   buddy: {
@@ -208,6 +236,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "public",
     sleep: "disk",
     tested: false,
+    price: listPrice("https://buddy.works/pricing", 0.0144, 0.0144, 0.00011),
     notes: ["The token needs the Sandboxes scope."],
   },
   docker: {
@@ -221,6 +250,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     preview: "private",
     sleep: "memory",
     tested: true,
+    price: null,
     operatorOnly: true,
     notes: ["Sandboxes run on the machine that runs t3cloud and share its disk."],
   },

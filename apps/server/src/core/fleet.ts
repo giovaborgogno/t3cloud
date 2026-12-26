@@ -23,6 +23,7 @@ import { Conversations } from "./conversations.ts";
 import { fastForwardCommand, fetchCommand, followsABranch, movedForward } from "./fresh-code.ts";
 import { GitHub, type GitHubBinding } from "./github.ts";
 import { KeyedQueue } from "./keyed-queue.ts";
+import { isLimit, SandboxLimits, type Slot, type Spare } from "./limits.ts";
 import { newMcpBinding, readMcpNames, syncMcp, type McpBinding } from "./mcp-sandbox.ts";
 import { allServers } from "./mcp-servers.ts";
 import { McpSignIns } from "./mcp-sign-in.ts";
@@ -35,6 +36,7 @@ import { storableShell, waitsForBackgroundWork, waitsForPerson, type ShellHub } 
 import { threadToolsServer } from "../mcp/thread-token.ts";
 import { forgetRelay, relayDir, setUpModels } from "../relay/sandbox.ts";
 import { T3Settings, changesMcpServers, sandboxSettings } from "./t3settings.ts";
+import { UsageLog } from "./usage.ts";
 
 const SET_A_KEY = "Set one in Settings (or with `t3cloud account set-sandbox-key`).";
 export const MISSING_SANDBOX_KEY = `This organization has no sandbox provider key. ${SET_A_KEY}`;
@@ -59,6 +61,7 @@ const RETRY_REMOVAL_MS = 60 * 60_000;
 const PARALLEL_SANDBOXES = 8;
 const ENDPOINT_RENEW_MS = 10 * 60_000;
 const WARM_MS = 5 * 60_000;
+const SETTLED_MS = 60_000;
 const WARM_PROBE = "5 seconds";
 const REACH_SECONDS = 2;
 const RELAY_CHECKS = 3;
@@ -122,11 +125,17 @@ interface Prepared extends Omit<Connected, "threadId" | "sandboxId" | "placement
 }
 
 interface Warm {
+  readonly organizationId: string;
   readonly environmentId: string;
   readonly inputs: string;
   readonly ready: Promise<Prepared | null>;
   readonly expiry: ReturnType<typeof setTimeout>;
+  admitted: boolean;
+  dropped: boolean;
 }
+
+const isWorking = ({ activeRun, waitsForPerson, backgroundWork }: Pick<Awake, "activeRun" | "waitsForPerson" | "backgroundWork">) =>
+  (activeRun && !waitsForPerson) || backgroundWork;
 
 const keepsProcessesAsleep = (host: SandboxHost) => host !== "local" && SANDBOX_PROVIDERS[host].sleep === "memory";
 
@@ -260,7 +269,7 @@ export class Fleet {
   private readonly awake = new Map<string, Awake>();
   private readonly warm = new Map<string, Warm>();
   private readonly outdatedBuilds = new Set<string>();
-  private readonly discarding = new Set<Promise<void>>();
+  private readonly discarding = new Map<Promise<void>, Warm>();
   private stopping = false;
   private readonly transitions = new KeyedQueue();
   private readonly buildStarts = new KeyedQueue();
@@ -286,11 +295,15 @@ export class Fleet {
   readonly settings: T3Settings;
   readonly conversations: Conversations;
   readonly mcp: McpSignIns;
+  readonly usage: UsageLog;
+  readonly limits: SandboxLimits;
 
   constructor(
     private readonly svc: Services,
     readonly shells: ShellHub,
   ) {
+    this.usage = new UsageLog(svc.db);
+    this.limits = new SandboxLimits(svc.db, this.usage, (organizationId) => this.sparesOf(organizationId));
     this.settings = new T3Settings(svc);
     this.conversations = new Conversations(svc);
     this.mcp = new McpSignIns(svc, (owner) => void this.refreshMcp(owner));
@@ -342,11 +355,30 @@ export class Fleet {
         throw new Error(`the current ${hostName(row.sandboxProvider)} API key does not reach sandbox ${row.providerRef}, which was made with another key`);
       await this.svc.provider.kill(account, row.providerRef);
     }
+    await this.usage.stopped(row.id);
     await this.svc.db.update(schema.sandbox).set({ state: "gone" }).where(eq(schema.sandbox.id, row.id));
   }
 
   private removeOrRetryLater(row: SandboxRow) {
-    return this.remove(row).catch((error) => console.error("[t3cloud] could not remove a sandbox, so t3cloud will try again", error));
+    return this.remove(row).catch(async (error) => {
+      console.error("[t3cloud] could not remove a sandbox, so t3cloud will try again", error);
+      await this.usage.outOfReach(row.id);
+    });
+  }
+
+  private sparesOf(organizationId: string): Spare[] {
+    const leaving = [...this.discarding].filter(([, warm]) => warm.admitted && warm.organizationId === organizationId);
+    const prepared = [...this.warm].filter(([, warm]) => warm.admitted && warm.organizationId === organizationId);
+    const settledBefore = Date.now() - SETTLED_MS;
+    const idle = [...this.awake.values()]
+      .filter((awake) => awake.thread.organizationId === organizationId && awake.lastActivity < settledBefore
+        && !isWorking(awake) && !this.transitions.busy(awake.threadId))
+      .sort((a, b) => a.lastActivity - b.lastActivity);
+    return [
+      ...leaving.map(([gone]) => ({ free: () => gone })),
+      ...prepared.map(([key]) => ({ free: async () => this.discardWarm(key) })),
+      ...idle.map(({ threadId }) => ({ free: () => this.sleep(threadId) })),
+    ];
   }
 
   private async finishLeftovers() {
@@ -373,7 +405,8 @@ export class Fleet {
     for (const key of [...this.warm.keys()]) this.discardWarm(key);
     await this.providers.expire(true);
     await Promise.race([Promise.allSettled([...this.builds.values()].map(({ done }) => done)), Bun.sleep(15_000)]);
-    await Promise.race([Promise.allSettled([...this.discarding]), Bun.sleep(15_000)]);
+    await Promise.race([Promise.allSettled([...this.discarding.keys()]), Bun.sleep(15_000)]);
+    await this.usage.leave();
     for (const threadId of [...this.awake.keys()]) await this.detach(threadId);
   }
 
@@ -547,38 +580,53 @@ export class Fleet {
       if (running.sandboxProvider !== account.provider || !isDeepStrictEqual(running.settings, settings)) this.buildAgainAfter(running, userId);
       return running;
     }
-    const [last] = await this.svc.db
-      .select({ number: schema.build.number })
-      .from(schema.build)
-      .where(eq(schema.build.environmentId, environmentId))
-      .orderBy(desc(schema.build.number))
-      .limit(1);
-    const [created] = await this.svc.db
-      .insert(schema.build)
-      .values({
-        organizationId,
-        environmentId,
-        number: (last?.number ?? 0) + 1,
-        settings,
-        startedBy: userId,
-        sandboxProvider: account.provider,
-        accountFingerprint: accountFingerprint(account),
-        t3Version: this.svc.config.t3Version,
-      })
-      .returning();
-    const build = created!;
+    const slot = await this.limits.admit(organizationId, { mayMakeRoom: true });
+    const build = await this.insertBuild({ organizationId, environmentId, settings, startedBy: userId }, account).catch((error) => {
+      slot.release();
+      throw error;
+    });
     const { promise: done, resolve } = Promise.withResolvers<void>();
     const halted = Promise.withResolvers<never>();
     halted.promise.catch(() => undefined);
     const progress: RunningBuild = { account, done, ref: null, stopped: false, snapshotTaken: false, halted };
     this.builds.set(build.id, progress);
-    void this.runBuild(build, progress)
+    void this.runBuild(build, progress, slot)
       .catch((error) => console.error(`[t3cloud] build ${build.id} could not record its result`, error))
       .finally(() => {
+        slot.release();
         this.builds.delete(build.id);
         resolve();
       });
     return build;
+  }
+
+  private async insertBuild(
+    values: Omit<typeof schema.build.$inferInsert, "number" | "sandboxProvider" | "accountFingerprint" | "t3Version">, account: SandboxAccount,
+  ) {
+    const [last] = await this.svc.db
+      .select({ number: schema.build.number })
+      .from(schema.build)
+      .where(eq(schema.build.environmentId, values.environmentId))
+      .orderBy(desc(schema.build.number))
+      .limit(1);
+    const [created] = await this.svc.db
+      .insert(schema.build)
+      .values({
+        ...values,
+        number: (last?.number ?? 0) + 1,
+        sandboxProvider: account.provider,
+        accountFingerprint: accountFingerprint(account),
+        t3Version: this.svc.config.t3Version,
+      })
+      .returning();
+    return created!;
+  }
+
+  private async recordRefusedBuild(organizationId: string, environmentId: string, userId: string | null, refusal: T3CloudError) {
+    const [account, settings] = await Promise.all([this.environmentAccount(organizationId, environmentId), this.recipe(organizationId, environmentId)]);
+    return this.insertBuild({
+      organizationId, environmentId, settings, startedBy: userId, status: "failed", error: refusal.message, finishedAt: new Date(),
+    }, account);
   }
 
   private async isUpToDate({ organizationId, environmentId, sandboxProvider, settings }: BuildRow) {
@@ -599,10 +647,11 @@ export class Fleet {
   }
 
   startBuildIfPossible(organizationId: string, environmentId: string, userId: string | null) {
-    return this.startBuild(organizationId, environmentId, userId).catch((error) => {
+    return this.buildStarts.run(environmentId, () => this.createBuild(organizationId, environmentId, userId).catch((error) => {
       if (error instanceof T3CloudError && error.code === "sandbox_account_missing") return null;
+      if (isLimit(error)) return this.recordRefusedBuild(organizationId, environmentId, userId, error);
       throw error;
-    });
+    }));
   }
 
   waitForBuild(buildId: string) {
@@ -629,7 +678,7 @@ export class Fleet {
     await this.svc.db.insert(schema.buildLog).values(lines.map((line) => ({ buildId, text: line.slice(0, 4000) })));
   }
 
-  private async runBuild(build: typeof schema.build.$inferSelect, running: RunningBuild) {
+  private async runBuild(build: typeof schema.build.$inferSelect, running: RunningBuild, slot: Slot) {
     const { account } = running;
     const provider = this.svc.provider;
     let settings = build.settings;
@@ -660,9 +709,12 @@ export class Fleet {
       const resources = await this.resourcesFor(account, settings, log);
       settings = { ...settings, resources };
       const track = async (providerRef: string) => {
+        const id = crypto.randomUUID();
+        slot.sandboxIds.add(id);
         const [row] = await this.svc.db
           .insert(schema.sandbox)
           .values({
+            id,
             organizationId: build.organizationId,
             buildId: build.id,
             sandboxProvider: account.provider,
@@ -676,6 +728,10 @@ export class Fleet {
             await provider.kill(account, providerRef).catch(() => undefined);
             throw error;
           });
+        await this.usage.started({
+          sandboxId: id, organizationId: build.organizationId, userId: build.startedBy, environmentId: build.environmentId,
+          threadId: null, kind: "build", sandboxProvider: account.provider, resources,
+        });
         return row!;
       };
       const prepare = async () => {
@@ -1158,6 +1214,7 @@ export class Fleet {
     const build = await this.latestBuild(input);
     if (!build)
       throw new T3CloudError("precondition_failed", "This environment has no ready build yet. Wait for its build to finish.");
+    await this.limits.checkMonth(input.organizationId);
     const inserted = await this.svc.db
       .insert(schema.thread)
       .values({
@@ -1209,12 +1266,16 @@ export class Fleet {
       .where(eq(schema.build.environmentId, environmentId))
       .orderBy(desc(schema.build.number))
       .limit(1);
-    if (last && last.createdAt.getTime() < Date.now() - REBUILD_AFTER_MS) await this.startBuildIfPossible(organizationId, environmentId, userId);
+    if (last && last.createdAt.getTime() < Date.now() - REBUILD_AFTER_MS)
+      await this.startBuild(organizationId, environmentId, userId).catch((error) => {
+        if (!isLimit(error)) throw error;
+      });
   }
 
   private async prepareFor(input: EnvironmentOwner & { threadId: string }, build: BuildRow) {
     try {
-      return await this.prepare(input, build, input.threadId);
+      const slot = await this.limits.admit(input.organizationId, { mayMakeRoom: true });
+      return await this.prepare(input, build, input.threadId, slot).finally(slot.release);
     } catch (error) {
       await this.abandonThread(input.threadId);
       if (!(error instanceof SnapshotGone)) throw error;
@@ -1224,7 +1285,7 @@ export class Fleet {
     }
   }
 
-  private async prepare(owner: EnvironmentOwner, build: BuildRow, threadId: string | null): Promise<Prepared> {
+  private async prepare(owner: EnvironmentOwner, build: BuildRow, threadId: string | null, slot: Slot): Promise<Prepared> {
     const provider = this.svc.provider;
     const account = await this.accountFor({ ...build, accountFingerprint: null });
     const ref = await provider.create(account, {
@@ -1236,9 +1297,11 @@ export class Fleet {
       throw isNotFound(error) ? new SnapshotGone() : error;
     });
     const root = provider.root(account, ref);
+    const [id] = slot.sandboxIds;
     const [row] = await this.svc.db
       .insert(schema.sandbox)
       .values({
+        id,
         organizationId: owner.organizationId,
         threadId,
         sandboxProvider: account.provider,
@@ -1253,6 +1316,10 @@ export class Fleet {
         await provider.kill(account, ref).catch(() => undefined);
         throw error;
       });
+    await this.usage.started({
+      sandboxId: row!.id, ...owner, threadId, kind: threadId ? "thread" : "prepared",
+      sandboxProvider: account.provider, resources: build.settings.resources ?? DEFAULT_RESOURCES,
+    });
     try {
       await execOk(provider, account, ref, "prepare the sandbox", `git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`);
       const fromOrganization = new Set<string>();
@@ -1322,6 +1389,7 @@ export class Fleet {
       );
     }
     await this.svc.db.update(schema.sandbox).set({ threadId: thread.id }).where(eq(schema.sandbox.id, row.id));
+    await this.usage.claimed(row.id, thread.id);
     this.attach({ threadId: thread.id, sandboxId: row.id, placement: row, ref, thread, upstream, endpoint, token, codex, claude, github, mcp });
     await this.markAwake(row.id);
     void this.svc.provider.keepAlive(account, ref).catch(() => undefined);
@@ -1349,18 +1417,29 @@ export class Fleet {
     const current = this.warm.get(key);
     if (this.stopping || (current?.environmentId === owner.environmentId && current.inputs === inputs)) return;
     this.discardWarm(key);
-    const ready = this.prepare(owner, build, null).catch((error) => {
-      console.error("[t3cloud] could not prepare a sandbox ahead of its thread", error);
+    const ready = this.prepareAhead(owner, build, () => warm).catch((error) => {
+      if (!isLimit(error)) console.error("[t3cloud] could not prepare a sandbox ahead of its thread", error);
       if (this.warm.get(key) === warm) this.discardWarm(key);
       return null;
     });
     const warm: Warm = {
-      environmentId: owner.environmentId, inputs, ready,
+      organizationId: owner.organizationId, environmentId: owner.environmentId, inputs, ready, admitted: false, dropped: false,
       expiry: setTimeout(() => {
         if (this.warm.get(key) === warm) this.discardWarm(key);
       }, WARM_MS),
     };
     this.warm.set(key, warm);
+  }
+
+  private async prepareAhead(owner: EnvironmentOwner, build: BuildRow, warm: () => Warm) {
+    const slot = await this.limits.admit(owner.organizationId, { mayMakeRoom: false });
+    try {
+      if (warm().dropped) return null;
+      warm().admitted = true;
+      return await this.prepare(owner, build, null, slot);
+    } finally {
+      slot.release();
+    }
   }
 
   private async takeWarm(owner: EnvironmentOwner, build: BuildRow) {
@@ -1371,7 +1450,7 @@ export class Fleet {
     this.warm.delete(key);
     const current = await this.warmInputs(owner, build).catch(() => null);
     if (current !== warm.inputs) {
-      this.discardLater(warm.ready);
+      this.discardLater(warm);
       return null;
     }
     const prepared = await warm.ready;
@@ -1380,7 +1459,7 @@ export class Fleet {
       (prepared.upstream.client["server.probe"]!({}) as Effect.Effect<unknown, unknown>).pipe(Effect.timeout(WARM_PROBE)),
     ).then(() => true, () => false);
     if (answers) return prepared;
-    this.discardLater(warm.ready);
+    this.discardLater(warm);
     return null;
   }
 
@@ -1389,12 +1468,14 @@ export class Fleet {
     if (!warm) return;
     clearTimeout(warm.expiry);
     this.warm.delete(key);
-    this.discardLater(warm.ready);
+    return this.discardLater(warm);
   }
 
-  private discardLater(ready: Promise<Prepared | null>) {
-    const work: Promise<void> = ready.then((prepared) => (prepared ? this.discard(prepared) : undefined)).finally(() => this.discarding.delete(work));
-    this.discarding.add(work);
+  private discardLater(warm: Warm) {
+    warm.dropped = true;
+    const work: Promise<void> = warm.ready.then((prepared) => (prepared ? this.discard(prepared) : undefined)).finally(() => this.discarding.delete(work));
+    this.discarding.set(work, warm);
+    return work;
   }
 
   private async discard({ row, upstream }: Prepared) {
@@ -1640,14 +1721,11 @@ export class Fleet {
         throw new T3CloudError("precondition_failed", GONE);
       const account = await this.accountFor(row);
       const provider = this.svc.provider;
-      if (start)
-        await this.svc.db
-          .update(schema.sandbox)
-          .set({ state: "starting", lastWakeAt: new Date() })
-          .where(eq(schema.sandbox.id, row.id));
       let running = false;
+      let slot: Slot | null = null;
       try {
         const state = await provider.state(account, row.providerRef);
+        if (state !== "running") await this.usage.foundStopped(row.id);
         if (state === "gone") {
           if (this.madeWithAnotherKey(row, account)) throw new T3CloudError("precondition_failed", inAnotherAccount(row.sandboxProvider));
           await this.svc.db
@@ -1661,6 +1739,12 @@ export class Fleet {
           await this.svc.db.update(schema.sandbox).set({ state: "asleep" }).where(eq(schema.sandbox.id, row.id));
           return;
         }
+        if (state === "paused") slot = await this.limits.admit(row.organizationId, { mayMakeRoom: true, sandboxId: row.id });
+        if (start)
+          await this.svc.db
+            .update(schema.sandbox)
+            .set({ state: "starting", lastWakeAt: new Date() })
+            .where(eq(schema.sandbox.id, row.id));
         running = true;
         if (state === "paused") await provider.resume(account, row.providerRef);
         const ref = row.providerRef;
@@ -1668,6 +1752,7 @@ export class Fleet {
           eq(schema.thread.id, threadId), eq(schema.thread.organizationId, row.organizationId),
         ));
         if (!thread) throw new T3CloudError("not_found", "No such thread.");
+        await this.usage.runningThread(row, thread);
         const owner = { organizationId: row.organizationId, userId: thread.ownerUserId };
         const github = row.githubBinding ? { ...owner, binding: row.githubBinding, ref, expiresAt: 0 } : null;
         const codex = row.codexAccountId ? { owner, ref, id: row.codexAccountId, expiresAt: 0 } : null;
@@ -1693,12 +1778,15 @@ export class Fleet {
       } catch (error) {
         if (!start) throw error;
         const stopped = !running || (await provider.pause(account, row.providerRef).then(() => true, isNotFound));
+        if (running && stopped) await this.usage.stopped(row.id);
         const message = errorText(error);
         await this.svc.db
           .update(schema.sandbox)
           .set({ state: stopped ? "asleep" : "awake", lastActivityAt: new Date(), lastError: message.slice(0, 2000) })
           .where(and(eq(schema.sandbox.id, row.id), ne(schema.sandbox.state, "gone")));
         throw error instanceof T3CloudError ? error : new T3CloudError("provider_error", `Waking the sandbox failed: ${message}`);
+      } finally {
+        slot?.release();
       }
     });
   }
@@ -1722,6 +1810,7 @@ export class Fleet {
       const [row] = await this.svc.db.select().from(schema.sandbox).where(eq(schema.sandbox.threadId, threadId));
       if (!row?.providerRef || row.state === "gone" || row.state === "deleting") return;
       await this.svc.provider.pause(await this.accountFor(row), row.providerRef).catch(ignoreMissing);
+      await this.usage.stopped(row.id);
       await this.svc.db.update(schema.sandbox).set({ state: "asleep" }).where(eq(schema.sandbox.id, row.id));
     });
   }
@@ -1742,7 +1831,7 @@ export class Fleet {
 
   async deleteEnvironmentResources(environmentId: string) {
     for (const [key, warm] of [...this.warm]) if (warm.environmentId === environmentId) this.discardWarm(key);
-    await Promise.allSettled([...this.discarding]);
+    await Promise.allSettled([...this.discarding.keys()]);
     const threads = await this.svc.db
       .select({ id: schema.thread.id })
       .from(schema.thread)
@@ -1757,6 +1846,7 @@ export class Fleet {
 
   private async sweep() {
     await this.providers.expire();
+    await this.usage.beat(new Set([...this.awake.values()].map(({ sandboxId }) => sandboxId)));
     const now = Date.now();
     const idle = [...this.awake.values()].filter((awake) => !this.transitions.busy(awake.threadId));
     if (!idle.length) return;
@@ -1777,7 +1867,7 @@ export class Fleet {
       const found = known.get(awake.sandboxId);
       if (!found) return;
       const { sandbox: row, idleMs } = found;
-      if ((awake.activeRun && !awake.waitsForPerson) || awake.backgroundWork) awake.lastActivity = now;
+      if (isWorking(awake)) awake.lastActivity = now;
       if (now - awake.lastActivity > idleMs) {
         if (this.transitions.busy(awake.threadId)) return;
         await this.sleep(awake.threadId).catch((error) => console.error("[t3cloud] sleep failed", error));
@@ -1790,7 +1880,9 @@ export class Fleet {
         if (account) {
           const state = await this.svc.provider.state(account, awake.ref).catch(() => null);
           if (state === "gone" && this.madeWithAnotherKey(row, account)) return;
+          if (state === "running") await this.usage.seen(awake.sandboxId);
           if (state !== null && state !== "running") {
+            await this.usage.foundStopped(awake.sandboxId);
             await this.sleep(awake.threadId).catch((error) => console.error("[t3cloud] could not record that a sandbox stopped", error));
             return;
           }

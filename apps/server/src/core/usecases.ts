@@ -23,10 +23,13 @@ import { purpose } from "../vault/vault.ts";
 import { failedForMissingKey, type Fleet } from "./fleet.ts";
 import { DEFAULT_ENVIRONMENT, projectsOf, publishProjects } from "./projects.ts";
 import type { Actor, Services } from "./services.ts";
+import { currentMonth, figuresOf, type UsedHours } from "./usage.ts";
 
 type In<Op> = InputOf<Op>;
 
 const UNANSWERED: ReadonlySet<SandboxErrorCode> = new Set(["timeout", "unavailable", "aborted", "quota"]);
+
+const TOP_THREADS = 20;
 
 const iso = (date: Date | null | undefined) => (date ? date.toISOString() : null);
 
@@ -829,5 +832,50 @@ export class UseCases {
     const repositories = connected ?? (token ? await this.fleet.github.availableWithToken(token) : []);
     const query = input.query?.toLowerCase() ?? "";
     return repositories.filter((repository) => repository.fullName.toLowerCase().includes(query));
+  }
+
+  async usageGet(actor: Actor, input: { month?: string }) {
+    const { organizationId, userId } = actor;
+    const month = input.month ?? currentMonth();
+    const [rows, { rates }, running, environments, threads, cipher] = await Promise.all([
+      this.fleet.usage.month(organizationId, month),
+      this.fleet.limits.read(organizationId),
+      this.fleet.limits.running(organizationId),
+      this.svc.db.select({ id: schema.environment.id, name: schema.environment.name }).from(schema.environment)
+        .where(eq(schema.environment.organizationId, organizationId)),
+      this.svc.db.select({ id: schema.thread.id, title: schema.thread.title }).from(schema.thread)
+        .where(and(eq(schema.thread.organizationId, organizationId), eq(schema.thread.ownerUserId, userId))),
+      this.svc.keys.cipher(organizationId),
+    ]);
+    const names = new Map(environments.map(({ id, name }) => [id, name]));
+    const titles = new Map(threads.map(({ id, title }) => [id, title && cipher.open(title, purpose.threadTitle(id))]));
+    const by = (list: readonly UsedHours[], idOf: (row: UsedHours) => string) =>
+      [...Map.groupBy(list, idOf)]
+        .map(([id, own]) => ({ id, ...figuresOf(own, rates) }))
+        .sort((a, b) => (b.estimatedUsd ?? 0) - (a.estimatedUsd ?? 0) || b.hours - a.hours);
+    return {
+      month,
+      running,
+      ...figuresOf(rows, rates),
+      environments: by(rows, ({ environmentId }) => environmentId).map((row) => ({ ...row, name: names.get(row.id) ?? null })),
+      threads: by(rows.filter((row) => row.threadId !== null && row.userId === userId), ({ threadId }) => threadId!)
+        .slice(0, TOP_THREADS)
+        .map((row) => ({ ...row, title: titles.get(row.id) ?? null })),
+      providers: by(rows, ({ sandboxProvider }) => sandboxProvider)
+        .map((row) => ({ ...row, name: row.id === "local" ? "Local" : (SANDBOX_PROVIDERS[row.id as SandboxProviderId]?.name ?? row.id) })),
+    };
+  }
+
+  async usageLimits(actor: Actor) {
+    const { maxRunning, monthlyBudgetUsd, monthlyHours, rates } = await this.fleet.limits.read(actor.organizationId);
+    return {
+      maxRunning, monthlyBudgetUsd, monthlyHours,
+      rates: SANDBOX_PROVIDER_IDS.flatMap((provider) => (rates[provider] ? [{ provider, ...rates[provider] }] : [])),
+    };
+  }
+
+  async usageSetLimits(actor: Actor, input: In<typeof Ops.usageSetLimits>) {
+    await this.fleet.limits.change(actor.organizationId, input);
+    return this.usageLimits(actor);
   }
 }
