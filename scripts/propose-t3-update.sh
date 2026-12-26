@@ -16,7 +16,7 @@ if git fetch -q --depth 1 origin "$branch" 2>/dev/null; then pushed=$(git rev-pa
 open=$(ours open '.[0].number // empty')
 
 if [ -n "$open" ] && [ -n "$pushed" ] && [ "$(git show -s --format=%ae "$pushed")" != "$bot" ]; then
-  echo "::notice::Pull request #$open has commits from a person, so $version waits until it is merged or closed."
+  echo "::notice::Pull request #$open has commits from a person. Nightly updates will resume after you merge or close it."
   exit 0
 fi
 

@@ -48,6 +48,9 @@ the least access it needs.
   an unreachable server can put the keys themselves in the sandbox.
 - A thread’s [GitHub token](docs/environments.md#github-access) can reach every
   repository shared by your account and the app, even if the environment clones none.
+  With **Workflows** write access, code in the thread can push changes to
+  `.github/workflows/` as you. Anyone who can run code there could read the
+  [Actions secrets available to those workflows](docs/environments.md#app-registration).
 - Threads can read the access tokens they receive for [personal accounts](docs/provider-sign-in.md)
   and [MCP servers](docs/environments.md#mcp-servers). Refresh tokens stay on the server.
   Disconnecting an account can leave credentials in existing sandboxes.

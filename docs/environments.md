@@ -79,6 +79,8 @@ reuse one. t3cloud starts or wakes the sandbox even when your computer is off.
 - Times of day use the server’s time zone. Set [`TZ`](configuration.md#server-variables)
   to change it. t3cloud skips a fixed time of day missed by more than ten minutes.
   After downtime, overdue intervals and one-time tasks run once.
+- A run has ten minutes to start. Once the sandbox accepts the prompt,
+  the agent can keep working past that limit.
 - If a previous message from the task is still queued, t3cloud skips the next
   run. Deleting a thread removes tasks that send messages to it.
 - You can have up to 100 scheduled tasks. Only you see them. t3cloud disables
@@ -267,6 +269,17 @@ GitHub account can access.
 New GitHub Apps that t3cloud registers request read and write access to
 Contents, Pull requests, Issues, Actions and Workflows. They request read
 access to Checks and Commit statuses.
+
+With [**Workflows** write access](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app),
+code in a thread can use your token to push changes to `.github/workflows/`.
+Anyone who can run code in that thread could then read the Actions secrets
+available to the changed workflow.
+
+If agents don’t need to edit workflows, set **Workflows** to **No access** on the app.
+[Protect branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+to require review before merging changes. A workflow can still run on another
+branch. Keep sensitive secrets in a [GitHub environment with required reviewers](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
+so a job needs approval to read them.
 
 **Apps registered before this release keep their old permissions.** If GitHub refuses a push that
 changes `.github/workflows/`, the app owner can open the app’s settings on

@@ -42,7 +42,7 @@ const MAX_ERROR_LENGTH = 500;
 
 const MISSED = "Missed this run by more than ten minutes. t3cloud will try again at the next scheduled time.";
 const INTERRUPTED = "A server restart interrupted this run.";
-const TOO_SLOW = "The run took too long to start. Check that its thread or environment can start.";
+const TOO_SLOW = "The run took too long to start. Check the thread for your message before trying again.";
 const NOT_FOUND = "Scheduled task not found.";
 const LEFT = "You are no longer a member of this organization.";
 const UNSUCCESSFUL: Partial<Record<Runs[number]["status"], string>> = {

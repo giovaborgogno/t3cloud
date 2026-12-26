@@ -48,8 +48,11 @@ need to ask for approval in the chat.
 
 ## Consequences
 
-- The server checks every ten seconds and starts up to four due tasks per
-  check. If several are due together, some may wait longer.
+- The server checks every ten seconds. People take turns starting runs, up
+  to 16 at once across the server and four per person. Runs started by hand
+  don’t count against these limits.
+- After ten minutes, the server marks a run that hasn’t started as failed.
+  If a new thread arrives later, the server deletes it without sending the prompt.
 - Each person can save up to 100 tasks per organization.
 - Containers usually use UTC. Set `TZ` on the server to change the time zone.
 - Deleting a thread deletes tasks that send messages to it.
