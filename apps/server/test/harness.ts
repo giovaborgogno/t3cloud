@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { SQL } from "bun";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { T3CloudClient } from "@t3cloud/contract";
+import { environmentsGet, T3CloudClient } from "@t3cloud/contract";
 import { readConfig, type Config } from "../src/config.ts";
 import type { ModelOrigins } from "../src/relay/providers.ts";
 import { LOCAL_ACCOUNT } from "../src/sandbox/provider.ts";
@@ -69,6 +69,12 @@ export async function startHarness(overrides: Record<string, string> = {}, model
     if (ok) break;
     await Bun.sleep(50);
   }
+  const stopUnusedDefaultBuild = async (client: T3CloudClient) => {
+    const { build } = await client.call(environmentsGet, { id: "default" });
+    if (!build) return;
+    await t3cloud.fleet.stopBuild(build.id);
+    await t3cloud.fleet.waitForBuild(build.id);
+  };
   const signUp = async (email: string, name = email.split("@")[0]!) => {
     const response = await fetch(`${url}/t3cloud/auth/sign-up/email`, {
       method: "POST",
@@ -81,13 +87,9 @@ export async function startHarness(overrides: Record<string, string> = {}, model
       .getSetCookie()
       .map((value) => value.split(";")[0])
       .join("; ");
-    return {
-      email,
-      cookie,
-      bearer: body.token,
-      userId: body.user.id,
-      client: new T3CloudClient({ baseUrl: url, bearer: body.token }),
-    };
+    const client = new T3CloudClient({ baseUrl: url, bearer: body.token });
+    if (config.sandboxProvider === "local") await stopUnusedDefaultBuild(client);
+    return { email, cookie, bearer: body.token, userId: body.user.id, client };
   };
   return {
     t3cloud,

@@ -293,7 +293,7 @@ export class GitHub {
             redirect_url: this.callback,
             setup_url: this.callback,
             callback_urls: [this.callback],
-            default_permissions: { contents: "write", pull_requests: "write", issues: "write", actions: "write", checks: "read", statuses: "read" },
+            default_permissions: { contents: "write", pull_requests: "write", issues: "write", actions: "write", workflows: "write", checks: "read", statuses: "read" },
           }),
         };
       }

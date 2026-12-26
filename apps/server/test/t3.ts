@@ -37,10 +37,14 @@ export async function openRpc(harness: Harness, token: string) {
 }
 
 export async function readyEnvironment(member: Member, name: string, input: Partial<Ops.InputOf<typeof Ops.environmentsCreate>> = {}) {
-  const created = await member.client.call(Ops.environmentsCreate, { name, ...input });
-  const deadline = Date.now() + 60_000;
+  const { id } = await member.client.call(Ops.environmentsCreate, { name, ...input });
+  return whenReady(member, id);
+}
+
+export async function whenReady(member: Member, id: string) {
+  const deadline = Date.now() + 120_000;
   for (;;) {
-    const environment = await member.client.call(Ops.environmentsGet, { id: created.id });
+    const environment = await member.client.call(Ops.environmentsGet, { id });
     if (environment.readyBuild) return environment;
     if (environment.build?.status === "failed") throw new Error(`build failed: ${environment.build.error}`);
     if (Date.now() > deadline) throw new Error("build did not finish");
