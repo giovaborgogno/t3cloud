@@ -10,8 +10,8 @@ const flag = (name: string) => {
   return index < 0 ? undefined : process.argv[index + 1];
 };
 
-async function json<T>(url: string, headers: Record<string, string> = {}) {
-  const response = await fetch(url, { headers: { "user-agent": "t3cloud", ...headers }, signal: AbortSignal.timeout(30_000) });
+async function json<T>(url: string) {
+  const response = await fetch(url, { headers: { "user-agent": "t3cloud" }, signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`${url} answered HTTP ${response.status}`);
   return (await response.json()) as T;
 }
@@ -37,11 +37,10 @@ if (Bun.semver.order(version, current) <= 0) {
   process.exit(0);
 }
 
-const token = process.env.GH_TOKEN;
-const { sha } = await json<{ sha: string }>(
-  `https://api.github.com/repos/${REPOSITORY}/commits/v${version}`,
-  token ? { authorization: `Bearer ${token}` } : {},
-);
+const tag = `refs/tags/v${version}`;
+const refs = run("git", "ls-remote", `https://github.com/${REPOSITORY}`, tag, `${tag}^{}`).split("\n").map((line) => line.split("\t"));
+const sha = (refs.find(([, name]) => name === `${tag}^{}`) ?? refs.find(([, name]) => name === tag))?.[0];
+if (!sha) throw new Error(`T3 Code has no tag v${version}`);
 const before = readFileSync(PIN, "utf8").trim();
 writeFileSync(PIN, `${sha}\n`);
 replaceOnce(CONFIG, current, version);

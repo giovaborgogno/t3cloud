@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
-import { and, asc, count, desc, eq, isNotNull, lte, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, isNotNull, lte, ne, or, sql } from "drizzle-orm";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -32,7 +32,9 @@ type Task = typeof ScheduledTask.Encoded;
 type Runs = OrchestrationV2ThreadProjection["runs"];
 
 const TICK_MS = 10_000;
-const MAX_RUNS_AT_ONCE = 4;
+const MAX_STARTING = 16;
+const MAX_STARTING_PER_PERSON = 4;
+const PROJECTION_WITHIN = "30 seconds";
 const MAX_TASKS_PER_PERSON = 100;
 const MAX_ID_LENGTH = 200;
 const MAX_PROMPT_LENGTH = 120_000;
@@ -40,6 +42,7 @@ const MAX_ERROR_LENGTH = 500;
 
 const MISSED = "Missed a scheduled run because the server was not running at that time.";
 const INTERRUPTED = "Run was interrupted by a server restart.";
+const TOO_SLOW = "The run took too long to start. Check that its thread or environment can start.";
 const NOT_FOUND = "Schedule task not found.";
 const LEFT = "You are no longer a member of this organization.";
 const UNSUCCESSFUL: Partial<Record<Runs[number]["status"], string>> = {
@@ -51,6 +54,7 @@ const UNSUCCESSFUL: Partial<Record<Runs[number]["status"], string>> = {
 
 const isKey = ({ organizationId, userId, id }: Key) =>
   and(eq(tasks.organizationId, organizationId), eq(tasks.userId, userId), eq(tasks.id, id));
+const isDue = (now: Date) => and(eq(tasks.enabled, true), lte(tasks.nextRunAt, now), ne(tasks.lastRunStatus, "running"));
 const isOwner = ({ organizationId, userId }: Owner) => and(eq(tasks.organizationId, organizationId), eq(tasks.userId, userId));
 const isRun = (key: Key, { commandId }: ScheduledRun) => and(isKey(key), sql`${tasks.run} ->> 'commandId' = ${commandId}`);
 const inThread = (threadId: string) => sql`${tasks.run} ->> 'threadId' = ${threadId}`;
@@ -77,12 +81,15 @@ function latestContinuation(first: Runs[number], runs: Runs) {
 
 export class ScheduledTasks {
   readonly clock = { now: () => new Date(), timeZone: serverTimeZone };
+  readonly timing = { startWithinMs: 10 * 60_000 };
   private readonly changes = Effect.runSync(PubSub.unbounded<string>());
   private readonly running = new Set<Promise<void>>();
+  private readonly starting = new Map<string, number>();
   private readonly followed = new Set<string>();
   private readonly checks = new Map<string, { again: boolean }>();
   private readonly seen = new Map<string, string>();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private ticking = false;
   private stopping = false;
 
   constructor(
@@ -339,15 +346,44 @@ export class ScheduledTasks {
   }
 
   async tick() {
-    const free = MAX_RUNS_AT_ONCE - this.running.size;
-    if (free <= 0 || this.stopping) return;
+    if (this.ticking || this.stopping) return;
+    this.ticking = true;
+    try {
+      await this.startDue();
+    } finally {
+      this.ticking = false;
+    }
+  }
+
+  private async nextInTurn(now: Date) {
+    const busy = (userId: string) => this.starting.get(userId) ?? 0;
+    const free = MAX_STARTING - [...this.starting.values()].reduce((sum, runs) => sum + runs, 0);
+    if (free <= 0) return [];
+    const ranked = this.svc.db
+      .select({
+        organizationId: tasks.organizationId,
+        userId: tasks.userId,
+        id: tasks.id,
+        nextRunAt: tasks.nextRunAt,
+        place: sql<number>`row_number() over (partition by ${tasks.userId} order by ${tasks.nextRunAt}, ${tasks.id})`.mapWith(Number).as("place"),
+      })
+      .from(tasks)
+      .where(isDue(now))
+      .as("ranked");
+    const waiting = await this.svc.db.select().from(ranked).where(lte(ranked.place, MAX_STARTING_PER_PERSON)).orderBy(asc(ranked.place), asc(ranked.nextRunAt));
+    return waiting.filter(({ userId, place }) => place + busy(userId) <= MAX_STARTING_PER_PERSON).slice(0, free);
+  }
+
+  private async startDue() {
     const now = this.clock.now();
     const zone = this.clock.timeZone();
+    const chosen = await this.nextInTurn(now);
+    if (!chosen.length) return;
     const changed: Row[] = [];
     const claimed = await this.svc.db.transaction(async (tx) => {
       const due = await tx.select().from(tasks)
-        .where(and(eq(tasks.enabled, true), lte(tasks.nextRunAt, now), ne(tasks.lastRunStatus, "running")))
-        .orderBy(asc(tasks.nextRunAt)).limit(free).for("update", { skipLocked: true });
+        .where(and(isDue(now), or(...chosen.map(isKey))))
+        .orderBy(asc(tasks.nextRunAt)).for("update", { skipLocked: true });
       const runs: Row[] = [];
       for (const row of due) {
         const schedule = row.schedule as Schedule;
@@ -362,7 +398,18 @@ export class ScheduledTasks {
       return runs;
     });
     for (const row of changed) this.announce(row);
-    for (const row of claimed) this.track(this.carryOut(row, row.run!));
+    for (const row of claimed) this.track(this.takingATurn(row.userId, () => this.carryOut(row, row.run!)));
+  }
+
+  private async takingATurn(userId: string, start: () => Promise<void>) {
+    this.starting.set(userId, (this.starting.get(userId) ?? 0) + 1);
+    try {
+      await start();
+    } finally {
+      const left = this.starting.get(userId)! - 1;
+      if (left) this.starting.set(userId, left);
+      else this.starting.delete(userId);
+    }
   }
 
   private async stillQueued(row: Row) {
@@ -385,47 +432,62 @@ export class ScheduledTasks {
   }
 
   private async carryOut(row: Row, run: ScheduledRun) {
+    const { promise: tooLate, reject } = Promise.withResolvers<never>();
+    let expired = false;
+    const timer = setTimeout(() => {
+      expired = true;
+      reject(new Error(TOO_SLOW));
+    }, this.timing.startWithinMs);
     try {
-      if (!(await isMember(this.svc.db, row.organizationId, row.userId))) {
-        await this.svc.db.update(tasks).set({ enabled: false, nextRunAt: null }).where(isKey(row));
-        throw new Error(LEFT);
-      }
-      const owner = ownerOf(row);
-      const { title, prompt } = await this.read(row);
-      const { workspaceStrategy, modelSelection, runtimeMode, interactionMode, creationSource } = row.options;
-      if (!run.launched) {
-        await this.door.launch(owner, {
-          commandId: `${run.commandId}:thread`,
-          threadId: run.threadId,
-          projectId: row.projectId,
-          title,
-          modelSelection,
-          runtimeMode,
-          interactionMode,
-          workspaceStrategy,
-          creationSource,
-        });
-        await this.svc.db.update(tasks).set({ run: { ...run, launched: true } }).where(isRun(row, run));
-      } else await this.requireOpen(run.threadId);
-      if (row.threadId === null && row.threadMode !== "new_thread") await this.bind(row, run.threadId);
-      await this.door.dispatch(owner, {
-        type: "message.dispatch",
-        commandId: run.commandId,
-        threadId: run.threadId,
-        messageId: run.messageId,
-        scheduledTaskId: row.id,
-        text: prompt,
-        attachments: [],
-        createdBy: "user",
-        creationSource,
-        ...(row.threadMode === "fresh_session" && row.threadId !== null ? { freshContext: true } : {}),
-        ...(await this.delivery(row, run.threadId)),
-      });
+      await Promise.race([this.launchAndSend(row, run, () => expired), tooLate]);
       await this.finish(row, run, null);
     } catch (error) {
       if (this.stopping) return;
       await this.finish(row, run, errorText(error).slice(0, MAX_ERROR_LENGTH) || "The run could not start.");
+    } finally {
+      clearTimeout(timer);
     }
+  }
+
+  private async launchAndSend(row: Row, run: ScheduledRun, expired: () => boolean) {
+    if (!(await isMember(this.svc.db, row.organizationId, row.userId))) {
+      await this.svc.db.update(tasks).set({ enabled: false, nextRunAt: null }).where(isKey(row));
+      throw new Error(LEFT);
+    }
+    const owner = ownerOf(row);
+    const { title, prompt } = await this.read(row);
+    const { workspaceStrategy, modelSelection, runtimeMode, interactionMode, creationSource } = row.options;
+    if (!run.launched) {
+      await this.door.launch(owner, {
+        commandId: `${run.commandId}:thread`,
+        threadId: run.threadId,
+        projectId: row.projectId,
+        title,
+        modelSelection,
+        runtimeMode,
+        interactionMode,
+        workspaceStrategy,
+        creationSource,
+      });
+      if (expired()) return void (await this.fleet.deleteThread(run.threadId));
+      await this.svc.db.update(tasks).set({ run: { ...run, launched: true } }).where(isRun(row, run));
+    } else await this.requireOpen(run.threadId);
+    if (row.threadId === null && row.threadMode !== "new_thread") await this.bind(row, run.threadId);
+    const delivery = await this.delivery(row, run.threadId);
+    if (expired()) return;
+    await this.door.dispatch(owner, {
+      type: "message.dispatch",
+      commandId: run.commandId,
+      threadId: run.threadId,
+      messageId: run.messageId,
+      scheduledTaskId: row.id,
+      text: prompt,
+      attachments: [],
+      createdBy: "user",
+      creationSource,
+      ...(row.threadMode === "fresh_session" && row.threadId !== null ? { freshContext: true } : {}),
+      ...delivery,
+    });
   }
 
   private async requireOpen(threadId: string) {
@@ -452,7 +514,7 @@ export class ScheduledTasks {
   private async projection(threadId: string) {
     const client = await this.fleet.clientFor(threadId);
     return Effect.runPromise(
-      client["orchestration.getThreadProjection"]!({ threadId, fields: ["runs", "messages"] }) as Effect.Effect<OrchestrationV2ThreadProjection, unknown>,
+      (client["orchestration.getThreadProjection"]!({ threadId, fields: ["runs", "messages"] }) as Effect.Effect<OrchestrationV2ThreadProjection, unknown>).pipe(Effect.timeout(PROJECTION_WITHIN)),
     );
   }
 
