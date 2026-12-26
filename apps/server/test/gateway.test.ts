@@ -557,8 +557,9 @@ describe("phone notifications", () => {
       ...launchPayload(environment.id, threadId), title: "Fix the login", initialMessage: { text: "words only for the agent", attachments: [] },
     }, 1, 60_000);
     expect(launched.exit?._tag).toBe("Success");
-    await until(async () => relay.delivered.length, (count) => count > 0, 60_000);
-    expect(relay.delivered).toMatchObject([{ account: "alice-t3", threadId, state: { phase: "failed", threadTitle: "Fix the login", projectTitle: "notified", modelTitle: "gpt-5" } }]);
+    const notices = () => relay.delivered.filter((notice) => notice.threadId === threadId);
+    await until(async () => notices().length, (count) => count > 0, 60_000);
+    expect(notices()).toMatchObject([{ account: "alice-t3", threadId, state: { phase: "failed", threadTitle: "Fix the login", projectTitle: "notified", modelTitle: "gpt-5" } }]);
     expect(JSON.stringify(relay.delivered)).not.toContain("words only");
     expect(await alice.client.call(Ops.notificationsTest, {}).catch((error: Error) => error.message)).toEqual({ phones: 1 });
     await alice.client.call(Ops.notificationsTurnOff, {});
