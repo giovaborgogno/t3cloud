@@ -1023,6 +1023,11 @@
     "policy": "deny",
     "stream": false
   },
+  "server.getWrappedHistory": {
+    "key": "global",
+    "stream": false,
+    "policy": "deny"
+  },
   "server.importAcpRegistrySession": {
     "key": "project",
     "policy": "deny",
