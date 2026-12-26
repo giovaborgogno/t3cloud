@@ -65,14 +65,11 @@ service with `docker compose up -d` from `deploy/`. Read how
 
 ## Back up and update
 
-Back up Postgres before each update. From `deploy/`, run `docker compose config --services`
-to find the Postgres service name. Replace `DB_SERVICE`, `DB_USER` and `DB_NAME`
-with that service name, the database user and the database name from the Compose
-configuration.
+Back up Postgres before each update. Run this in `deploy/`.
 
 ```sh
 umask 077
-docker compose exec -T DB_SERVICE pg_dump -U DB_USER -d DB_NAME -Fc > "$HOME/t3cloud-$(date +%Y%m%d-%H%M%S).dump"
+docker compose exec -T postgres pg_dump -U t3cloud -d t3cloud -Fc > "$HOME/t3cloud-$(date +%Y%m%d-%H%M%S).dump"
 ```
 
 Check that [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html)

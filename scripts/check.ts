@@ -1,3 +1,5 @@
+import { env } from "node:process";
+
 type Step = [name: string, command: string[]];
 
 const steps: Step[] = [
@@ -12,7 +14,7 @@ const tests: Step = ["tests", ["bun", "run", "test"]];
 
 async function passes([name, command]: Step) {
   const started = performance.now();
-  const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe", env: process.env });
+  const child = Bun.spawn(command, { stdout: "pipe", stderr: "pipe", env });
   const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   const seconds = ((performance.now() - started) / 1000).toFixed(1);
   console.log(`${exitCode ? "FAIL" : "ok  "}  ${name} (${seconds}s)`);
