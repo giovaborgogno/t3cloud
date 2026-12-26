@@ -5,7 +5,7 @@ import { readSaved, writeSaved } from "./config.ts";
 
 const DEFAULT_URL = "http://localhost:8787";
 const CLIENT_ID = "t3cloud-cli";
-const VERSION = process.env.T3CLOUD_CLI_VERSION ?? "from source";
+const VERSION = process.env.T3CLOUD_CLI_VERSION ?? "running from source";
 
 function fail(message: string, exit = 2): never {
   process.stderr.write(`t3cloud: ${message}\n`);
@@ -18,7 +18,7 @@ function help() {
     "",
     "  t3cloud login [--url <server>]     sign in with a code shown in your browser",
     "  t3cloud logout",
-    "  t3cloud --version",
+    "  t3cloud --version                  show the CLI version",
     "",
     ...operations.map((op) => `  ${usageOf(op as Operation).padEnd(70)} ${op.summary}`),
     "",
