@@ -20,6 +20,7 @@ import { descriptor } from "../src/gateway/descriptor.ts";
 import { forT3Cloud } from "../src/gateway/providers.ts";
 import { describeChange } from "../src/mcp/changes.ts";
 import { MasterKeyMissing, Vault } from "../src/vault/vault.ts";
+import { notesOf } from "../../../scripts/release-notes.ts";
 
 describe("vault", () => {
   const vault = new Vault("a-master-key-that-is-at-least-32-chars");
@@ -396,4 +397,11 @@ test("an agent that moves an environment to another provider asks with the names
   expect(await asked(null, "daytona")).toBe("Change the environment app?\n\nSandbox provider: the default → Daytona");
   expect(await asked("upstash", null)).toBe("Change the environment app?\n\nSandbox provider: Upstash Box → the default");
   expect(await asked("e2b", "e2b")).toContain("Nothing in it changes");
+});
+
+test("release notes are the version's own section of the changelog", () => {
+  const changelog = "# Changelog\n\n## [Unreleased]\n\n## [0.2.0] - 2027-01-02\n\n### Added\n\n- Two\n\n## [0.1.0] - 2027-01-01\n\n- One\n\n[0.1.0]: https://example.com\n";
+  expect(notesOf(changelog, "0.2.0")).toBe("### Added\n\n- Two");
+  expect(notesOf(changelog, "0.1.0")).toBe("- One");
+  expect(() => notesOf(changelog, "0.3.0")).toThrow("no notes for 0.3.0");
 });

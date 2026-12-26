@@ -37,11 +37,18 @@ async function freshDatabase(name: string) {
   return url.toString();
 }
 
+async function freePort() {
+  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
+  const { port } = probe;
+  await probe.stop(true);
+  return port!;
+}
+
 export async function startHarness(overrides: Record<string, string> = {}): Promise<Harness> {
   const name = `t3cloud_test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
   const databaseUrl = await freshDatabase(name);
   const sandboxes = mkdtempSync(join(tmpdir(), "t3cloud-test-"));
-  const port = 20000 + Math.floor(Math.random() * 20000);
+  const port = await freePort();
   const config = readConfig({
     PORT: String(port),
     T3CLOUD_URL: `http://127.0.0.1:${port}`,
@@ -87,6 +94,8 @@ export async function startHarness(overrides: Record<string, string> = {}): Prom
     signUp,
     close: async () => {
       await Effect.runPromise(Fiber.interrupt(fiber));
+      const { fleet } = t3cloud;
+      await Promise.all([...fleet["builds"].keys()].map((id) => fleet.stopBuild(id)));
       if (config.sandboxProvider === "local")
         for (const sandbox of await t3cloud.services.provider.list(LOCAL_ACCOUNT))
           await t3cloud.services.provider.kill(LOCAL_ACCOUNT, sandbox.ref).catch(() => undefined);

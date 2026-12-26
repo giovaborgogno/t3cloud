@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import * as Ops from "@t3cloud/contract";
 import { T3CloudClient, T3CloudError } from "@t3cloud/contract";
 import { resetPassword } from "../src/auth/reset-password.ts";
@@ -596,11 +596,15 @@ describe("from the review", () => {
     const sql = new SQL(harness.config.databaseUrl);
     await sql`delete from member where user_id = ${carol.userId}`;
     await sql.close();
-    await Bun.sleep(16_000);
-    expect(failureTag(await carolRpc.call("server.getConfig", {}))).toBe("EnvironmentAuthorizationError");
-    expect(failureTag(await carolRpc.call("orchestration.launchThread", launchPayload(aliceProject), 1, 30_000))).toBe(
-      "EnvironmentAuthorizationError",
-    );
+    setSystemTime(new Date(Date.now() + 16_000));
+    try {
+      expect(failureTag(await carolRpc.call("server.getConfig", {}))).toBe("EnvironmentAuthorizationError");
+      expect(failureTag(await carolRpc.call("orchestration.launchThread", launchPayload(aliceProject), 1, 30_000))).toBe(
+        "EnvironmentAuthorizationError",
+      );
+    } finally {
+      setSystemTime();
+    }
     carolRpc.close();
   }, 60_000);
 });
