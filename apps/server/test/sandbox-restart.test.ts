@@ -5,6 +5,7 @@ import type { Services } from "../src/core/services.ts";
 import { ShellHub } from "../src/core/shell.ts";
 import { UseCases } from "../src/core/usecases.ts";
 import { accountFingerprint, type SandboxAccount } from "../src/sandbox/provider.ts";
+import type { ListedSandbox } from "../src/sandbox/sdk/adapter.ts";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
 
 const E2B: SandboxAccount = { provider: "e2b", credentials: { apiKey: "e2b-key-of-the-server" } };
@@ -21,6 +22,7 @@ let refusePause = false;
 let refuseKill = false;
 let builder: string | null = null;
 const pausedByProvider = new Set<string>();
+let listed: ListedSandbox[] = [];
 
 beforeAll(async () => {
   harness = await startHarness({
@@ -29,7 +31,7 @@ beforeAll(async () => {
     T3CLOUD_ALLOWED_EMAILS: ["alice", "keeper", ...RACERS].map((name) => `${name}@example.com`).join(","),
   });
   Object.assign(harness.t3cloud.services.provider, {
-    list: async () => [],
+    list: async () => listed,
     limits: async () => ({ cpus: 8, memoryGb: 16, diskGb: 30 }),
     prepare: async (account: SandboxAccount, ...[, , , , onBuilder]: [unknown, unknown, unknown, unknown, (ref: string) => Promise<unknown>]) => {
       prepared.push(account);
@@ -139,6 +141,65 @@ test("a sandbox that could not be removed is removed later, and its thread is go
   });
   expect(await stateOf("doomed")).toBe("gone");
   expect(killed).toEqual([{ account: E2B, ref: "doomed-ref" }]);
+});
+
+async function starting(threadId: string, ref: string | null) {
+  await sql()`insert into thread (id, organization_id, environment_id, project_id, owner_user_id)
+    select ${threadId}, organization_id, id, 'project', ${alice.userId} from environment where created_by = ${alice.userId}`;
+  await sql()`insert into sandbox (id, organization_id, thread_id, sandbox_provider, provider_ref, root, state)
+    select ${threadId}, organization_id, id, 'e2b', ${ref}, '', 'starting' from thread where id = ${threadId}`;
+}
+const passStart = async (id: string) => {
+  await sql()`update sandbox set created_at = now() - interval '20 minutes' where id = ${id}`;
+  await sql()`update thread set created_at = now() - interval '20 minutes' where id = ${id}`;
+};
+const threadsLeft = async (...ids: string[]) => (await sql()`select id from thread where id in ${sql()(ids)} order by id`).map(({ id }: { id: string }) => id);
+
+test("a thread the old server is still starting survives the new one, and is removed only once abandoned", async () => {
+  await starting("half-started", "half-started-ref");
+  killed.length = 0;
+  paused.length = 0;
+  await restarted({}, async (fleet) => {
+    await fleet["finishLeftovers"]();
+    expect(await stateOf("half-started")).toBe("starting");
+    expect(await threadsLeft("half-started")).toEqual(["half-started"]);
+    await passStart("half-started");
+    await fleet["finishLeftovers"]();
+  });
+  expect(await threadsLeft("half-started")).toEqual([]);
+  expect(await stateOf("half-started")).toBe("gone");
+  expect(killed).toEqual([{ account: E2B, ref: "half-started-ref" }]);
+  expect(paused).toEqual([]);
+});
+
+test("a thread left without a sandbox is removed, and one that ever ran is not", async () => {
+  await running("ran-before");
+  await starting("never-ran", "never-ran-ref");
+  await sql()`delete from sandbox where id = 'never-ran'`;
+  await restarted({}, async (fleet) => {
+    await fleet["finishLeftovers"]();
+    expect(await threadsLeft("never-ran", "ran-before")).toEqual(["never-ran", "ran-before"]);
+    await passStart("never-ran");
+    await passStart("ran-before");
+    await fleet["finishLeftovers"]();
+  });
+  expect(await threadsLeft("never-ran", "ran-before")).toEqual(["ran-before"]);
+});
+
+test("a sandbox whose server died before recording its address is found by its label, and no other is touched", async () => {
+  await starting("unrecorded", null);
+  await sql()`update sandbox set thread_id = null where id = 'unrecorded'`;
+  await passStart("unrecorded");
+  listed = [
+    { ref: "of-another-server", metadata: { t3cloud: "thread", t3cloudSandbox: "elsewhere" }, state: "running" },
+    { ref: "unlabelled", metadata: { t3cloud: "thread" }, state: "running" },
+    { ref: "unrecorded-ref", metadata: { t3cloud: "thread", t3cloudSandbox: "unrecorded" }, state: "running" },
+  ];
+  killed.length = 0;
+  await restarted({}, (fleet) => fleet["finishLeftovers"]());
+  listed = [];
+  expect(await stateOf("unrecorded")).toBe("gone");
+  expect(killed).toEqual([{ account: E2B, ref: "unrecorded-ref" }]);
 });
 
 test("a restart removes the image builder and the build sandbox it interrupted", async () => {

@@ -3,6 +3,8 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as Ops from "@t3cloud/contract";
+import { Fleet } from "../src/core/fleet.ts";
+import { ShellHub } from "../src/core/shell.ts";
 import { LOCAL_ACCOUNT } from "../src/sandbox/provider.ts";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
 import type { RawRpc } from "./rpc.ts";
@@ -87,6 +89,27 @@ test("writing a message prepares one sandbox, and the thread takes it", async ()
   await alice.client.call(Ops.threadsSleep, { id: thread.threadId });
   await alice.client.call(Ops.threadsWake, { id: thread.threadId });
   expect((await alice.client.call(Ops.threadsGet, { id: thread.threadId })).id).toBe(thread.threadId);
+}, 90_000);
+
+test("a deploy in the middle of a launch leaves its sandbox alone, and the old server finishes it", async () => {
+  await compose();
+  await until(async () => (await sql()`select id from sandbox where state = 'starting' and thread_id is null`).length, (count) => count === 1);
+  const { fleet, services } = harness.t3cloud;
+  const launched = launch();
+  await until(async () => fleet["launches"].size, (size) => size === 1);
+  const next = new Fleet(services, new ShellHub());
+  await next.boot();
+  try {
+    await fleet.finishLaunches();
+    expect(fleet["launches"].size).toBe(0);
+    const thread = await launched;
+    expect(thread.state).toBe("awake");
+    expect(await sandboxes()).toContain(thread.ref);
+    expect((await sql()`select count(*)::int as count from sandbox where state = 'gone' and created_at > now() - interval '20 seconds' and build_id is null`)[0].count).toBe(0);
+  } finally {
+    fleet["stopping"] = false;
+    await next.stop();
+  }
 }, 90_000);
 
 test("nobody else can prepare or take a person's sandbox", async () => {

@@ -553,7 +553,11 @@ export class Gateway {
       });
   }
 
-  private async launch(session: GatewaySession, payload: Record<string, unknown>) {
+  private launch(session: GatewaySession, payload: Record<string, unknown>) {
+    return this.fleet.launching(this.launchThread(session, payload));
+  }
+
+  private async launchThread(session: GatewaySession, payload: Record<string, unknown>) {
     const threadId = typeof payload.threadId === "string" ? payload.threadId : crypto.randomUUID();
     this.attachments.requireAll(session, payload);
     const started = await this.begin(session, threadId, payload);

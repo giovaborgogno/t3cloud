@@ -112,7 +112,11 @@ export class LinkThreads {
     return { runId, status };
   }
 
-  async launch(caller: Caller, input: Input) {
+  launch(caller: Caller, input: Input) {
+    return this.fleet.launching(this.launchOnce(caller, input));
+  }
+
+  private async launchOnce(caller: Caller, input: Input) {
     refuseUnsupported(input, {
       attachments: "A thread in t3cloud can't start with attachments over a link yet.",
       reviewPullRequest: "t3cloud doesn't start dedicated review threads over a link. Launch a thread and ask for the review in its message.",
@@ -171,7 +175,7 @@ export class LinkThreads {
     const [from, thread, handoffId] = [text(source?.environmentId), text(source?.threadId), text(source?.handoffId)];
     if (!from || !thread || !handoffId) throw new LinkFailure("invalid_request", "A move names where the thread comes from.");
     const threadId = `thread:import:${digest(from, thread, handoffId)}`;
-    return this.queue.run(threadId, () => this.importOnce(caller, threadId, handoffId, input));
+    return this.fleet.launching(this.queue.run(threadId, () => this.importOnce(caller, threadId, handoffId, input)));
   }
 
   private async importOnce(caller: Caller, threadId: string, handoffId: string, input: Input) {

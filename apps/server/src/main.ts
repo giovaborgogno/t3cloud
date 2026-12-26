@@ -9,6 +9,7 @@ const fiber = serve(t3cloud, config.port);
 console.log(`[t3cloud] listening on ${config.publicUrl} (sandboxes: ${config.sandboxProvider})`);
 
 const shutdown = async () => {
+  await t3cloud.finishLaunches();
   await Effect.runPromise(Fiber.interrupt(fiber));
   await t3cloud.stop();
   process.exit(0);

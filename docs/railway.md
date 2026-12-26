@@ -79,6 +79,9 @@ Back up Postgres. In Railway, select the `t3cloud` service, press **Cmd+K** or *
 and choose **Deploy Latest Commit**. The update restarts the server and drops open T3 Code
 connections for a moment. Agents keep working in their sandboxes meanwhile.
 
+`railway.json` gives the old server 120 seconds to finish the threads it is starting. A thread
+that still can't start is removed after ten minutes, and you send its message again.
+
 ## Deploy a fork
 
 1. Create a Railway project from your fork and add a Postgres database.

@@ -40,7 +40,7 @@ const say = (threadId: string, text: string) =>
 const launch = async () => {
   const threadId = crypto.randomUUID();
   const launched = await rpc.call("orchestration.launchThread", { ...launchPayload(projectId, threadId), initialMessage: { text: SAID, attachments: [] } }, 1, 60_000);
-  expect(launched.exit?._tag).toBe("Success");
+  expect(launched.exit).toMatchObject({ _tag: "Success" });
   const { worktreePath } = (launched.exit!.value as { projection: { thread: { worktreePath: string } } }).projection.thread;
   const awake = await until(async () => harness.t3cloud.fleet["awake"].get(threadId), (found) => found?.stored != null);
   await until(async () => awake!.activeRun, (running) => !running, 60_000);
