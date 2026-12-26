@@ -1,6 +1,6 @@
 import type { McpServerTransport } from "@t3tools/contracts/agentTools";
 import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
-import { execOk } from "../sandbox/commands.ts";
+import { execOk, placeFiles } from "../sandbox/commands.ts";
 import type { SandboxAccount, SandboxProvider } from "../sandbox/provider.ts";
 import { shellQuote } from "../sandbox/shell-quote.ts";
 import { serversIn, type McpServer } from "./mcp-servers.ts";
@@ -86,16 +86,16 @@ export async function syncMcp(
   const newNames = [...names].some((name) => !binding.names.has(name));
   if (filesKey !== binding.files || newNames || !binding.patch) {
     const secrets = `${root}/home/userdata/secrets`;
-    const staged = files.map((file, index) => ({ ...file, next: `${root}/mcp-grant-${index}` }));
-    await Promise.all(staged.map(({ next, content }) => provider.writeFile(account, ref, next, content)));
-    await execOk(provider, account, ref, "write the MCP sign-ins", [
-      `mkdir -p -m 700 ${shellQuote(secrets)}`,
-      ...staged.map(({ name, next }) =>
-        `chmod 600 ${shellQuote(next)} && mv ${shellQuote(next)} ${shellQuote(`${secrets}/${name}`)}`),
+    const settle = [
       `for file in ${shellQuote(secrets)}/mcp-client-oauth-*.bin; do case "\${file##*/}" in ${[...files.map((file) => file.name), "'*'"].join("|")}) ;; ` +
         `*) if grep -q ${shellQuote(MARK)} "$file" 2>/dev/null; then rm -f "$file"; fi ;; esac; done`,
       ...(newNames ? [writeNames(new Set([...binding.names, ...names]))] : []),
-    ].join(" && "));
+    ];
+    await placeFiles(provider, account, ref, "write the MCP sign-ins", {
+      folders: [secrets],
+      files: files.map(({ name, content }) => ({ path: `${secrets}/${name}`, content, mode: 0o600 })),
+      then: settle.join(" && "),
+    });
     binding.files = filesKey;
     binding.names = new Set([...binding.names, ...names]);
   }

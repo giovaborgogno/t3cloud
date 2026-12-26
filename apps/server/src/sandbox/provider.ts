@@ -34,6 +34,7 @@ export interface ExecResult {
 export interface ExecOptions {
   readonly timeoutMs?: number;
   readonly root?: boolean;
+  readonly stdin?: string;
   readonly onOutput?: (chunk: string) => void;
 }
 
@@ -52,6 +53,7 @@ export interface SandboxProvider {
   ): Promise<string>;
   create(account: SandboxAccount, spec: CreateSandbox): Promise<string>;
   exec(account: SandboxAccount, ref: string, command: string, options?: ExecOptions): Promise<ExecResult>;
+  inputChars(account: SandboxAccount): number;
   spawn(account: SandboxAccount, ref: string, command: string): Promise<void>;
   writeFile(account: SandboxAccount, ref: string, path: string, content: string | Uint8Array<ArrayBuffer>): Promise<void>;
   snapshot(account: SandboxAccount, ref: string): Promise<string>;

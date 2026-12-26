@@ -26,6 +26,7 @@ export interface CommandInput {
   readonly command: string;
   readonly root: boolean;
   readonly timeoutMs: number;
+  readonly stdin?: string;
   readonly onOutput: (stream: "stdout" | "stderr", chunk: string) => void;
 }
 
@@ -44,6 +45,7 @@ export interface ListedSandbox {
 export type OnBuilder = (ref: string) => Promise<unknown>;
 
 export interface SandboxAdapter {
+  readonly inputChars?: number;
   limits(): Promise<SandboxResources>;
   hasImage(name: string): Promise<boolean>;
   buildImage(image: SandboxImage, onLog: (line: string) => void, onBuilder: OnBuilder): Promise<void>;

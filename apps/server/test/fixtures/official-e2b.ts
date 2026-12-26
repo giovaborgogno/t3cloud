@@ -86,6 +86,7 @@ export function e2bProvider(options: { domain?: string } = {}): SandboxProvider 
 
   return {
     root: () => "/t3cloud",
+    inputChars: () => 0,
     limits(account) {
       const key = createHash("sha256").update(account.credentials.apiKey!).digest("hex");
       const known = limits.get(key);

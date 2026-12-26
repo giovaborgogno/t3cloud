@@ -35,6 +35,7 @@ export async function startWithTwoProviders() {
   };
   const provider: SandboxProvider = {
     root: (_, ref) => machine.root(LOCAL_ACCOUNT, ref),
+    inputChars: () => machine.inputChars(LOCAL_ACCOUNT),
     limits: async () => ({ cpus: 8, memoryGb: 16, diskGb: 30 }),
     prepare: async () => "template",
     async create(account, spec) {

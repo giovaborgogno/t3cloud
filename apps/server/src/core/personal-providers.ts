@@ -1,7 +1,7 @@
 import { T3CloudError, type InputOf, type OutputOf, type providersAuth } from "@t3cloud/contract";
 import { and, eq } from "drizzle-orm";
 import { environment, providerAccount } from "@t3cloud/db/schema";
-import { execOk, installScripts, launcherProfile, replaceSecretFile } from "../sandbox/commands.ts";
+import { execOk, installScripts, launcherProfile, placeFiles, replaceSecretFile } from "../sandbox/commands.ts";
 import type { SandboxAccount } from "../sandbox/provider.ts";
 import { shellQuote } from "../sandbox/shell-quote.ts";
 import { purpose } from "../vault/vault.ts";
@@ -233,27 +233,31 @@ export class PersonalProviders {
         scripts["codex.mjs"] = await wrapper;
       }
     }
-    await installScripts(this.svc.provider, account, ref, dir, scripts);
-    if (scripts.claude) {
-      claude.expiresAt = 0;
-      await this.updateClaude(claude, account).catch((error) => console.error("[t3cloud] could not lease Claude to a new thread", error));
-    }
     const row = offered.find((candidate) => candidate.provider === "codex");
     const codex = row ? { id: row.id, ref, owner: { organizationId: owner.organizationId, userId: owner.userId }, expiresAt: 0 } : null;
-    if (codex) await this.update(codex, account).catch((error) => console.error("[t3cloud] could not lease Codex to a new thread", error));
+    if (scripts.claude) claude.expiresAt = 0;
+    await Promise.all([
+      installScripts(this.svc.provider, account, ref, dir, scripts),
+      scripts.claude && this.leaseClaude(claude, account).catch((error) => console.error("[t3cloud] could not lease Claude to a new thread", error)),
+      codex && this.update(codex, account).catch((error) => console.error("[t3cloud] could not lease Codex to a new thread", error)),
+    ]);
     return { codex, claude, profile: launcherProfile(dir, Object.keys(scripts).filter((name) => !name.includes("."))) };
   }
 
   async updateClaude(binding: ClaudeBinding, account: SandboxAccount) {
     if (!this.svc.config.personalProviders || binding.expiresAt > Date.now() + refreshMargin) return;
-    const { owner, ref } = binding;
-    const sandbox = this.svc.provider;
-    const dir = this.agentsDir(account, ref);
-    const found = await sandbox.exec(account, ref, `test -x ${shellQuote(dir + "/claude")}`);
+    const found = await this.svc.provider.exec(account, binding.ref, `test -x ${shellQuote(this.agentsDir(account, binding.ref) + "/claude")}`);
     if (found.exitCode) {
       binding.expiresAt = Infinity;
       return;
     }
+    await this.leaseClaude(binding, account);
+  }
+
+  private async leaseClaude(binding: ClaudeBinding, account: SandboxAccount) {
+    const { owner, ref } = binding;
+    const sandbox = this.svc.provider;
+    const dir = this.agentsDir(account, ref);
     const renewed = await this.queue.run(queueKey(owner, "claudeAgent"), async () => {
       const match = and(owned(owner), eq(providerAccount.provider, "claudeAgent"));
       const [row] = await this.svc.db.select().from(providerAccount).where(match);
@@ -276,10 +280,12 @@ export class PersonalProviders {
         lease = claudeLease(result.credential);
       }
       const next = dir + "/claude-login";
-      await sandbox.writeFile(account, ref, next, JSON.stringify({ claudeAiOauth: lease }));
-      await execOk(sandbox, account, ref, "write the Claude sign-in",
-        `${CLAUDE_CREDENTIALS}; if ${CLAUDE_OWN_LOGIN}; then rm -f ${shellQuote(next)}; ` +
-        `else mkdir -p "$(dirname "$file")" && chmod 600 ${shellQuote(next)} && mv ${shellQuote(next)} "$file"; fi`);
+      await placeFiles(sandbox, account, ref, "write the Claude sign-in", {
+        folders: [dir],
+        files: [{ path: next, content: JSON.stringify({ claudeAiOauth: lease }), mode: 0o600 }],
+        then: `${CLAUDE_CREDENTIALS}; if ${CLAUDE_OWN_LOGIN}; then rm -f ${shellQuote(next)}; ` +
+          `else mkdir -p "$(dirname "$file")" && mv ${shellQuote(next)} "$file"; fi`,
+      });
       binding.expiresAt = lease.expiresAt;
       return expiring;
     });

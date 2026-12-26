@@ -110,6 +110,7 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
         command,
         root: options.root ?? false,
         timeoutMs: options.timeoutMs ?? COMMAND_TIMEOUT_MS,
+        ...(options.stdin === undefined ? {} : { stdin: options.stdin }),
         onOutput: (stream, chunk) => {
           if (output[stream].length < MAX_OUTPUT_CHARS) output[stream] += chunk;
           options.onOutput?.(chunk);
@@ -117,6 +118,7 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
       });
       return { exitCode, ...output };
     },
+    inputChars: (account) => adapterOf(account).inputChars ?? 0,
     spawn: async (account, ref, command) => adapterOf(account).start(ref, command),
     writeFile: async (account, ref, path, content) => adapterOf(account).writeFile(ref, path, content),
     snapshot: async (account, ref) => adapterOf(account).snapshot(ref),

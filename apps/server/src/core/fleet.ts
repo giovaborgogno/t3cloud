@@ -11,7 +11,7 @@ import { isLoopback, T3CloudError } from "@t3cloud/contract";
 import * as schema from "@t3cloud/db/schema";
 import type { BuildSettings, SandboxHost } from "@t3cloud/db/schema";
 import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
-import { execOk, installScripts, launcherProfile, replaceSecretFile } from "../sandbox/commands.ts";
+import { execOk, installScripts, launcherProfile, placeFiles } from "../sandbox/commands.ts";
 import { accountFingerprint, LOCAL_ACCOUNT, SandboxCommandFailed, type SandboxAccount, type SandboxEndpoint } from "../sandbox/provider.ts";
 import { T3_PORT } from "../sandbox/sdk/bridge.ts";
 import { ignoreMissing, isNotFound } from "../sandbox/sdk/errors.ts";
@@ -791,9 +791,12 @@ export class Fleet {
         delete env.GITHUB_TOKEN;
         delete env.GH_TOKEN;
         if (github.token) env.GITHUB_TOKEN = github.token;
-        await installScripts(provider, account, ref, githubDir, github.tokens ? { credential: await githubScript } : {});
-        await provider.writeFile(account, ref, hostToken, organizationToken);
-        if (github.tokens) await provider.writeFile(account, ref, githubDir + "/tokens", JSON.stringify(github.tokens));
+        await installScripts(provider, account, ref, githubDir, github.tokens ? { credential: await githubScript } : {}, {
+          files: [
+            { path: hostToken, content: organizationToken, mode: 0o600 },
+            ...(github.tokens ? [{ path: githubDir + "/tokens", content: JSON.stringify(github.tokens), mode: 0o600 }] : []),
+          ],
+        });
       }
       const githubTokens = github?.tokens;
       const hosts = repositoryHosts(settings.repositories.map((repository) => repository.url));
@@ -966,8 +969,8 @@ export class Fleet {
     });
     const provider = this.svc.provider;
     const dir = provider.root(account, session.ref) + "/github";
+    const tokens = { path: dir + "/tokens", content: JSON.stringify(lease?.tokens ?? {}), mode: 0o600 };
     if (install) {
-      await installScripts(provider, account, session.ref, dir, { gh: await githubScript });
       const commands = [
         "cd " + shellQuote(dir), "ln -sf gh credential",
         "git config --global credential.helper " + shellQuote(dir + "/credential"),
@@ -978,11 +981,10 @@ export class Fleet {
         "git config --global user.name " + shellQuote(lease.user.login),
         "git config --global user.email " + shellQuote(lease.user.id + "+" + lease.user.login + "@users.noreply.github.com"),
       );
-      await execOk(provider, account, session.ref, "prepare GitHub access", commands.join(" && "));
-    }
-    if (!install && lease?.user && lease.reconnected)
-      await execOk(provider, account, session.ref, "update the Git identity", followGitIdentity(lease.user));
-    if (lease || install) await replaceSecretFile(provider, account, session.ref, dir + "/tokens", JSON.stringify(lease?.tokens ?? {}));
+      await installScripts(provider, account, session.ref, dir, { gh: await githubScript }, { files: [tokens], then: commands.join(" && ") });
+    } else if (lease) await placeFiles(provider, account, session.ref, "renew GitHub access", {
+      folders: [dir], files: [tokens], ...(lease.user && lease.reconnected ? { then: followGitIdentity(lease.user) } : {}),
+    });
     session.expiresAt = lease?.expiresAt ?? 0;
   }
 
@@ -1156,10 +1158,17 @@ export class Fleet {
     return environment?.providers.enabled ?? [];
   }
 
-  private async openT3(account: SandboxAccount, ref: string, endpoint: SandboxEndpoint, token: string, root: string, enabled: readonly string[]) {
+  private inspect(account: SandboxAccount, ref: string, root: string) {
     const reaches = this.reachesServer(account, ref);
     const installed = this.installed(account, ref, root);
     installed.catch(() => undefined);
+    return { reaches, installed };
+  }
+
+  private async openT3(
+    account: SandboxAccount, ref: string, endpoint: SandboxEndpoint, token: string, root: string, enabled: readonly string[],
+    { reaches, installed } = this.inspect(account, ref, root),
+  ) {
     const upstream = await connectUpstream(endpoint, token);
     const { launchers, names } = await installed.catch(async (error) => {
       await upstream.close().catch(() => undefined);
@@ -1336,20 +1345,25 @@ export class Fleet {
       sandboxProvider: account.provider, resources: build.settings.resources ?? DEFAULT_RESOURCES,
     });
     try {
-      const configured = execOk(provider, account, ref, "prepare the sandbox", `git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`);
-      configured.catch(() => undefined);
       const fromOrganization = new Set<string>();
       const env = await this.sandboxEnv(owner.organizationId, build.settings, owner.environmentId, [], fromOrganization);
-      const { codex, claude, profile } = await this.providers.install(owner, account, ref, build.settings.providers.enabled);
       const binding = await this.github.bind(owner, env);
       const github = binding ? { binding, organizationId: owner.organizationId, userId: owner.userId, ref, expiresAt: 0 } : null;
-      if (github) await this.updateGitHub(github, account, true);
       const githubPath = github && account.provider === "local" ? launcherProfile(root + "/github", ["gh"]) : "";
-      const models = await setUpModels(this.svc, account, {
-        id: row!.id, organizationId: owner.organizationId, ref, env, fromOrganization, ownClaude: claude.expiresAt !== Infinity,
-        reaches: () => this.reachesRelay(build, account, ref),
-      });
-      await Promise.all([configured, provider.writeFile(account, ref, `${root}/env`, envFile(models.env) + models.profile + profile + githubPath)]);
+      const setUpAgents = async () => {
+        const { codex, claude, profile } = await this.providers.install(owner, account, ref, build.settings.providers.enabled);
+        const models = await setUpModels(this.svc, account, {
+          id: row!.id, organizationId: owner.organizationId, ref, env, fromOrganization, ownClaude: claude.expiresAt !== Infinity,
+          reaches: () => this.reachesRelay(build, account, ref),
+        });
+        await provider.writeFile(account, ref, `${root}/env`, envFile(models.env) + models.profile + profile + githubPath);
+        return { codex, claude };
+      };
+      const setUpGit = () => github
+        ? this.updateGitHub(github, account, true)
+        : execOk(provider, account, ref, "prepare the sandbox", `git config --global credential.helper ${shellQuote(`${root}/git-credential`)}`);
+      const [{ codex, claude }] = await Promise.all([setUpAgents(), setUpGit()]);
+      const inspected = this.inspect(account, ref, root);
       const [codeMoved, { endpoint, token, upstream, mcp }] = await Promise.all([
         this.freshenCode(account, ref, root, build.settings),
         (async () => {
@@ -1360,7 +1374,7 @@ export class Fleet {
             .update(schema.sandbox)
             .set({ t3Token: cipher.seal(token, purpose.sandboxToken(row!.id)), codexAccountId: codex?.id, githubBinding: binding })
             .where(eq(schema.sandbox.id, row!.id));
-          return { endpoint, token, ...(await this.openT3(account, ref, endpoint, token, root, await this.enabledProviders(owner))) };
+          return { endpoint, token, ...(await this.openT3(account, ref, endpoint, token, root, await this.enabledProviders(owner), inspected)) };
         })(),
       ]);
       return { row: row!, account, ref, root, endpoint, token, upstream, codex, claude, github, binding, mcp, codeMoved };
