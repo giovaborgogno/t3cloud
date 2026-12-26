@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import * as Ops from "@t3cloud/contract";
 import payloads from "./fixtures/t3-payloads.json" with { type: "json" };
 import { METHODS } from "../src/gateway/rpc.ts";
@@ -128,6 +128,49 @@ test("a thread put to sleep while its conversation is being saved keeps it", asy
   void fleet["saveConversation"](awake);
   await sleep(threadId);
   expect(await saved(threadId)).toBeDefined();
+}, 120_000);
+
+test("a thread used while its conversation is being saved doesn't fall asleep", async () => {
+  const { threadId } = await launch();
+  const { fleet } = harness.t3cloud;
+  const awake = fleet["awake"].get(threadId)!;
+  const saving = spyOn(fleet.conversations, "save").mockImplementation(async () => {
+    expect((await say(threadId, "one more thing")).exit?._tag).toBe("Success");
+    return true;
+  });
+  awake.unsaved = true;
+  await fleet.sleep(threadId, "idle");
+  expect(saving).toHaveBeenCalled();
+  saving.mockRestore();
+  expect(fleet["awake"].get(threadId)).toBe(awake);
+  expect(await stateOf(threadId)).toBe("awake");
+  await until(async () => fleet["awake"].get(threadId)?.activeRun, (running) => running === false, 60_000);
+  await fleet.sleep(threadId, "idle");
+  expect(await stateOf(threadId)).toBe("asleep");
+}, 120_000);
+
+test("a conversation whose older part can't be read keeps the newest messages", async () => {
+  const { threadId } = await launch();
+  const { fleet } = harness.t3cloud;
+  const { conversations } = fleet;
+  const awake = fleet["awake"].get(threadId)!;
+  await fleet["saveConversation"](awake);
+  const recentOf = conversations["recentOf"].bind(conversations);
+  const recent = spyOn(conversations as unknown as { recentOf: typeof recentOf }, "recentOf").mockImplementation(async (live) => {
+    const { eventLogId, snapshot } = await recentOf(live);
+    return { eventLogId, snapshot: { ...snapshot, snapshotSequence: snapshot.snapshotSequence + 1, hasMoreHistory: true } };
+  });
+  const complete = spyOn(conversations as unknown as { completeOf: () => Promise<never> }, "completeOf").mockRejectedValue(new Error("too slow"));
+  const before = await conversations.read(threadId, "complete");
+  expect(before?.upToDate).toBe(true);
+  expect(await conversations.save(awake)).toBe(false);
+  expect(await conversations.sequenceOf(threadId)).toBe(before!.snapshot.snapshotSequence + 1);
+  expect((await conversations.read(threadId, "recent"))?.upToDate).toBe(true);
+  expect(await conversations.read(threadId, "complete")).toMatchObject({ upToDate: false, snapshot: { snapshotSequence: before!.snapshot.snapshotSequence } });
+  complete.mockRestore();
+  recent.mockRestore();
+  expect(await conversations.save(awake)).toBe(true);
+  expect((await conversations.read(threadId, "complete"))?.upToDate).toBe(true);
 }, 120_000);
 
 test("a reader of a sleeping thread hears what happens once it wakes", async () => {
