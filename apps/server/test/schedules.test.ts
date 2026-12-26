@@ -8,6 +8,7 @@ import type { Fleet, ThreadShellUpdate } from "../src/core/fleet.ts";
 import { missed, nextRun, sameSchedule, slotInZone, type Schedule } from "../src/core/schedule-times.ts";
 import { ScheduledTasks } from "../src/core/schedules.ts";
 import type { Owner } from "../src/core/services.ts";
+import { purpose } from "../src/vault/vault.ts";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
 import { decodes } from "./t3.ts";
 
@@ -73,7 +74,7 @@ let owner: Owner;
 let project: string;
 
 beforeAll(async () => {
-  harness = await startHarness();
+  harness = await startHarness({ T3CLOUD_SIGNUP: "open" });
   harness.t3cloud.gateway.schedules.stop();
   alice = await harness.signUp("alice@example.com");
   const organizationId = (await alice.client.call(Ops.accountGet, {})).organization.id;
@@ -330,6 +331,54 @@ describe("running a schedule", () => {
     clock.now = at("2026-12-26T12:00:00Z");
     await tick();
     expect(sent).toHaveLength(1);
+  });
+
+  test("a run that never starts is given up, and nothing is sent when its thread comes late", async () => {
+    const { schedules, call, clock, tick, door, list, launched, sent } = world("2026-12-26T10:00:00Z");
+    schedules.timing.startWithinMs = 50;
+    await call("upsert", input());
+    const slow = Promise.withResolvers<void>();
+    door.hold = slow.promise;
+    clock.now = at("2026-12-26T11:00:00Z");
+    await tick();
+    expect(await list()).toMatchObject([{ lastRunStatus: "failed", lastRunError: expect.stringContaining("took too long to start"), runCount: 1 }]);
+    slow.resolve();
+    await until(async () => launched.length, (count) => count === 1);
+    const late = String(launched[0]!.threadId);
+    await until(() => harness.t3cloud.services.db.select().from(schema.thread).where(eq(schema.thread.id, late)), (rows) => rows.length === 0);
+    expect(sent).toHaveLength(0);
+    schedules.timing.startWithinMs = 60_000;
+    clock.now = at("2026-12-26T12:00:00Z");
+    await tick();
+    expect(sent).toHaveLength(1);
+  });
+
+  test("one person's stuck runs leave room for everyone else's", async () => {
+    const { schedules, call, clock, door, launched, sent } = world("2026-12-26T10:00:00Z");
+    const { db } = harness.t3cloud.services;
+    for (let task = 0; task < 6; task++) await call("upsert", input({ title: `stuck ${task}` }));
+    const slow = Promise.withResolvers<void>();
+    door.hold = slow.promise;
+    clock.now = at("2026-12-26T11:00:00Z");
+    await schedules.tick();
+    await schedules.tick();
+    const running = () => db.select().from(schema.scheduledTask).where(eq(schema.scheduledTask.lastRunStatus, "running"));
+    expect(await running()).toHaveLength(4);
+    const [row] = await db.select().from(schema.scheduledTask).where(eq(schema.scheduledTask.lastRunStatus, "never")).limit(1);
+    const bob = await harness.signUp("bob@example.com");
+    const { id: organizationId } = (await bob.client.call(Ops.accountGet, {})).organization;
+    const cipher = await harness.t3cloud.services.keys.cipher(organizationId);
+    const theirs = { organizationId, userId: bob.userId, id: "bobs" };
+    await db.insert(schema.scheduledTask).values({ ...row!, ...theirs, content: cipher.seal(JSON.stringify({ title: "bob's", prompt: "hi" }), purpose.scheduledTask(theirs, "bobs")) });
+    await schedules.tick();
+    expect((await running()).filter(({ userId }) => userId === bob.userId)).toHaveLength(1);
+    expect(await running()).toHaveLength(5);
+    slow.resolve();
+    await schedules.settled();
+    expect(launched).toHaveLength(5);
+    await schedules.tick();
+    await schedules.settled();
+    expect(sent).toHaveLength(7);
   });
 
   test("run now works while it is off, and not twice at once", async () => {
