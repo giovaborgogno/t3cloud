@@ -56,6 +56,7 @@ Anthropic API key by default. Threads still run at your sandbox provider.
 
 - [Sandbox providers](docs/sandbox-providers.md)
 - [Environments and sandbox sizes](docs/environments.md)
+- [Usage and limits](docs/usage.md)
 - [Clone, pull requests and issues in T3 Code](docs/environments.md#work-with-it-from-t3-code)
 - [Link another machine](docs/environments.md#link-another-machine)
 - [MCP servers in threads](docs/environments.md#mcp-servers)

@@ -164,6 +164,36 @@ describe("the REST API keeps organizations apart", () => {
     await refused(spoof.call(Ops.credentialsList, {}), ["forbidden"]);
   });
 
+  test("Bob cannot read or change Alice's usage or limits", async () => {
+    const alices = await alice.client.call(Ops.usageGet, {});
+    expect(alices.environments.map(({ name }) => name)).toContain("alice-app");
+    expect(alices.threads.map(({ id }) => id)).toEqual([aliceThread]);
+    const set = await alice.client.call(Ops.usageSetLimits, { maxRunning: 50, monthlyHours: 900 });
+
+    const bobs = await bob.client.call(Ops.usageGet, {});
+    expect(bobs.environments.filter(({ name }) => name !== "default")).toEqual([]);
+    expect(bobs.threads).toEqual([]);
+    expect(await bob.client.call(Ops.usageLimits, {})).toEqual({ maxRunning: null, monthlyBudgetUsd: null, monthlyHours: null, rates: [] });
+    await bob.client.call(Ops.usageSetLimits, { maxRunning: 1 });
+    await bob.client.call(Ops.usageSetLimits, { maxRunning: null });
+    const spoof = new T3CloudClient({ baseUrl: harness.url, bearer: bob.bearer, organizationId: aliceOrganization });
+    await refused(spoof.call(Ops.usageGet, {}), ["forbidden"]);
+    await refused(spoof.call(Ops.usageLimits, {}), ["forbidden"]);
+    await refused(spoof.call(Ops.usageSetLimits, { maxRunning: null }), ["forbidden"]);
+    expect(await alice.client.call(Ops.usageLimits, {})).toEqual(set);
+  });
+
+  test("another member sees the organization's totals, not Alice's threads, and cannot change the limits", async () => {
+    const dana = await harness.signUp("dana@example.com");
+    await harness.t3cloud.services.db.$client`insert into member (id, organization_id, user_id, role, created_at)
+      values (${crypto.randomUUID()}, ${aliceOrganization}, ${dana.userId}, 'member', now())`;
+    const member = new T3CloudClient({ baseUrl: harness.url, bearer: dana.bearer, organizationId: aliceOrganization });
+    const usage = await member.call(Ops.usageGet, {});
+    expect(usage.environments.map(({ name }) => name)).toContain("alice-app");
+    expect(usage.threads).toEqual([]);
+    await refused(member.call(Ops.usageSetLimits, { maxRunning: null }), ["forbidden"]);
+  });
+
   test("an API key acts only as its owner", async () => {
     const created = await bob.client.call(Ops.apiKeysCreate, { name: "ci" });
     const keyed = new T3CloudClient({ baseUrl: harness.url, apiKey: created.key });
@@ -180,7 +210,7 @@ describe("the REST API keeps organizations apart", () => {
 
   test("no request without a credential gets anything", async () => {
     const anonymous = new T3CloudClient({ baseUrl: harness.url });
-    for (const op of [Ops.accountGet, Ops.environmentsList, Ops.credentialsList, Ops.threadsList, Ops.connectionsList]) {
+    for (const op of [Ops.accountGet, Ops.environmentsList, Ops.credentialsList, Ops.threadsList, Ops.connectionsList, Ops.usageGet, Ops.usageLimits, Ops.usageSetLimits]) {
       await refused(anonymous.call(op as typeof Ops.accountGet, {}), ["unauthenticated"]);
     }
     const forged = new T3CloudClient({ baseUrl: harness.url, bearer: "forged-token" });

@@ -14,6 +14,7 @@ import { OnboardingPage } from "./routes/onboarding.tsx";
 import { PairPage } from "./routes/pair.tsx";
 import { SettingsPage } from "./routes/settings.tsx";
 import { SignInPage } from "./routes/sign-in.tsx";
+import { UsagePage } from "./routes/usage.tsx";
 
 const rootRoute = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   component: Outlet,
@@ -70,6 +71,8 @@ const environmentRoute = createRoute({
 
 const credentialsRoute = createRoute({ getParentRoute: () => appRoute, path: "/credentials", component: CredentialsPage });
 
+const usageRoute = createRoute({ getParentRoute: () => appRoute, path: "/usage", component: UsagePage });
+
 const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: "/settings", component: SettingsPage });
 
 const routeTree = rootRoute.addChildren([
@@ -78,7 +81,7 @@ const routeTree = rootRoute.addChildren([
   connectAgentRoute,
   pairRoute,
   githubRoute,
-  appRoute.addChildren([indexRoute, onboardingRoute, environmentsRoute, newEnvironmentRoute, environmentRoute, credentialsRoute, settingsRoute]),
+  appRoute.addChildren([indexRoute, onboardingRoute, environmentsRoute, newEnvironmentRoute, environmentRoute, credentialsRoute, usageRoute, settingsRoute]),
 ]);
 
 export function createAppRouter(queryClient: QueryClient) {

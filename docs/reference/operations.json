@@ -4066,5 +4066,528 @@
         "additionalProperties": true
       }
     }
+  },
+  {
+    "id": "usage.get",
+    "summary": "Show what sandboxes used in a month",
+    "description": "Returns the hours sandboxes ran in a calendar month (UTC) and what they cost, as an estimate: totals, by environment, by provider, and your threads that used the most. Builds and sandboxes prepared ahead count too. The month defaults to the current one.",
+    "method": "GET",
+    "path": "/t3cloud/v1/usage",
+    "permission": "organization:read",
+    "cli": {},
+    "mcp": {
+      "readOnly": true
+    },
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string"
+        },
+        "hours": {
+          "type": "number"
+        },
+        "unpricedHours": {
+          "type": "number",
+          "description": "The part of the hours that has no known price, so the estimate leaves it out."
+        },
+        "estimatedUsd": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "An estimate in US dollars, or null when none of these hours has a known price."
+        },
+        "running": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991,
+          "description": "Sandboxes running now, builds and prepared ones included."
+        },
+        "environments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "hours": {
+                "type": "number"
+              },
+              "unpricedHours": {
+                "type": "number",
+                "description": "The part of the hours that has no known price, so the estimate leaves it out."
+              },
+              "estimatedUsd": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An estimate in US dollars, or null when none of these hours has a known price."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "hours",
+              "unpricedHours",
+              "estimatedUsd"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "hours": {
+                "type": "number"
+              },
+              "unpricedHours": {
+                "type": "number",
+                "description": "The part of the hours that has no known price, so the estimate leaves it out."
+              },
+              "estimatedUsd": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An estimate in US dollars, or null when none of these hours has a known price."
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "hours",
+              "unpricedHours",
+              "estimatedUsd"
+            ],
+            "additionalProperties": true
+          }
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "hours": {
+                "type": "number"
+              },
+              "unpricedHours": {
+                "type": "number",
+                "description": "The part of the hours that has no known price, so the estimate leaves it out."
+              },
+              "estimatedUsd": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An estimate in US dollars, or null when none of these hours has a known price."
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "hours",
+              "unpricedHours",
+              "estimatedUsd"
+            ],
+            "additionalProperties": true
+          }
+        }
+      },
+      "required": [
+        "month",
+        "hours",
+        "unpricedHours",
+        "estimatedUsd",
+        "running",
+        "environments",
+        "threads",
+        "providers"
+      ],
+      "additionalProperties": true
+    }
+  },
+  {
+    "id": "usage.limits",
+    "summary": "Show the organization's sandbox limits and rates",
+    "description": "Returns how many sandboxes may run at once, the monthly budget and hours, and the rates that replace a provider's list price. Null means no limit.",
+    "method": "GET",
+    "path": "/t3cloud/v1/usage/limits",
+    "permission": "organization:read",
+    "cli": {},
+    "mcp": {
+      "readOnly": true
+    },
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "maxRunning": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "monthlyBudgetUsd": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "monthlyHours": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "e2b",
+                  "daytona",
+                  "freestyle",
+                  "upstash",
+                  "vercel",
+                  "superserve",
+                  "tenki",
+                  "agent37",
+                  "styne",
+                  "maritime",
+                  "instabox",
+                  "buddy",
+                  "docker"
+                ]
+              },
+              "vcpuHour": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "memoryGbHour": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "diskGbHour": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              }
+            },
+            "required": [
+              "provider",
+              "vcpuHour",
+              "memoryGbHour",
+              "diskGbHour"
+            ],
+            "additionalProperties": true,
+            "description": "What the organization pays a provider, in US dollars per hour of one vCPU, one GB of memory and one GB of disk."
+          },
+          "maxItems": 13
+        }
+      },
+      "required": [
+        "maxRunning",
+        "monthlyBudgetUsd",
+        "monthlyHours",
+        "rates"
+      ],
+      "additionalProperties": true
+    }
+  },
+  {
+    "id": "usage.setLimits",
+    "summary": "Limit how many sandboxes run and what they may cost",
+    "description": "Changes the limits sent and keeps the rest. Null removes a limit. At a limit t3cloud refuses to start, wake or build, and never stops an agent that is working. The budget uses estimates and leaves out providers with no known price; monthlyHours covers every provider. The rates sent replace all the ones there.",
+    "method": "PATCH",
+    "path": "/t3cloud/v1/usage/limits",
+    "permission": "organization:admin",
+    "cli": {},
+    "mcp": false,
+    "input": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "maxRunning": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "monthlyBudgetUsd": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "monthlyHours": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "e2b",
+                  "daytona",
+                  "freestyle",
+                  "upstash",
+                  "vercel",
+                  "superserve",
+                  "tenki",
+                  "agent37",
+                  "styne",
+                  "maritime",
+                  "instabox",
+                  "buddy",
+                  "docker"
+                ]
+              },
+              "vcpuHour": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "memoryGbHour": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "diskGbHour": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              }
+            },
+            "required": [
+              "provider",
+              "vcpuHour",
+              "memoryGbHour",
+              "diskGbHour"
+            ],
+            "additionalProperties": true,
+            "description": "What the organization pays a provider, in US dollars per hour of one vCPU, one GB of memory and one GB of disk."
+          },
+          "maxItems": 13
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "maxRunning": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "monthlyBudgetUsd": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "monthlyHours": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "provider": {
+                "type": "string",
+                "enum": [
+                  "e2b",
+                  "daytona",
+                  "freestyle",
+                  "upstash",
+                  "vercel",
+                  "superserve",
+                  "tenki",
+                  "agent37",
+                  "styne",
+                  "maritime",
+                  "instabox",
+                  "buddy",
+                  "docker"
+                ]
+              },
+              "vcpuHour": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "memoryGbHour": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "diskGbHour": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000
+              }
+            },
+            "required": [
+              "provider",
+              "vcpuHour",
+              "memoryGbHour",
+              "diskGbHour"
+            ],
+            "additionalProperties": true,
+            "description": "What the organization pays a provider, in US dollars per hour of one vCPU, one GB of memory and one GB of disk."
+          },
+          "maxItems": 13
+        }
+      },
+      "required": [
+        "maxRunning",
+        "monthlyBudgetUsd",
+        "monthlyHours",
+        "rates"
+      ],
+      "additionalProperties": true
+    }
   }
 ]

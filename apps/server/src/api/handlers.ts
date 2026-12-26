@@ -49,5 +49,8 @@ export function makeHandlers(svc: Services, auth: Auth, usecases: UseCases, agen
     "github.status": (actor) => usecases.githubStatus(actor),
     "github.auth": (actor, input) => usecases.githubAuth(actor, input),
     "repositories.available": (actor, input) => usecases.repositoriesAvailable(actor, input),
+    "usage.get": (actor, input) => usecases.usageGet(actor, input),
+    "usage.limits": (actor) => usecases.usageLimits(actor),
+    "usage.setLimits": (actor, input) => usecases.usageSetLimits(actor, input),
   };
 }

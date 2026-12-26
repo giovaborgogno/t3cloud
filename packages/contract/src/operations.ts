@@ -10,10 +10,15 @@ import {
   Environment,
   EnvironmentSummary,
   Id,
+  MaxRunning,
+  Month,
+  MonthlyBudget,
+  MonthlyHours,
   Name,
   Network,
   Ok,
   ProviderKind,
+  ProviderRates,
   RepositoryInput,
   Resources,
   SandboxProvider,
@@ -21,6 +26,8 @@ import {
   SandboxProviderOut,
   SetupScript,
   Thread,
+  Usage,
+  UsageLimits,
   VariableInput,
   VariableName,
 } from "./schemas.ts";
@@ -537,6 +544,52 @@ export const repositoriesAvailable = operation({
   mcp: { readOnly: true },
 });
 
+export const usageGet = operation({
+  id: "usage.get",
+  summary: "Show what sandboxes used in a month",
+  description:
+    "Returns the hours sandboxes ran in a calendar month (UTC) and what they cost, as an estimate: totals, by environment, by provider, and your threads that used the most. Builds and sandboxes prepared ahead count too. The month defaults to the current one.",
+  method: "GET",
+  path: "/usage",
+  input: Schema.Struct({ month: Schema.optionalKey(Month) }),
+  output: Usage,
+  permission: "organization:read",
+  cli: {},
+  mcp: { readOnly: true },
+});
+
+export const usageLimits = operation({
+  id: "usage.limits",
+  summary: "Show the organization's sandbox limits and rates",
+  description: "Returns how many sandboxes may run at once, the monthly budget and hours, and the rates that replace a provider's list price. Null means no limit.",
+  method: "GET",
+  path: "/usage/limits",
+  input: Schema.Struct({}),
+  output: UsageLimits,
+  permission: "organization:read",
+  cli: {},
+  mcp: { readOnly: true },
+});
+
+export const usageSetLimits = operation({
+  id: "usage.setLimits",
+  summary: "Limit how many sandboxes run and what they may cost",
+  description:
+    "Changes the limits sent and keeps the rest. Null removes a limit. At a limit t3cloud refuses to start, wake or build, and never stops an agent that is working. The budget uses estimates and leaves out providers with no known price; monthlyHours covers every provider. The rates sent replace all the ones there.",
+  method: "PATCH",
+  path: "/usage/limits",
+  input: Schema.Struct({
+    maxRunning: Schema.optionalKey(MaxRunning),
+    monthlyBudgetUsd: Schema.optionalKey(MonthlyBudget),
+    monthlyHours: Schema.optionalKey(MonthlyHours),
+    rates: Schema.optionalKey(ProviderRates),
+  }),
+  output: UsageLimits,
+  permission: "organization:admin",
+  cli: {},
+  mcp: false,
+});
+
 export const operations = [
   accountGet,
   accountSetSandboxKey,
@@ -571,6 +624,9 @@ export const operations = [
   githubStatus,
   githubAuth,
   repositoriesAvailable,
+  usageGet,
+  usageLimits,
+  usageSetLimits,
 ] as const;
 
 export type AnyOperation = (typeof operations)[number];
