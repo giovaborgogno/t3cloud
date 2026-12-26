@@ -9,7 +9,7 @@ import { approve, link, postJson, register } from "./fixtures/link.ts";
 import { startRelay, type FakeRelay } from "./fixtures/relay.ts";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
 import { RawRpc, failureTag } from "./rpc.ts";
-import { attach, decodes, launchPayload, openRpc, pair, readyEnvironment, ticket } from "./t3.ts";
+import { attach, decodes, launchPayload, openRpc, pair, readyEnvironment, ticket, whenReady } from "./t3.ts";
 
 const fixtures = payloads as Record<string, unknown>;
 
@@ -314,7 +314,8 @@ describe("RPC policies", () => {
     expect(config.exit!.value).toMatchObject({ environment: { label: "Cloud" }, settings: { branchNamePrefix: "gio" } });
     const rows = await harness.t3cloud.services.db.$client`select settings from t3_settings`;
     expect(rows).toHaveLength(1);
-    expect(rows[0].settings).not.toContain("gio");
+    expect(rows[0].settings).toStartWith("v2.");
+    expect(rows[0].settings).not.toContain('"branchNamePrefix"');
     await rpc.call("server.updateSettings", { patch: { environmentName: "", branchNamePrefix: "t3" } });
     expect((await rpc.call("server.getSettings", {})).exit!.value).toMatchObject({ branchNamePrefix: "t3", environmentName: "" });
   });
@@ -543,6 +544,7 @@ describe("schedules", () => {
 describe("phone notifications", () => {
   test("a run that ends in a real sandbox reaches the phone of the person who asked for it", async () => {
     const { notifications } = harness.t3cloud;
+    notifications.timing.cooldown = 0;
     const environment = await readyEnvironment(alice, "notified", { providers: ["codex"] });
     const asked = await alice.client.call(Ops.notificationsTurnOn, { email: "alice@t3.example" });
     expect(asked).toMatchObject({ status: "asking", code: relay.codeOf(relay.latest()) });
@@ -555,8 +557,9 @@ describe("phone notifications", () => {
       ...launchPayload(environment.id, threadId), title: "Fix the login", initialMessage: { text: "words only for the agent", attachments: [] },
     }, 1, 60_000);
     expect(launched.exit?._tag).toBe("Success");
-    await until(async () => relay.delivered.length, (count) => count > 0, 60_000);
-    expect(relay.delivered).toMatchObject([{ account: "alice-t3", threadId, state: { phase: "failed", threadTitle: "Fix the login", projectTitle: "notified", modelTitle: "gpt-5" } }]);
+    const notices = () => relay.delivered.filter((notice) => notice.threadId === threadId);
+    await until(async () => notices().length, (count) => count > 0, 60_000);
+    expect(notices()).toMatchObject([{ account: "alice-t3", threadId, state: { phase: "failed", threadTitle: "Fix the login", projectTitle: "notified", modelTitle: "gpt-5" } }]);
     expect(JSON.stringify(relay.delivered)).not.toContain("words only");
     expect(await alice.client.call(Ops.notificationsTest, {}).catch((error: Error) => error.message)).toEqual({ phones: 1 });
     await alice.client.call(Ops.notificationsTurnOff, {});
@@ -616,8 +619,8 @@ describe("attachments", () => {
 
   test("files reach the sandbox with the first message and with the next ones", async () => {
     const { projectId } = (await rpc.call("projects.ensureScratch", {})).exit!.value as { projectId: string };
-    const starter = (await alice.client.call(Ops.environmentsList, {})).find(({ isDefault }) => isDefault)!;
-    for (let attempt = 0; attempt < 300 && !(await alice.client.call(Ops.environmentsGet, { id: starter.id })).readyBuild; attempt++) await Bun.sleep(200);
+    await alice.client.call(Ops.buildsStart, { environmentId: "default" });
+    await whenReady(alice, "default");
     const image = (await attach(harness, rpc, picture, { name: "shot.png", mimeType: "image/png" })).attachment;
     const file = (await attach(harness, rpc, notes, { type: "file", name: "notes.txt", mimeType: "text/plain" })).attachment;
     const threadId = crypto.randomUUID();
