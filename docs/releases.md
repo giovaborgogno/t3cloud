@@ -58,8 +58,8 @@ gh attestation verify t3cloud-linux-x64 --repo giovaborgogno/t3cloud
    **Unreleased** section at the top.
 
    The release job uses that version’s section as the GitHub Release notes.
-   A missing or empty section fails the job after the image tags have been
-   published. Preview the notes before tagging. Replace `v0.1.0` with your tag.
+   A missing or empty section stops the release before anything is published.
+   Preview the notes before tagging. Replace `v0.1.0` with your tag.
 
    ```sh
    bun scripts/release-notes.ts v0.1.0
