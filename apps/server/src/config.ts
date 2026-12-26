@@ -3,7 +3,7 @@ import { isLoopback, isSandboxProviderId, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDER
 
 const BUILT_WEB = new URL("../../web/dist", import.meta.url).pathname;
 
-const T3_VERSION = "0.1.18-nightly.20261223.6701";
+const T3_VERSION = "0.1.19-nightly.20261226.6833";
 
 export type DeploymentCredentials = Partial<Record<SandboxProviderId, Readonly<Record<string, string>>>>;
 

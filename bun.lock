@@ -52,7 +52,7 @@
       },
       "devDependencies": {
         "e2b": "2.68.0",
-        "t3": "0.1.18-nightly.20261223.6701",
+        "t3": "0.1.19-nightly.20261226.6833",
       },
     },
     "apps/web": {
@@ -591,7 +591,7 @@
 
     "styled-jsx": ["styled-jsx@5.1.6", "", { "dependencies": { "client-only": "0.0.1" }, "peerDependencies": { "@babel/core": "*", "babel-plugin-macros": "*", "react": ">= 16.8.0 || 17.x.x || ^18.0.0-0 || ^19.0.0-0" }, "optionalPeers": ["@babel/core", "babel-plugin-macros"] }, "sha512-qSVyDTeMotdvQYoHWLNGwRFJHC+i+ZvdBRYosOFgC+Wg1vx4frN2/RG/NA7SYqqvKNLf39P2LSRA2pu6n0XYZA=="],
 
-    "t3": ["t3@0.1.18-nightly.20261223.6701", "", { "bin": { "t3": "bin/t3.mjs" } }, "sha512-cdemC+5ZtcPnDCvrJNGGFYkzbPFS5yztjmt8XjDyomKlyhccrn0OpL+ezzBZ95vd5XZJLfXisq+YsUKpWTnyYw=="],
+    "t3": ["t3@0.1.19-nightly.20261226.6833", "", { "bin": { "t3": "bin/t3.mjs" } }, "sha512-e9M24hr9fhabHt+WcN1p/DedK5EKv/TRseYPbFh3L+VvxUBbqFVKeY2g0kxJ0gynF4kbw34hi4K0VQZTID3L5g=="],
 
     "tailwind-merge": ["tailwind-merge@3.7.3", "", {}, "sha512-mso1nJGehpi+6B8vjy21KqSBRiH07O2gTohSaf7TjbNTYRtT8CHqKJ+6IykDEhfE8e1UpKX7Cx5WjL3QI7jbrQ=="],
 
