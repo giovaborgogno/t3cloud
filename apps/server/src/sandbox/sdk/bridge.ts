@@ -61,7 +61,8 @@ export const T3_PORT = 3773;
 const QUICK_COMMAND_MS = 60_000;
 const NPM_CACHE = "/var/tmp/.t3cloud-npm";
 const IMAGE_STEP_MS = 30 * 60_000;
-const WRITE_CHUNK = /[^]{1,60000}/gu;
+const INPUT_CHARS = 60_000;
+const WRITE_CHUNK = new RegExp(`[^]{1,${INPUT_CHARS}}`, "gu");
 const FOLLOW_GRACE_MS = 30_000;
 const LOST_CONNECTIONS = 3;
 const RECONNECT_MS = 1_000;
@@ -143,7 +144,7 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
       return { allow: [...allowOut] };
     };
 
-    const execute = async (provider: SdkProvider, id: string, command: string, input: Omit<CommandInput, "command" | "root"> & { stdin?: string }) => {
+    const execute = async (provider: SdkProvider, id: string, command: string, input: Omit<CommandInput, "command" | "root">) => {
       const result = await guard(() => provider.exec(id, {
         command,
         cwd: "/",
@@ -283,6 +284,7 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
     };
 
     return {
+      inputChars: INPUT_CHARS,
       limits: async () => (binding.limits ? guard(binding.limits) : limits),
       hasImage: async (name) => (binding.images ? guard(() => binding.images!.has(name)) : (await findImage(name)) !== null),
       async buildImage(image, onLog, onBuilder) {

@@ -9,6 +9,8 @@ import type { SandboxAdapter, SandboxState } from "./sdk/adapter.ts";
 
 const T3_DOWNLOADS = join(homedir(), ".cache", "t3cloud", "t3-runtime");
 
+const INPUT_CHARS = 60_000;
+
 interface LocalSandbox {
   readonly ref: string;
   readonly port: number;
@@ -76,6 +78,7 @@ export function localSandboxes(options: { base: string; binPath: string }): Gate
   };
 
   const adapter: SandboxAdapter = {
+    inputChars: INPUT_CHARS,
     async limits() {
       return SANDBOX_PROVIDERS.e2b.limits;
     },
@@ -107,7 +110,7 @@ export function localSandboxes(options: { base: string; binPath: string }): Gate
       });
       return ref;
     },
-    async run(ref, { command, timeoutMs, onOutput }) {
+    async run(ref, { command, timeoutMs, stdin, onOutput }) {
       const sandbox = await need(ref);
       if (sandbox.state !== "running") throw new Error(`sandbox ${ref} is paused`);
       return new Promise<number>((resolve, reject) => {
@@ -116,6 +119,8 @@ export function localSandboxes(options: { base: string; binPath: string }): Gate
           env: environment(sandbox),
         });
         const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+        child.stdin.on("error", () => undefined);
+        child.stdin.end(stdin ?? "");
         child.stdout.on("data", (chunk) => onOutput("stdout", String(chunk)));
         child.stderr.on("data", (chunk) => onOutput("stderr", String(chunk)));
         child.on("error", reject);

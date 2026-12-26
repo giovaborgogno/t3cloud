@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { LOCAL_ACCOUNT } from "../src/sandbox/provider.ts";
+import { LOCAL_ACCOUNT, type SandboxProvider } from "../src/sandbox/provider.ts";
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,6 +7,33 @@ import { tmpdir } from "node:os";
 import * as Ops from "@t3cloud/contract";
 import { launchPayload, openRpc, pair, readyEnvironment } from "./t3.ts";
 import { startHarness, until } from "./harness.ts";
+
+const SLOW_TRIP_MS = 500;
+
+function countTrips(provider: SandboxProvider) {
+  const done = new Map<string, number>();
+  const beforeT3: number[] = [];
+  const { exec, writeFile, spawn } = provider;
+  const counted = async <T>(ref: string, work: () => Promise<T>) => {
+    const trip = (done.get(ref) ?? 0) + 1;
+    await Bun.sleep(SLOW_TRIP_MS);
+    const result = await work();
+    done.set(ref, Math.max(done.get(ref) ?? 0, trip));
+    return result;
+  };
+  provider.exec = (account, ref, ...rest) => counted(ref, () => exec(account, ref, ...rest));
+  provider.writeFile = (account, ref, ...rest) => counted(ref, () => writeFile(account, ref, ...rest));
+  provider.spawn = async (account, ref, command) => {
+    beforeT3.push(done.get(ref) ?? 0);
+    await spawn(account, ref, command);
+  };
+  return {
+    beforeT3() {
+      Object.assign(provider, { exec, writeFile, spawn });
+      return beforeT3;
+    },
+  };
+}
 
 test("one private login serves two T3 launches with one renewal per account and independent thread sandboxes", async () => {
   const h = await startHarness({ T3CLOUD_PERSONAL_PROVIDERS: "1", T3CLOUD_ALLOWED_EMAILS: "owner@example.com,bob@example.com" });
@@ -83,6 +110,11 @@ test("one private login serves two T3 launches with one renewal per account and 
       const subscription = rpc.call("subscribeServerConfig", {}, 2, 75_000);
       const launches = await Promise.all(ids.map((id) => rpc.call("orchestration.launchThread", launchPayload(env.id, id), 1, 60_000)));
       for (const result of launches) expect(result.exit?._tag).toBe("Success");
+      const trips = countTrips(sandbox);
+      const third = crypto.randomUUID();
+      expect((await rpc.call("orchestration.launchThread", launchPayload(env.id, third), 1, 60_000)).exit?._tag).toBe("Success");
+      expect(trips.beforeT3()).toEqual([2]);
+      await client.call(Ops.threadsDelete, { id: third });
       const updates = (await subscription).chunks;
       expect(updates[1]).toMatchObject({ type: "providerStatuses" });
       const threadRpc = await h.t3cloud.fleet.clientFor(ids[0]!);
