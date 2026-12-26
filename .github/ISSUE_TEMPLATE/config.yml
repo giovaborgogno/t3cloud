@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/giovaborgogno/t3cloud/security/advisories/new
+    about: Never put security reports in public issues.
+  - name: T3 Code bugs
+    url: https://github.com/pingdotgg/t3code/issues
+    about: Report it there only if you can reproduce the problem without t3cloud.

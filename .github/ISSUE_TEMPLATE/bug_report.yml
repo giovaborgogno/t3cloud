@@ -1,0 +1,44 @@
+name: Bug report
+description: Tell us how to reproduce a problem with t3cloud.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Never paste keys, tokens, pairing links or your .env file.
+        [Report vulnerabilities privately](https://github.com/giovaborgogno/t3cloud/security/advisories/new).
+  - type: input
+    id: version
+    attributes:
+      label: t3cloud version
+      description: Give the release tag or commit if you built from source.
+    validations:
+      required: true
+  - type: input
+    id: deployment
+    attributes:
+      label: How do you run t3cloud?
+      placeholder: Railway, Docker Compose, from source…
+    validations:
+      required: true
+  - type: input
+    id: provider
+    attributes:
+      label: Sandbox provider
+      description: If you haven’t chosen one yet, say so.
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: T3 Code client
+      description: Include the app, version and operating system if relevant.
+      placeholder: Desktop, browser, phone or no client connected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How can we reproduce it?
+      description: Include the steps, what you expected and what happened instead.
+    validations:
+      required: true

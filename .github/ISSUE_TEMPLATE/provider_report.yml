@@ -1,0 +1,41 @@
+name: Sandbox provider test
+description: Share a live test result for an experimental provider.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Follow the [live test instructions](https://github.com/giovaborgogno/t3cloud/blob/main/docs/development.md#contributing).
+        The test spends provider credits. Check that it ran and wasn’t skipped.
+        Remove keys, tokens, private URLs and account details from any output.
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Sandbox provider
+      options:
+        - Luxor (tenki)
+        - Styne (styne)
+        - Maritime (maritime)
+        - Instabox (instabox)
+        - Buddy (buddy)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: t3cloud release or commit
+    validations:
+      required: true
+  - type: input
+    id: size
+    attributes:
+      label: Provider plan and requested size
+      description: Give T3CLOUD_LIVE_SIZE in vCPUs, GB of memory and GB of disk, or say default.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Did the live test pass?
+      description: Include the measured size, any failing step and whether cleanup left anything running.
+    validations:
+      required: true
