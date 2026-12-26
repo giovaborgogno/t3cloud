@@ -1,6 +1,6 @@
 # t3cloud landing
 
-Next.js App Router workspace with strict TypeScript and Bun. The build exports a static site with a scroll-driven walkthrough.
+Next.js App Router workspace with strict TypeScript and Bun. The build exports a static site. `app/world.ts` draws the pixel scene on one canvas, driven by scroll, from the art in `public/scene/`.
 
 ## Develop
 

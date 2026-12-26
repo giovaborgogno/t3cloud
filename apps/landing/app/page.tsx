@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Walkthrough } from "./walkthrough";
+import { Scene } from "./scene";
 import { deployUrl, description, indexable, repoUrl, site } from "./site";
 
 export const metadata: Metadata = {
@@ -36,76 +36,53 @@ function Brand() {
   );
 }
 
+const steps = [
+  ["Deploy the server", <>Use the Railway button or <a href={`${repoUrl}/blob/main/docs/self-hosting.md`}>Docker Compose</a>. It needs to stay online while your agents work.</>],
+  ["Add a sandbox provider", "Paste an API key from E2B, Daytona or another provider. If you run the server yourself, Docker can run the sandboxes on it."],
+  ["Connect T3 Code", "Set up Claude or Codex, connect GitHub and pair T3 Code. Then choose t3cloud below the message box."],
+] as const;
+
+const questions = [
+  ["Does each agent really get its own machine?", "Each thread gets a separate sandbox, so five threads run in five sandboxes. If you choose Docker, those sandboxes share the host’s disk."],
+  ["What does it cost?", "t3cloud is free and open source. Your host and your sandbox provider bill separately, and your usual subscription or API charges still apply."],
+  ["Which sandbox providers can I use?", "We’ve tested E2B, Daytona, Freestyle, Upstash Box, Vercel Sandbox, Superserve, Agent37 and Docker. Support for Luxor, Styne, Maritime, Instabox and Buddy is experimental."],
+  ["What happens to my files when a sandbox sleeps?", "Your files survive sleep, and some providers also keep running processes. Push work you want to keep to a remote repo in case your provider deletes the sandbox."],
+] as const;
+
 export default function Home() {
+  const actions = (
+    <div className="actions">
+      <a href={deployUrl}>Deploy on Railway</a>
+      <a href={repoUrl}>View on GitHub</a>
+    </div>
+  );
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <main>
-        <section className="hero">
-          <div className="sky" aria-hidden="true">
-            <img src="/clouds.png" width="640" height="260" fetchPriority="high" alt="" />
-            <div />
+        <Scene brand={<Brand />} actions={actions} deploy={deployUrl} repo={repoUrl}>
+          <div className="panel">
+            <h2>Host your own t3cloud.</h2>
+            <p>t3cloud is free and open source. You pay for hosting, sandbox usage and your usual Claude or Codex plan.</p>
+            {actions}
+            <ol>
+              {steps.map(([name, text]) => <li key={name}><h3>{name}</h3><p>{text}</p></li>)}
+            </ol>
+            <div className="faq">
+              {questions.map(([question, answer]) => (
+                <details key={question} name="faq">
+                  <summary>{question}</summary>
+                  <p>{answer}</p>
+                </details>
+              ))}
+            </div>
+            <footer>
+              <div className="sleeper" aria-hidden="true" />
+              <div className="wordmark" aria-hidden="true">t3cloud</div>
+            </footer>
           </div>
-          <Brand />
-          <h1>Cloud environments <br />for T3 Code</h1>
-          <p>Run each agent session in the cloud, in its own&nbsp;sandbox.</p>
-          <div className="actions">
-            <a href={deployUrl}>Deploy on Railway</a>
-            <a href={repoUrl}>View on GitHub</a>
-          </div>
-          <a href="#demo" className="tour-link">
-            See how it works
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M8 2v12m-5-5 5 5 5-5" />
-            </svg>
-          </a>
-        </section>
-        <section className="tour" id="demo" aria-labelledby="how">
-          <header>
-            <h2 id="how">How it works</h2>
-            <a href={deployUrl} className="deploy">Deploy on Railway</a>
-          </header>
-          <Walkthrough />
-        </section>
-        <section className="questions" id="faq" aria-labelledby="details">
-          <h2 id="details">Under the hood</h2>
-          <div>
-            <details>
-              <summary>How does t3cloud connect to T3 Code?</summary>
-              <p>Pair t3cloud once per device as a remote host. Your repos appear as T3 Code projects. t3cloud routes each thread’s terminal, file operations and agent calls to its own sandbox.</p>
-            </details>
-            <details>
-              <summary>What changes when I rebuild an environment?</summary>
-              <p>New threads use the latest successful build. Existing threads keep their sandbox and working tree, even if you change the setup script or a subsequent build fails.</p>
-            </details>
-            <details>
-              <summary>What carries over when I switch agents?</summary>
-              <p>You can hand the next turn to either Codex or Claude Code. The checkout stays on the same sandbox, including staged changes, untracked files and local build artifacts.</p>
-            </details>
-            <details>
-              <summary>Can I restrict outbound traffic?</summary>
-              <p>Set a host allowlist per environment. t3cloud also allows the configured agent APIs and repo hosts. You can enable access to package registries separately.</p>
-            </details>
-            <details>
-              <summary>What persists when a thread goes idle?</summary>
-              <p>t3cloud suspends the sandbox after the environment’s idle timeout and preserves its disk. Reopen the thread to resume with your working tree and history intact.</p>
-            </details>
-          </div>
-        </section>
+        </Scene>
       </main>
-      <footer>
-        <div className="footer-content">
-          <div>
-            <Brand />
-            <p>Cloud environments for T3 Code</p>
-          </div>
-          <nav aria-label="Footer">
-            <a href="#demo">How it works</a>
-            <a href="#faq">FAQ</a>
-            <a href={deployUrl} className="deploy">Deploy on Railway</a>
-          </nav>
-        </div>
-      </footer>
     </>
   );
 }

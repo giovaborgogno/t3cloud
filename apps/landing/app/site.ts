@@ -6,4 +6,4 @@ export const indexable = process.env.VERCEL_ENV !== "preview" && site.protocol =
 export const deployUrl = "https://railway.com/new/template/Afx8pR";
 export const repoUrl = "https://github.com/giovaborgogno/t3cloud";
 export const title = "t3cloud — Cloud environments for T3 Code";
-export const description = "Run Codex and Claude Code in isolated cloud sandboxes, one per T3 Code thread. Switch agents mid-thread and keep working with your laptop closed.";
+export const description = "Each T3 Code thread runs in its own cloud sandbox, with its own CPU, memory and disk. Use Claude or Codex. Open source and self-hosted.";
