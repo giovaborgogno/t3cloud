@@ -3,21 +3,21 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 if [ -e .env ]; then
-  echo "deploy/.env already exists, so nothing changed. It holds the key that encrypts your data." >&2
+  echo "deploy/.env already exists. Edit it to change settings and keep the original master key." >&2
   exit 1
 fi
 
 address="${1:-}"
 email="${2:-}"
-[ -n "$address" ] || read -rp "Domain for t3cloud, or localhost to try it on this machine [localhost]: " address
-[ -n "$email" ] || read -rp "Your email: " email
+[ -n "$address" ] || read -rp "Enter your domain or press Enter to use localhost: " address
+[ -n "$email" ] || read -rp "Email address for your t3cloud account: " email
 address="${address:-localhost}"
 address="${address#http://}"
 address="${address#https://}"
 address="$(printf %s "${address%%/*}" | tr "[:upper:]" "[:lower:]")"
 
 if ! [[ "$email" =~ ^[^[:space:],@\'\"\$]+@[^[:space:],@\'\"\$]+$ ]]; then
-  echo "\"$email\" is not an email address." >&2
+  echo "Enter a valid email address in place of \"$email\" and run setup again." >&2
   exit 1
 fi
 if [[ "$address" =~ ^(localhost|127\.0\.0\.1)(:8787)?$ ]]; then
@@ -25,7 +25,7 @@ if [[ "$address" =~ ^(localhost|127\.0\.0\.1)(:8787)?$ ]]; then
 elif [[ "$address" =~ ^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$ ]]; then
   url="https://$address"
 else
-  echo "\"$address\" is not a domain. Caddy needs one to get an HTTPS certificate." >&2
+  echo "Could not use \"$address\". Enter a domain such as t3.example.com or use localhost." >&2
   exit 1
 fi
 
@@ -44,5 +44,5 @@ umask 077
 } > .env.new
 mv .env.new .env
 
-echo "Wrote deploy/.env. Save a copy of T3CLOUD_MASTER_KEY somewhere else: without it, your saved credentials can't be read."
-echo "Next: docker compose up -d, then open $url and register as $email."
+echo "Created deploy/.env. Back up T3CLOUD_MASTER_KEY separately from Postgres. You need it to restore saved credentials."
+echo "Run docker compose up -d in deploy/. Open $url and register as $email right away. t3cloud doesn't verify email addresses."

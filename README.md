@@ -30,7 +30,7 @@ GitHub sign-in, updates, forks and plan limits.
 
 ## Self-host with Docker Compose
 
-On a host with Docker and Compose, run these commands from the repository root.
+Install Bash, OpenSSL and Docker with Compose. Run these commands from the repository root.
 
 ```sh
 cd deploy
@@ -38,7 +38,7 @@ bash setup.sh
 docker compose up -d
 ```
 
-Enter the server address and your email when prompted. With a domain, Caddy sets up HTTPS.
+Enter your domain or `localhost`, then your email. With a domain, Caddy sets up HTTPS.
 Follow the [self-hosting guide](docs/self-hosting.md) to register and back up your key.
 
 ## Connect T3 Code
@@ -88,7 +88,10 @@ puts `t3cloud` in `~/.local/bin`. Make sure that directory is on your `PATH`.
 curl -fsSL https://raw.githubusercontent.com/giovaborgogno/t3cloud/main/scripts/install-cli.sh | sh
 ```
 
-On Windows, download the `.exe` from the [latest release](https://github.com/giovaborgogno/t3cloud/releases/latest).
+To choose a release or install directory, export `T3CLOUD_CLI_VERSION` or
+`T3CLOUD_INSTALL_DIR` before running the installer.
+
+On Windows x64, download the `.exe` from the [latest release](https://github.com/giovaborgogno/t3cloud/releases/latest).
 
 Replace the URL with your server’s address. Enter the code from the terminal in your browser.
 

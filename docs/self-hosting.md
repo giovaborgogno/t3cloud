@@ -6,7 +6,7 @@ database.
 
 ## Prepare the host
 
-Install Git, Bash and Docker with Compose. For access from another device, point a
+Install Git, Bash, OpenSSL and Docker with Compose. For access from another device, point a
 domain at the host and allow incoming TCP traffic on ports 80 and 443 for
 [Caddy](https://caddyserver.com/docs/automatic-https). Keep Postgres private.
 Run one t3cloud instance per database.
@@ -21,22 +21,43 @@ separate choice that requires access to the host’s Docker socket.
 ```sh
 git clone https://github.com/giovaborgogno/t3cloud.git
 cd t3cloud/deploy
-bash setup.sh
 ```
 
-Enter the address you’ll use to open t3cloud and your email. Setup creates
-`deploy/.env` with a new database password and `T3CLOUD_MASTER_KEY`. Keep this
-file private. Back up the master key separately from the database before you
-save credentials. A new key can’t decrypt an existing installation.
+Run `bash setup.sh` and enter your domain and the email you’ll use to register.
+To try t3cloud on this machine, press Enter at the first prompt to use `localhost`.
 
-Run the following commands in `deploy/`.
+You can also pass both values on the command line. Replace the domain and
+`YOUR-EMAIL` in this example.
+
+```sh
+bash setup.sh t3.example.com YOUR-EMAIL
+```
+
+Setup creates `deploy/.env` with a new database password and `T3CLOUD_MASTER_KEY`.
+Keep the file private. Back up the master key separately from Postgres. A new
+key can’t decrypt your saved credentials. Setup won’t overwrite an existing file.
+
+With a domain, setup writes `COMPOSE_PROFILES=https` so Compose starts Caddy
+for HTTPS. With `localhost`, Caddy stays off and the server listens at
+[localhost:8787](http://localhost:8787).
+
+Before starting the server, you can edit `deploy/.env` to choose an image or
+set a provider key.
+
+- Compose uses `latest` by default. To pin a release, set
+  `T3CLOUD_IMAGE=ghcr.io/giovaborgogno/t3cloud:0.1.0`.
+- For E2B, set `E2B_API_KEY`. For another provider, set `T3CLOUD_SANDBOX` and
+  [that provider’s variables](sandbox-providers.md#one-key-for-the-whole-deployment).
+  You can also leave these out and add your key in the web app after you register.
+
+Run these commands in `deploy/`.
 
 ```sh
 docker compose up -d
 docker compose ps
 ```
 
-Open the address you gave setup. Choose **Create one** and register with the same
+Open the URL that setup printed. Choose **Create one** and register with the same
 email right away. Password registration doesn’t verify the address. Keep
 `T3CLOUD_SIGNUP=closed` and review [who can sign in](configuration.md#sign-in)
 before adding anyone else.
@@ -58,9 +79,14 @@ From the repository root, run
 docker build --target personal -t t3cloud:personal .
 ```
 
-Use `t3cloud:personal` as the t3cloud service image and set
-`T3CLOUD_PERSONAL_PROVIDERS=1` in that service’s environment. Recreate the
-service with `docker compose up -d` from `deploy/`. Read how
+Set both values in `deploy/.env`. Replace any existing `T3CLOUD_IMAGE` line.
+
+```dotenv
+T3CLOUD_IMAGE=t3cloud:personal
+T3CLOUD_PERSONAL_PROVIDERS=1
+```
+
+Run `docker compose up -d` from `deploy/` to apply the change. Read how
 [personal accounts](provider-sign-in.md) work before connecting one.
 
 ## Back up and update

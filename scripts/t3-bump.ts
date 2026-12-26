@@ -56,13 +56,13 @@ console.log(`T3 Code ${current} -> ${version}\n${inventory}`);
 const summary = flag("--summary");
 if (summary)
   writeFileSync(summary, [
-    `Updates T3 Code from \`${current}\` to \`${version}\`.`,
+    `Update the T3 Code server and its contracts from \`${current}\` to \`${version}\`.`,
     "",
-    `[What changed in T3 Code](https://github.com/${REPOSITORY}/compare/${before}...${sha})`,
+    `[Compare the two T3 Code revisions](https://github.com/${REPOSITORY}/compare/${before}...${sha})`,
     "",
-    "**Gateway inventory**",
+    "## Gateway changes",
     "",
-    ...(changes.length ? ["```diff", ...changes, "```", "", "New and changed methods are denied until someone allows them with a test."] : ["No methods or routes changed."]),
+    ...(changes.length ? ["```diff", ...changes, "```", "", "Review the changes above. Add a gateway test before allowing a method or route marked `deny`."] : ["The gateway inventory is unchanged."]),
     "",
   ].join("\n"));
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);

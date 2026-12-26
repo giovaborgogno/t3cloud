@@ -85,4 +85,8 @@ before restarting the server. It applies pending migrations at startup.
 
 Run `bun run check` before pushing. It checks types and the no-comments rule,
 verifies the generated references and T3 pin and inventory, builds the web app
-and runs the tests.
+and runs the tests. Use `bun run check --without-tests` to skip the tests.
+
+To run just the tests, start Postgres with `bun run db:up` and run `bun run test`
+from the repository root. Bun runs four files at a time, starting with the slowest
+according to [the recorded timings](../apps/server/test/timings.json).
