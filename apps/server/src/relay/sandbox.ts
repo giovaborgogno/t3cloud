@@ -99,7 +99,8 @@ export async function setUpModels(svc: Services, account: SandboxAccount, sandbo
   if (!names.length) return { env: values, profile: "", token, unrelayed: false };
   const dir = relayDir(svc.provider.root(account, ref));
   await installScripts(svc.provider, account, ref, dir, scripts);
-  const profile = names.map((name) => `export ${realBinary(name)}="\${${realBinary(name)}:-$(command -v ${name})}"\n`).join("") +
+  const withoutLaunchers = `PATH="$(printf %s "$PATH" | sed ${shellQuote(`s|${dir}:||g`)})"`;
+  const profile = names.map((name) => `export ${realBinary(name)}="\${${realBinary(name)}:-$(${withoutLaunchers}; command -v ${name})}"\n`).join("") +
     `export PATH=${shellQuote(dir)}:"$PATH"\n`;
   return { env: values, profile, token, unrelayed: false };
 }
