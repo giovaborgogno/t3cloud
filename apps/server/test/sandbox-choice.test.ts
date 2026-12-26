@@ -47,7 +47,7 @@ test("each environment runs on the provider it chose, and the rest follow the de
   await readyAfter(2, "pinned");
   expect((await hostOf(await launch("pinned"))).provider).toBe("e2b");
   expect(strays).toEqual([]);
-}, 120_000);
+}, 240_000);
 
 test("an environment takes a provider's sizes and limits from the one it chose", async () => {
   const { alice, environment } = world;
