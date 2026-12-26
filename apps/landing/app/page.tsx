@@ -77,6 +77,7 @@ export default function Home() {
               ))}
             </div>
             <footer>
+              <p>Cloud environments for T3&nbsp;Code.</p>
               <div className="sleeper" aria-hidden="true" />
               <div className="wordmark" aria-hidden="true">t3cloud</div>
             </footer>

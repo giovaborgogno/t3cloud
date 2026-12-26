@@ -90,8 +90,8 @@ canvas[data-desk=true] + .cat { display: block }
 .act { position: relative; z-index: 2; pointer-events: none }
 .act :is(a, button, summary) { pointer-events: auto }
 .intro { height: 330vh }
-.play { height: 330vh; margin-top: -100vh }
-.setup { height: 270vh; margin-top: -100vh }
+.play { height: 220vh; margin-top: -100vh }
+.setup { height: 240vh; margin-top: -100vh }
 .sleep { height: 260vh; margin-top: -100vh }
 .morning { height: 210vh }
 .stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: clip }
@@ -111,7 +111,7 @@ h1, h2 { font-weight: 720; letter-spacing: -.058em; line-height: .94; text-wrap:
 .hero h1 { font-size: min(7.5vw, 13svh) }
 .line h2 { font-size: min(6.6vw, 12.4svh) }
 .hero p, .line p, .duo p { margin: clamp(14px, 2.4svh, 26px) auto 0; max-width: 35em; font-size: clamp(16px, 1.4vw, 21px); line-height: 1.4; letter-spacing: -.018em; font-weight: 480; color: var(--soft); text-wrap: balance }
-.agent-pill {
+.highlight {
   width: 4.37em;
   margin: 0 .06em;
   position: relative;
@@ -124,12 +124,14 @@ h1, h2 { font-weight: 720; letter-spacing: -.058em; line-height: .94; text-wrap:
   clip-path: polygon(0 .16em, .08em .16em, .08em .08em, .16em .08em, .16em 0, calc(100% - .16em) 0, calc(100% - .16em) .08em, calc(100% - .08em) .08em, calc(100% - .08em) .16em, 100% .16em, 100% calc(100% - .16em), calc(100% - .08em) calc(100% - .16em), calc(100% - .08em) calc(100% - .08em), calc(100% - .16em) calc(100% - .08em), calc(100% - .16em) 100%, .16em 100%, .16em calc(100% - .08em), .08em calc(100% - .08em), .08em calc(100% - .16em), 0 calc(100% - .16em));
   transition: width .5s var(--spring), background .35s;
 }
-.agent-pill[data-agent=codex] { background: #4767f5 }
-.agent-pill > span { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: .14em; height: 1em; padding: 0 .24em 0 .2em; white-space: nowrap; font-size: 1em; line-height: 1; transition: transform .45s cubic-bezier(.5, 0, .1, 1) }
-.agent-pill > span[data-shown=false] { transform: translateY(105%) }
-.agent-pill > span[data-shown=false]:first-child { transform: translateY(-105%) }
-.agent-pill i { width: .68em; height: .68em }
-.agent-pill i.claude { background: #fff; mask: url(/providers/claudeAgent.svg) center / contain no-repeat }
+.highlight[data-now=t3code] { width: 4.09em; color: #0a1229; background: #fff }
+.highlight[data-now=t3code] > span { padding: 0 .22em }
+.highlight[data-now=codex] { background: #4767f5 }
+.highlight > span { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: .14em; height: 1em; padding: 0 .24em 0 .2em; white-space: nowrap; font-size: 1em; line-height: 1; transition: transform .45s cubic-bezier(.5, 0, .1, 1) }
+.highlight > span[data-shown=false] { transform: translateY(105%) }
+.highlight > span[data-shown=false]:first-child { transform: translateY(-105%) }
+.highlight i { width: .68em; height: .68em }
+.highlight i.claude { background: #fff; mask: url(/providers/claudeAgent.svg) center / contain no-repeat }
 
 .actions { display: flex; justify-content: center; flex-wrap: wrap; gap: 10px; margin-top: clamp(16px, 2.8svh, 30px) }
 .actions a { display: flex; align-items: center; height: 50px; padding: 0 24px; border-radius: 99px; font-size: 16px; font-weight: 560; letter-spacing: -.02em; transition: transform .35s var(--spring), background .2s }
@@ -205,7 +207,7 @@ h1, h2 { font-weight: 720; letter-spacing: -.058em; line-height: .94; text-wrap:
 .bring { padding: 24vh 0 12vh; display: grid; grid-template-columns: 100%; gap: 24vh; overflow-x: clip }
 .duo { position: relative; text-align: center; padding: 0 16px; min-height: 70vh; display: flex; flex-direction: column; justify-content: center }
 .duo h2, .where h2 { font-size: min(10.4vw, 21svh); line-height: .86 }
-.duo h2 { max-width: 7.6em; margin: 0 auto }
+.duo h2 { max-width: 9em; margin: 0 auto }
 .where { text-align: center }
 .where h2 { max-width: 8.6em; margin: 0 auto }
 .crt {
@@ -272,6 +274,7 @@ h1, h2 { font-weight: 720; letter-spacing: -.058em; line-height: .94; text-wrap:
 .faq p { max-width: 40em; padding: 0 32px 28px 0; font-size: 17px; line-height: 1.5; letter-spacing: -.012em; color: #aebbdb; text-wrap: pretty }
 footer { --s: .28vw; position: relative; margin-top: clamp(150px, 24vw, 380px) }
 .wordmark { font-size: 25.5vw; font-weight: 760; letter-spacing: -.07em; line-height: .72; padding-bottom: .02em; margin-bottom: -.03em; white-space: nowrap; color: #75aeff }
+footer p { position: absolute; left: clamp(16px, 2.4vw, 60px); bottom: calc(100% + 2.4vw); width: 9.6em; font-size: clamp(22px, 3.7vw, 72px); font-weight: 680; line-height: 1; letter-spacing: -.045em; text-align: left }
 .sleeper {
   position: absolute;
   z-index: 1;
@@ -296,6 +299,7 @@ footer { --s: .28vw; position: relative; margin-top: clamp(150px, 24vw, 380px) }
   .hero p, .line p, .duo p { font-size: 15.5px }
   .actions a { height: 44px; padding: 0 18px; font-size: 15px }
   .duo h2, .where h2, .panel h2 { font-size: 16vw }
+  .duo h2 { line-height: 1.02 }
   .crt { --s: 1.7px }
   .crt.left { top: -17vh }
   .chip-0 { --dx: -29vw }
@@ -310,8 +314,9 @@ footer { --s: .28vw; position: relative; margin-top: clamp(150px, 24vw, 380px) }
   .panel h3 { margin: 6px 0 6px }
   .bubble { left: auto; right: 14px; transform-origin: 80% 130% }
   .bubble[data-on=true] { transform: translateY(-116%) }
-  footer { --s: .36vw }
+  footer { --s: .36vw; margin-top: 250px }
   .sleeper { left: 34% }
+  footer p { bottom: calc(100% + 27vw) }
 }
 @media (min-width: 701px) and (max-height: 760px) {
   .hero, .line { top: 74px }

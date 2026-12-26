@@ -5,6 +5,8 @@ import { Cue, Words } from "./words";
 import { type Agent, type Status, World } from "./world";
 
 const NAMES: Record<Agent, string> = { claude: "Claude", codex: "Codex" };
+const APPS = [{ id: "t3code", name: "T3\u00a0Code" }];
+const AGENTS = (["claude", "codex"] as const).map((id) => ({ id, name: NAMES[id], logo: <Logo agent={id} /> }));
 const COUNTS = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
 const PROVIDERS = ["E2B", "Daytona", "Freestyle", "Upstash Box", "Vercel Sandbox", "Superserve", "Agent37", "Docker", "Luxor", "Styne", "Maritime", "Instabox", "Buddy"];
 
@@ -24,26 +26,26 @@ function Logo({ agent }: { agent: Agent }) {
   return <i className={agent} aria-hidden="true" />;
 }
 
-function AgentPill() {
-  const [agent, setAgent] = useState<Agent>("claude");
+function Highlight({ options }: { options: readonly { id: string; name: string; logo?: ReactNode }[] }) {
+  const [index, setIndex] = useState(0);
   const [width, setWidth] = useState<number>();
-  const names = useRef<Record<Agent, HTMLSpanElement | null>>({ claude: null, codex: null });
+  const names = useRef<(HTMLSpanElement | null)[]>([]);
   useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const timer = setInterval(() => setAgent((now) => (now === "claude" ? "codex" : "claude")), 2600);
+    if (options.length < 2 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const timer = setInterval(() => setIndex((now) => (now + 1) % options.length), 2600);
     return () => clearInterval(timer);
-  }, []);
+  }, [options]);
   useEffect(() => {
-    const measure = () => setWidth(names.current[agent]?.offsetWidth);
+    const measure = () => setWidth(names.current[index]?.offsetWidth);
     measure();
     void document.fonts.ready.then(measure);
     addEventListener("resize", measure);
     return () => removeEventListener("resize", measure);
-  }, [agent]);
+  }, [index]);
   return (
-    <span className="agent-pill" data-agent={agent} style={{ width }}>
-      {(["claude", "codex"] as const).map((name) => (
-        <span key={name} ref={(el) => { names.current[name] = el; }} data-shown={name === agent}><Logo agent={name} />{NAMES[name]}</span>
+    <span className="highlight" data-now={options[index]!.id} style={{ width }}>
+      {options.map(({ id, name, logo }, i) => (
+        <span key={id} ref={(el) => { names.current[i] = el; }} data-shown={i === index}>{logo}{name}</span>
       ))}
     </span>
   );
@@ -96,13 +98,11 @@ export function Scene({ brand, actions, deploy, repo, children }: { brand: React
       <section className="act intro" data-act="intro" id="top">
         <div className="stage">
           <div className="cue hero" data-cue="0 0.055" data-on="true">
-            <h1 aria-label="Every Claude or Codex thread gets its own computer.">
-              <span aria-hidden="true">
-                <Words>Every</Words><span className="word" style={{ "--i": 1 } as CSSProperties}><AgentPill /></span> <Words from={2}>thread</Words><br />
-                <Words from={3}>gets its own computer.</Words>
-              </span>
+            <h1>
+              <Words>Every</Words><span className="word" style={{ "--i": 1 } as CSSProperties}><Highlight options={APPS} /></span> <Words from={2}>thread</Words><br />
+              <Words from={3}>gets its own computer.</Words>
             </h1>
-            <p>t3cloud adds cloud environments to T3 Code. You host it yourself.</p>
+            <p>Cloud environments you host yourself. Free and open source.</p>
             {actions}
           </div>
           <Cue at="0.075 0.3" className="line"><h2><Words>You can close your laptop.</Words></h2></Cue>
@@ -146,7 +146,11 @@ export function Scene({ brand, actions, deploy, repo, children }: { brand: React
         <Cue at="0 1" className="duo">
           <div className="crt left" aria-hidden="true"><Logo agent="claude" /></div>
           <div className="crt right" aria-hidden="true"><Logo agent="codex" /></div>
-          <h2><Words>Use your existing subscription.</Words></h2>
+          <h2 aria-label="Use your Claude or Codex subscription.">
+            <span aria-hidden="true">
+              <Words>Use your</Words><span className="word" style={{ "--i": 2 } as CSSProperties}><Highlight options={AGENTS} /></span> <Words from={3}>subscription.</Words>
+            </span>
+          </h2>
           <p>Sign in with your Claude or ChatGPT subscription, or use an API key.</p>
         </Cue>
         <Cue at="0 1" className="where">

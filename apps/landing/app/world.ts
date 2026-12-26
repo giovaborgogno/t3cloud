@@ -24,7 +24,7 @@ const PROMPTS = [
   "Fix the flaky login test", "Why is CI taking 40 minutes?", "Add dark mode to the docs", "Find the memory leak",
   "Review my last commit", "Make the tests pass on Windows", "Remove the other date library", "Who's using port 3000?",
 ];
-const MOST = 40;
+const MOST = 20;
 const PINNED: Act[] = ["play", "setup", "sleep"];
 
 export type Agent = "claude" | "codex";
@@ -275,7 +275,7 @@ export class World {
   };
 
   private threshold(i: number) {
-    return i <= 0 ? 0.03 : 0.1 + 0.8 * (i / Math.max(1, this.computers.length - SEEDS.length)) ** 0.62;
+    return i <= 0 ? 0.03 : 0.1 + 0.72 * (i / Math.max(1, this.computers.length - SEEDS.length)) ** 0.62;
   }
 
   private launch(now: number) {
