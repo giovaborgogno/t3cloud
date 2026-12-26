@@ -544,6 +544,7 @@ describe("schedules", () => {
 describe("phone notifications", () => {
   test("a run that ends in a real sandbox reaches the phone of the person who asked for it", async () => {
     const { notifications } = harness.t3cloud;
+    notifications.timing.cooldown = 0;
     const environment = await readyEnvironment(alice, "notified", { providers: ["codex"] });
     const asked = await alice.client.call(Ops.notificationsTurnOn, { email: "alice@t3.example" });
     expect(asked).toMatchObject({ status: "asking", code: relay.codeOf(relay.latest()) });
