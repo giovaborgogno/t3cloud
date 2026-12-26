@@ -32,10 +32,13 @@ Keep Postgres running. From the repository root, run one file or the whole suite
 bun run test
 ```
 
-Run `bun run check` before pushing. It checks types, project rules, generated files,
-the T3 pin and gateway inventory, builds the web app and runs the tests. CI runs
-these checks in parallel on every pull request. Live provider tests cost credits
-and never run in CI.
+`bun run test` runs four files at a time. Run `bun run check` before pushing.
+It checks types, project rules, generated files, the T3 pin and gateway inventory,
+builds the web app and runs the tests. Use `bun run check --without-tests` to skip
+the tests while you work.
+
+CI runs the checks and tests in parallel on every pull request. Live provider
+tests cost credits and never run in CI.
 
 ## Make a change
 

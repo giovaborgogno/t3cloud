@@ -7,7 +7,7 @@ services:
     env_file: .env
     environment:
       PORT: "8787"
-      DATABASE_URL: postgres://t3cloud:${POSTGRES_PASSWORD:?Run bash setup.sh first}@postgres:5432/t3cloud
+      DATABASE_URL: postgres://t3cloud:${POSTGRES_PASSWORD:?Run bash setup.sh in deploy/ to create .env with a database password}@postgres:5432/t3cloud
     ports:
       - "127.0.0.1:8787:8787"
     depends_on:
@@ -20,7 +20,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: t3cloud
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run bash setup.sh first}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run bash setup.sh in deploy/ to create .env with a database password}
       POSTGRES_DB: t3cloud
     volumes:
       - postgres:/var/lib/postgresql/data
