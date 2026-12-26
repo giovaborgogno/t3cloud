@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import { T3CloudClient } from "@t3cloud/contract";
 import { readConfig, type Config } from "../src/config.ts";
+import type { ModelOrigins } from "../src/relay/providers.ts";
 import { LOCAL_ACCOUNT } from "../src/sandbox/provider.ts";
 import { createT3Cloud, serve, type T3Cloud } from "../src/server.ts";
 
@@ -44,7 +45,7 @@ async function freePort() {
   return port!;
 }
 
-export async function startHarness(overrides: Record<string, string> = {}): Promise<Harness> {
+export async function startHarness(overrides: Record<string, string> = {}, modelOrigins?: ModelOrigins): Promise<Harness> {
   const name = `t3cloud_test_${process.pid}_${Math.random().toString(36).slice(2, 8)}`;
   const databaseUrl = await freshDatabase(name);
   const sandboxes = mkdtempSync(join(tmpdir(), "t3cloud-test-"));
@@ -59,7 +60,7 @@ export async function startHarness(overrides: Record<string, string> = {}): Prom
     T3CLOUD_LOCAL_SANDBOX_DIR: sandboxes,
     ...overrides,
   });
-  const t3cloud = await createT3Cloud(config);
+  const t3cloud = await createT3Cloud(config, modelOrigins);
   const fiber = serve(t3cloud, port, "127.0.0.1");
   const url = config.publicUrl;
   for (let attempt = 0; attempt < 100; attempt++) {

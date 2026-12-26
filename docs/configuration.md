@@ -6,7 +6,7 @@
 | --- | --- |
 | `DATABASE_URL` | Postgres connection URL. Local setup uses port 5433. |
 | `T3CLOUD_MASTER_KEY` | At least 32 characters. Generate one with `openssl rand -base64 32`. |
-| `T3CLOUD_URL` | The origin browsers and T3 Code use to reach the server. Use HTTPS outside localhost. |
+| `T3CLOUD_URL` | The origin browsers, T3 Code and sandboxes use to reach the server. Use HTTPS outside localhost. Sandboxes that can’t reach it get your [model API keys](environments.md#model-api-keys). |
 | `PORT` | Server port. Defaults to `8787`. |
 | `T3CLOUD_CLIENT_IP_HEADER` | The header in which your reverse proxy sends the client’s address, such as `x-real-ip`. t3cloud limits sign-in attempts per address. The proxy must overwrite any value the client sends. Without this variable everyone behind the proxy shares one limit. Railway sets it up for you. |
 | `T3CLOUD_SANDBOX` | The [sandbox provider](sandbox-providers.md) of the deployment. Defaults to `e2b`. Use `local` only for development on localhost. The server then listens on `127.0.0.1` only. |

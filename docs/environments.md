@@ -120,6 +120,31 @@ free plan allows and you can raise it. A large monorepo usually needs 8 vCPUs an
 The first build for each size prepares an image in your provider account. Later builds
 reuse it until its name or version changes.
 
+## Model API keys
+
+`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `OPENROUTER_API_KEY` saved in **Credentials** stay
+on the server. Under the same names, a sandbox gets a token and the address of t3cloud, which
+adds the key and passes requests on to the provider. Claude Code, Codex and OpenCode are set up for this.
+
+- The token works only for running and listing models, and only while its sandbox runs. Code in the
+  sandbox can use it to spend on your key, but can’t read the key.
+- A key you replace or remove in **Credentials** changes at once in open threads that use the token.
+- A build has its own token, which ends with the build. A token that a setup script writes to a file
+  doesn’t work in threads.
+- For your project’s own code, set the key as an environment variable of the environment. Code in the
+  sandbox can read it, and it replaces the shared one.
+- If you set `ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL` or `OPENROUTER_BASE_URL` yourself, t3cloud leaves it
+  alone and the sandbox gets that provider’s real key. The same goes for OpenRouter if you set `OPENCODE_CONFIG_CONTENT`.
+
+Sandboxes need to reach t3cloud for this. If they can’t, for example because it runs on localhost
+with cloud sandboxes, they get the real keys and the build log says so. The build checks this. After you
+change `T3CLOUD_URL`, build again.
+
+Threads from before this feature keep the keys they started with. Build old environments again if
+their setup script saved a key in a file.
+
+[Personal accounts](provider-sign-in.md) don’t go through t3cloud.
+
 ## MCP servers
 
 In T3 Code, open **Settings → Tools**, choose your t3cloud connection and click

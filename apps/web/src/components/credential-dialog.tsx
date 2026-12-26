@@ -38,7 +38,7 @@ export function CredentialDialog({ editing, onClose }: { readonly editing: NonNu
       title={editing.mode === "rotate" ? `Rotate ${editing.name}` : editing.fixedName ? `Add ${editing.name}` : "Add shared secret"}
       description={
         editing.mode === "rotate"
-          ? "New builds and threads in all environments will use the new value. Existing threads keep their current value."
+          ? "New builds and threads in all environments will use the new value. Existing threads keep their current value, except for model API keys kept on the server."
           : "New builds and threads in all environments receive this secret as an environment variable."
       }
     >
