@@ -766,7 +766,7 @@ export class Fleet {
     }
     await Promise.all([
       this.retireOldBuilds(build.environmentId, build.id),
-      publishProjects(this.svc, this.shells, build.organizationId, build.environmentId),
+      publishProjects(this.svc, this.shells, build.organizationId),
     ]).catch((error) => console.error("[t3cloud] a ready build could not tidy up after itself", error));
   }
 

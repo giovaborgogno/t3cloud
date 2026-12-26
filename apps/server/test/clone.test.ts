@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { repositoryGroupingDisplayNameOf, repositoryGroupingKeyOf, type RepositoryIdentity } from "@t3tools/contracts/environment";
 import * as Ops from "@t3cloud/contract";
 import { httpsRemote, repositoryIdentity, repositoryKey } from "../src/core/repository-identity.ts";
 import { cloneLocally, connectGitHub } from "./fixtures/github.ts";
@@ -211,3 +212,46 @@ test.each(["GITHUB_TOKEN", "GH_TOKEN"])("a pasted URL never gets the saved %s se
   expect(await bob.client.call(Ops.environmentsList, {})).toHaveLength(before);
   await bob.client.call(Ops.credentialsDelete, { name });
 });
+
+test("each environment with the same repository is a project of its own in T3, and the oldest joins the local copies", async () => {
+  const carol = await harness.signUp("carol@example.com");
+  const carolRpc = await openRpc(harness, (await pair(harness, carol)).token);
+  const { fleet } = harness.t3cloud;
+  const announced = spyOn(fleet.shells, "publish");
+  const building = spyOn(fleet, "startBuildIfPossible").mockResolvedValue(null);
+  try {
+    const url = "https://github.com/octo/demo.git";
+    const local = repositoryKey(url);
+    const grouping = async () => (await projects(carolRpc)).flatMap(({ title, repositoryIdentity: found }) => {
+      const identity = found as RepositoryIdentity | undefined;
+      return identity ? [{ title, group: repositoryGroupingKeyOf(identity), name: repositoryGroupingDisplayNameOf(identity), repository: identity.canonicalKey }] : [];
+    });
+    const create = (name: string, repositories: { url: string; folder?: string }[]) => carol.client.call(Ops.environmentsCreate, { name, repositories });
+    const first = await create("demo", [{ url }]);
+    const alone = [{ title: "demo", group: local, name: "octo/demo", repository: local }];
+    expect(await grouping()).toEqual(alone);
+
+    const second = await create("demo-large", [{ url: "https://github.com/octo/demo" }]);
+    const both = await create("both", [{ url, folder: "demo" }, { url: "https://github.com/octo/other.git", folder: "other" }]);
+    const own = (environment: typeof first, title: string) => {
+      const { id } = environment.repositories[0]!;
+      return { title, group: `${local}#${id}`, name: title, repository: local };
+    };
+    const other = { title: "both / other", group: "github.com/octo/other", name: "octo/other", repository: "github.com/octo/other" };
+    expect(await grouping()).toEqual([...alone, own(second, "demo-large"), own(both, "both / demo"), other]);
+    const keys = (await grouping()).map(({ group }) => group);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const key of keys) expect(new URL(`https://${key}`).pathname).toMatch(/^\/octo\/(demo|other)$/);
+
+    announced.mockClear();
+    await carol.client.call(Ops.environmentsDelete, { id: first.id });
+    expect(await grouping()).toEqual([{ ...alone[0]!, title: "demo-large" }, own(both, "both / demo"), other]);
+    const last = announced.mock.calls.flatMap(([, ...items]) => items as unknown as { kind: string; project?: Project }[])
+      .findLast(({ kind, project }) => kind === "project.updated" && project?.title === "demo-large");
+    expect(repositoryGroupingKeyOf(last!.project!.repositoryIdentity as RepositoryIdentity)).toBe(local);
+  } finally {
+    announced.mockRestore();
+    building.mockRestore();
+    carolRpc.close();
+  }
+}, 60_000);

@@ -554,7 +554,7 @@ export class UseCases {
       .returning();
     await this.writeRepositories(environment!.id, repositories, firstRepositoryId);
     await this.writeVariables(environment!.id, actor.organizationId, input.variables ?? []);
-    await publishProjects(this.svc, this.fleet.shells, actor.organizationId, environment!.id);
+    await publishProjects(this.svc, this.fleet.shells, actor.organizationId);
     await this.fleet.startBuildIfPossible(actor.organizationId, environment!.id, actor.userId);
     return this.environmentsGet(actor, { id: environment!.id });
   }
@@ -590,7 +590,7 @@ export class UseCases {
       this.fleet.shells.publish(actor.organizationId, ...gone.map((projectId) => ({ kind: "project.removed", projectId })));
     }
     if (input.variables) await this.writeVariables(environment.id, actor.organizationId, input.variables);
-    await publishProjects(this.svc, this.fleet.shells, actor.organizationId, environment.id);
+    await publishProjects(this.svc, this.fleet.shells, actor.organizationId);
     const changesBuild =
       repositories !== null ||
       input.setupScript !== undefined ||
@@ -610,6 +610,7 @@ export class UseCases {
     await this.fleet.deleteEnvironmentResources(environment.id);
     await this.svc.db.delete(schema.environment).where(eq(schema.environment.id, environment.id));
     this.fleet.shells.publish(actor.organizationId, ...projects.map((project) => ({ kind: "project.removed", projectId: project.id })));
+    await publishProjects(this.svc, this.fleet.shells, actor.organizationId);
     return { ok: true as const };
   }
 

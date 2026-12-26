@@ -47,6 +47,8 @@ again in the background. An environment nobody uses isn’t rebuilt.
 
 - **Run on**: a local project and an environment with the same repository appear as one
   project in T3 Code. Choose where each thread runs below the message box.
+  If several environments have that repository, the oldest one joins the local project.
+  The others are projects of their own, under the environment’s name.
 - **Clone**: choose t3cloud when you clone a repository in T3 Code. t3cloud creates an
   environment for it and starts the first build. You can configure it here afterwards.
   With a `GITHUB_TOKEN` in **Credentials**, clone from hosts other than github.com by
