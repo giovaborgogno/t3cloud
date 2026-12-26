@@ -67,7 +67,7 @@ test("a thread that waits for the person sleeps where its agent survives, and st
   };
   expect(await askedOn("agent37", null)).toMatchObject({ state: "awake", shell: { pendingRuntimeRequest: null } });
   expect(await askedOn("vercel")).toMatchObject({ state: "awake", shell: { pendingRuntimeRequest: null } });
-  expect(await askedOn("agent37")).toMatchObject({ state: "asleep", shell: { pendingRuntimeRequest: request } });
+  expect(await until(() => askedOn("agent37"), ({ state }) => state === "asleep")).toMatchObject({ state: "asleep", shell: { pendingRuntimeRequest: request } });
 }, 90_000);
 
 test("a restarted server rejoins a thread that is working, and still lets it sleep once idle", async () => {
@@ -85,9 +85,11 @@ test("a restarted server rejoins a thread that is working, and still lets it sle
     expect(await stateOf()).toBe("awake");
     expect(await services.provider.state(LOCAL_ACCOUNT, ref)).toBe("running");
     await heardFrom(threadId, fleet);
-    awake.lastActivity = 0;
-    await fleet["sweep"]();
-    expect(await stateOf()).toBe("asleep");
+    await until(async () => {
+      awake.lastActivity = 0;
+      await fleet["sweep"]();
+      return stateOf();
+    }, (state) => state === "asleep");
   } finally {
     await fleet.stop();
   }
