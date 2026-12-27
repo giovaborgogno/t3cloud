@@ -1,4 +1,4 @@
-# 30. Record every sandbox before it is made
+# 31. Record every sandbox before it is made
 
 Accepted. Extends [decision 27](0027-let-a-deploy-finish-what-it-started.md) from threads to builds.
 
