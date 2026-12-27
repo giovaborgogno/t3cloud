@@ -97,6 +97,17 @@ test("deleting an environment while it builds still deletes the snapshot the bui
   expect(existsSync(snapshots) ? readdirSync(snapshots).length : 0).toBe(before);
 }, 60_000);
 
+test("deleting an environment stops its build", async () => {
+  const { id, build } = await alice.client.call(Ops.environmentsCreate, { name: "unwanted", setupScript: "sleep 50" });
+  await until(
+    () => alice.client.call(Ops.buildsLogs, { id: build!.id }),
+    ({ lines }) => lines.some((line) => /setup script/i.test(line.text)),
+  );
+  const started = Date.now();
+  await alice.client.call(Ops.environmentsDelete, { id });
+  expect(Date.now() - started).toBeLessThan(20_000);
+}, 60_000);
+
 test("a build is ready before its sandbox is removed", async () => {
   const { db, provider } = harness.t3cloud.services;
   const removing = Promise.withResolvers<void>();

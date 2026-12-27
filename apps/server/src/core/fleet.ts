@@ -1979,7 +1979,10 @@ export class Fleet {
     await Promise.all(threads.map((thread) => this.deleteThread(thread.id)));
     const byEnvironment = eq(schema.build.environmentId, environmentId);
     const listed = await this.svc.db.select({ id: schema.build.id }).from(schema.build).where(byEnvironment);
-    await Promise.all(listed.map(({ id }) => this.builds.get(id)?.done));
+    await Promise.all(listed.map(async ({ id }) => {
+      await this.stopBuild(id);
+      await this.waitForBuild(id);
+    }));
     const builds = await this.svc.db.select().from(schema.build).where(byEnvironment);
     await Promise.all(builds.map((build) => this.deleteSnapshot(build)));
   }
