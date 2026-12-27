@@ -4,8 +4,9 @@ import { Fleet } from "../src/core/fleet.ts";
 import type { Services } from "../src/core/services.ts";
 import { ShellHub } from "../src/core/shell.ts";
 import { UseCases } from "../src/core/usecases.ts";
-import { accountFingerprint, type SandboxAccount } from "../src/sandbox/provider.ts";
-import type { ListedSandbox } from "../src/sandbox/sdk/adapter.ts";
+import { accountFingerprint, type CreateSandbox, type SandboxAccount } from "../src/sandbox/provider.ts";
+import type { ListedSandbox, PlanBuilder } from "../src/sandbox/sdk/adapter.ts";
+import { SandboxError } from "../src/sandbox/sdk/errors.ts";
 import { startHarness, until, type Harness, type Member } from "./harness.ts";
 
 const E2B: SandboxAccount = { provider: "e2b", credentials: { apiKey: "e2b-key-of-the-server" } };
@@ -23,6 +24,8 @@ let refuseKill = false;
 let builder: string | null = null;
 const pausedByProvider = new Set<string>();
 let listed: ListedSandbox[] = [];
+let timesListed = 0;
+let create: ((spec: CreateSandbox) => Promise<string>) | null = null;
 
 beforeAll(async () => {
   harness = await startHarness({
@@ -31,11 +34,16 @@ beforeAll(async () => {
     T3CLOUD_ALLOWED_EMAILS: ["alice", "keeper", ...RACERS].map((name) => `${name}@example.com`).join(","),
   });
   Object.assign(harness.t3cloud.services.provider, {
-    list: async () => listed,
+    list: async () => {
+      timesListed++;
+      return listed;
+    },
+    create: async (_: SandboxAccount, spec: CreateSandbox) => create!(spec),
     limits: async () => ({ cpus: 8, memoryGb: 16, diskGb: 30 }),
-    prepare: async (account: SandboxAccount, ...[, , , , onBuilder]: [unknown, unknown, unknown, unknown, (ref: string) => Promise<unknown>]) => {
+    prepare: async (account: SandboxAccount, ...[, , , , planBuilder]: [unknown, unknown, unknown, unknown, PlanBuilder]) => {
       prepared.push(account);
-      if (builder) await onBuilder(builder);
+      if (create) return "template";
+      if (builder) await (await planBuilder()).made(builder);
       throw new Error("Stop the test before creating a sandbox");
     },
     state: async (_: SandboxAccount, ref: string) => {
@@ -221,10 +229,68 @@ test("an image builder is recorded while it runs and removed after its build", a
   expect(killed).toEqual([{ account: E2B, ref: "live-builder" }]);
 });
 
-test("a build that nothing is running any more does not block the next one", async () => {
-  await sql()`update build set status = 'running' where number = 3`;
+const failedBuild = async (number: number, provider: typeof create) => {
+  killed.length = 0;
+  timesListed = 0;
+  create = provider;
   await alice.client.call(Ops.buildsStart, { environmentId: "default" });
-  await finished(4);
+  await finished(number);
+  create = null;
+  const [row] = await sql()`select sandbox.id from sandbox join build on build.id = build_id where number = ${number}`;
+  return row.id as string;
+};
+
+test("a build sandbox the provider made without answering is removed", async () => {
+  const id = await failedBuild(4, async ({ metadata }) => {
+    listed = [{ ref: "unanswered", metadata, state: "running" }];
+    throw new SandboxError("no answer in time", { code: "timeout", provider: "E2B" });
+  });
+  await until(() => stateOf(id), (state) => state === "gone");
+  listed = [];
+  expect(killed).toEqual([{ account: E2B, ref: "unanswered" }]);
+});
+
+test("a sandbox the provider refused to make is not looked for", async () => {
+  const id = await failedBuild(5, async () => {
+    throw new SandboxError("no more sandboxes", { code: "quota", provider: "E2B" });
+  });
+  expect(await stateOf(id)).toBe("gone");
+  expect(timesListed).toBe(0);
+});
+
+test("a build sandbox that appears after the restart that interrupted it is still removed", async () => {
+  killed.length = 0;
+  timesListed = 0;
+  await sql()`insert into sandbox (id, organization_id, build_id, root, state)
+    select 'late', organization_id, id, '', 'starting' from build where number = 1`;
+  await restarted({}, async (fleet) => {
+    await until(async () => timesListed, (times) => times === 1);
+    listed = [{ ref: "late-ref", metadata: { t3cloud: "build", t3cloudSandbox: "late" }, state: "running" }];
+    await fleet["finishLeftovers"]();
+    expect(killed).toEqual([]);
+    await sql()`update sandbox set last_activity_at = now() - interval '11 minutes' where id = 'late'`;
+    await fleet["finishLeftovers"]();
+  });
+  listed = [];
+  expect(await stateOf("late")).toBe("gone");
+  expect(killed).toEqual([{ account: E2B, ref: "late-ref" }]);
+});
+
+test("a sandbox that never appears is forgotten after ten minutes", async () => {
+  await sql()`insert into sandbox (id, organization_id, build_id, root, state)
+    select 'never-made', organization_id, id, '', 'starting' from build where number = 1`;
+  await restarted({}, async (fleet) => {
+    await until(() => stateOf("never-made"), (state) => state === "deleting");
+    await sql()`update sandbox set last_activity_at = now() - interval '11 minutes', created_at = now() - interval '11 minutes' where id = 'never-made'`;
+    await fleet["finishLeftovers"]();
+  });
+  expect(await stateOf("never-made")).toBe("gone");
+});
+
+test("a build that nothing is running any more does not block the next one", async () => {
+  await sql()`update build set status = 'running' where number = 5`;
+  await alice.client.call(Ops.buildsStart, { environmentId: "default" });
+  await finished(6);
 });
 
 test("an organization's own key leaves the sandboxes of the server's account within reach", async () => {

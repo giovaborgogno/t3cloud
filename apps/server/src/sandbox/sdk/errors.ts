@@ -34,6 +34,10 @@ export class SandboxError extends Error {
 
 export const isNotFound = (error: unknown) => error instanceof SandboxError && error.code === "not_found";
 
+const REFUSED = new Set<SandboxErrorCode>(["auth", "invalid_argument", "not_found", "quota"]);
+
+export const mayHaveMadeIt = (error: unknown) => !(error instanceof SandboxError && REFUSED.has(error.code));
+
 export function ignoreMissing(error: unknown) {
   if (!isNotFound(error)) throw error;
 }

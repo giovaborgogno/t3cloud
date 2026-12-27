@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SandboxProviderId } from "@t3cloud/contract";
-import type { Credentials, ListedSandbox, OnBuilder, SandboxPreview, SandboxResources, SandboxSource, SandboxState } from "./sdk/adapter.ts";
+import type { Credentials, ListedSandbox, PlanBuilder, SandboxPreview, SandboxResources, SandboxSource, SandboxState } from "./sdk/adapter.ts";
 
 export type { SandboxResources, SandboxState } from "./sdk/adapter.ts";
 
@@ -49,7 +49,7 @@ export interface SandboxProvider {
     t3Version: string,
     resources: SandboxResources,
     log: (line: string) => void,
-    onBuilder: OnBuilder,
+    planBuilder: PlanBuilder,
   ): Promise<string>;
   create(account: SandboxAccount, spec: CreateSandbox): Promise<string>;
   exec(account: SandboxAccount, ref: string, command: string, options?: ExecOptions): Promise<ExecResult>;
