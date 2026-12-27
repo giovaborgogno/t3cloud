@@ -32,6 +32,8 @@ and [Semantic Versioning](https://semver.org/).
   restarts first finishes the threads it is starting.
 - When a thread's agents run out of memory, one of their commands is killed
   instead of every agent stalling.
+- A sandbox a provider was still making when t3cloud restarted, or made without
+  answering, is found and removed.
 
 #### Setting up environments
 

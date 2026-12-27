@@ -14,7 +14,7 @@ import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/set
 import { execOk, installScripts, launcherProfile, placeFiles } from "../sandbox/commands.ts";
 import { accountFingerprint, LOCAL_ACCOUNT, SandboxCommandFailed, type SandboxAccount, type SandboxEndpoint } from "../sandbox/provider.ts";
 import { T3_PORT } from "../sandbox/sdk/bridge.ts";
-import { ignoreMissing, isNotFound } from "../sandbox/sdk/errors.ts";
+import { ignoreMissing, isNotFound, mayHaveMadeIt } from "../sandbox/sdk/errors.ts";
 import { SANDBOX_USER } from "../sandbox/sdk/user.ts";
 import { KILL_RATHER_THAN_STALL_AGENTS } from "../sandbox/out-of-memory.ts";
 import { shellQuote } from "../sandbox/shell-quote.ts";
@@ -360,8 +360,9 @@ export class Fleet {
   private async remove(row: SandboxRow) {
     await this.svc.db.update(schema.sandbox).set({ state: "deleting", lastActivityAt: new Date() }).where(eq(schema.sandbox.id, row.id));
     const account = await this.accountFor(row);
-    const ref = row.providerRef ?? (await this.unrecordedRef(row.id, account));
-    if (ref) {
+    const refs = row.providerRef ? [row.providerRef] : await this.unrecordedRefs(row.id, account);
+    if (!refs.length && row.createdAt.getTime() > Date.now() - ABANDONED_AFTER_MS) return;
+    for (const ref of refs) {
       if (this.madeWithAnotherKey(row, account) && (await this.svc.provider.state(account, ref)) === "gone")
         throw new Error(`the current ${hostName(row.sandboxProvider)} API key does not reach sandbox ${ref}, which was made with another key`);
       await this.svc.provider.kill(account, ref);
@@ -370,9 +371,14 @@ export class Fleet {
     await this.svc.db.update(schema.sandbox).set({ state: "gone" }).where(eq(schema.sandbox.id, row.id));
   }
 
-  private async unrecordedRef(sandboxId: string, account: SandboxAccount) {
+  private async unrecordedRefs(sandboxId: string, account: SandboxAccount) {
     const listed = await this.svc.provider.list(account);
-    return listed.find(({ metadata }) => metadata.t3cloudSandbox === sandboxId)?.ref;
+    return listed.filter(({ metadata }) => metadata.t3cloudSandbox === sandboxId).map(({ ref }) => ref);
+  }
+
+  private async giveUpOn(row: SandboxRow, error: unknown) {
+    if (row.providerRef || mayHaveMadeIt(error)) return this.removeInBackground(row);
+    await this.svc.db.update(schema.sandbox).set({ state: "gone" }).where(eq(schema.sandbox.id, row.id));
   }
 
   private removeOrRetryLater(row: SandboxRow) {
@@ -403,7 +409,7 @@ export class Fleet {
   }
 
   private async finishLeftovers() {
-    const { state, threadId, buildId, t3Token, lastActivityAt, createdAt } = schema.sandbox;
+    const { state, threadId, buildId, providerRef, t3Token, lastActivityAt, createdAt } = schema.sandbox;
     const now = Date.now();
     const abandoned = new Date(now - ABANDONED_AFTER_MS);
     await this.forgetThreadsNeverStarted(abandoned);
@@ -411,6 +417,7 @@ export class Fleet {
       and(inArray(state, ["awake", "starting"]), isNotNull(threadId), isNotNull(t3Token), lt(lastActivityAt, abandoned)),
       and(inArray(state, ["awake", "starting"]), isNull(threadId), isNull(buildId), lt(createdAt, abandoned)),
       and(eq(state, "deleting"), lt(lastActivityAt, new Date(now - RETRY_REMOVAL_MS))),
+      and(eq(state, "deleting"), isNull(providerRef), lt(lastActivityAt, abandoned)),
     ));
     await inParallel(left, async (row) => {
       if (row.state === "deleting" || !row.threadId) return this.removeOrRetryLater(row);
@@ -756,7 +763,7 @@ export class Fleet {
         .where(eq(schema.build.id, build.id));
       const resources = await this.resourcesFor(account, settings, log);
       settings = { ...settings, resources };
-      const track = async (providerRef: string) => {
+      const plan = async () => {
         const id = crypto.randomUUID();
         slot.sandboxIds.add(id);
         const [row] = await this.svc.db
@@ -767,45 +774,69 @@ export class Fleet {
             buildId: build.id,
             sandboxProvider: account.provider,
             accountFingerprint: accountFingerprint(account),
-            providerRef,
-            root: provider.root(account, providerRef),
-            state: "awake",
+            root: "",
+            state: "starting",
           })
-          .returning()
-          .catch(async (error) => {
-            await provider.kill(account, providerRef).catch(() => undefined);
-            throw error;
-          });
-        await this.usage.started({
-          sandboxId: id, organizationId: build.organizationId, userId: build.startedBy, environmentId: build.environmentId,
-          threadId: null, kind: "build", sandboxProvider: account.provider, resources,
-        });
-        return row!;
+          .returning();
+        const planned = {
+          row: row!,
+          labels: { t3cloudSandbox: id, t3cloudOrganization: build.organizationId },
+          made: async (providerRef: string) => {
+            const [made] = await this.svc.db
+              .update(schema.sandbox)
+              .set({ providerRef, root: provider.root(account, providerRef), state: "awake" })
+              .where(and(eq(schema.sandbox.id, id), eq(schema.sandbox.state, "starting")))
+              .returning();
+            if (!made) throw new Error("t3cloud restarted while the provider made this sandbox");
+            planned.row = made;
+            await this.usage.started({
+              sandboxId: id, organizationId: build.organizationId, userId: build.startedBy, environmentId: build.environmentId,
+              threadId: null, kind: "build", sandboxProvider: account.provider, resources,
+            });
+            return made;
+          },
+        };
+        return planned;
       };
       const prepare = async () => {
-        const builders: SandboxRow[] = [];
+        const builders: Awaited<ReturnType<typeof plan>>[] = [];
+        const planBuilder = async () => {
+          const builder = await plan();
+          builders.push(builder);
+          return builder;
+        };
         try {
-          return await provider.prepare(account, this.svc.config.imageBase, this.svc.config.t3Version, resources, log,
-            async (builder) => builders.push(await track(builder)));
-        } finally {
-          for (const builder of builders) this.removeInBackground(builder);
+          const name = await provider.prepare(account, this.svc.config.imageBase, this.svc.config.t3Version, resources, log, planBuilder);
+          for (const { row } of builders) this.removeInBackground(row);
+          return name;
+        } catch (error) {
+          for (const { row } of builders) await this.giveUpOn(row, error);
+          throw error;
         }
       };
-      const start = (template: string) => provider.create(account, {
-        source: { kind: "template", name: template },
-        resources,
-        metadata: { t3cloud: "build", t3cloudBuild: build.id, t3cloudOrganization: build.organizationId },
-        network: this.networkFor(settings),
-      });
+      const start = async (template: string) => {
+        const planned = await plan();
+        try {
+          return await planned.made(await provider.create(account, {
+            source: { kind: "template", name: template },
+            resources,
+            metadata: { t3cloud: "build", t3cloudBuild: build.id, ...planned.labels },
+            network: this.networkFor(settings),
+          }));
+        } catch (error) {
+          await this.giveUpOn(planned.row, error);
+          throw error;
+        }
+      };
       const template = await unlessStopped(prepare());
       await this.svc.db.update(schema.build).set({ templateRef: template, settings }).where(eq(schema.build.id, build.id));
       log(`Starting a sandbox for build #${build.number}`);
-      const ref = await start(template).catch(async (error) => {
+      sandbox = await start(template).catch(async (error) => {
         if (!isNotFound(error)) throw error;
         log("The sandbox image is gone from the provider, so t3cloud makes it again");
         return start(await unlessStopped(prepare()));
       });
-      sandbox = await track(ref);
+      const ref = sandbox.providerRef!;
       running.ref = ref;
       this.throwIfStopped(running);
       const { root } = sandbox;
@@ -1382,7 +1413,7 @@ export class Fleet {
       },
       network: this.networkFor(build.settings),
     }).catch(async (error) => {
-      await this.svc.db.update(schema.sandbox).set({ state: "gone" }).where(ofSandbox);
+      await this.giveUpOn(planned!, error);
       throw isNotFound(error) ? new SnapshotGone() : error;
     });
     const root = provider.root(account, ref);

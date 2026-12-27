@@ -67,7 +67,7 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
       });
       return reading.value;
     },
-    async prepare(account, base, t3Version, resources, log, onBuilder) {
+    async prepare(account, base, t3Version, resources, log, planBuilder) {
       const { adapter, images, missing, label } = opened(account);
       const { root } = entryFor(account);
       const name = imageName(base, resources);
@@ -85,7 +85,7 @@ export function sandboxGate(entries: GateEntries, stores: ImageStores = memoryIm
         log(
           `Building the ${label} template ${name} (${describeSize(resources)}) in this ${label} account. This happens once per size and T3 version.`,
         );
-        await adapter.buildImage(sandboxImage(base, t3Version, resources, typeof root === "string" ? root : undefined), log, onBuilder);
+        await adapter.buildImage(sandboxImage(base, t3Version, resources, typeof root === "string" ? root : undefined), log, planBuilder);
         log(`${label} template ${name} is ready`);
         return name;
       })();

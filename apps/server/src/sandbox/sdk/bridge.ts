@@ -287,13 +287,14 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
       inputChars: INPUT_CHARS,
       limits: async () => (binding.limits ? guard(binding.limits) : limits),
       hasImage: async (name) => (binding.images ? guard(() => binding.images!.has(name)) : (await findImage(name)) !== null),
-      async buildImage(image, onLog, onBuilder) {
+      async buildImage(image, onLog, planBuilder) {
         if (binding.images) return guard(() => binding.images!.build(image, onLog));
         const bases = base(image.resources);
-        const id = await start(bases, { labels: { t3cloud: "image" }, network: "all", size: size(image.resources) }, image.resources);
+        const { labels, made: recordBuilder } = await planBuilder();
+        const id = await start(bases, { labels: { t3cloud: "image", ...labels }, network: "all", size: size(image.resources) }, image.resources);
         let uploading: Promise<boolean> | undefined;
         try {
-          await onBuilder(id);
+          await recordBuilder(id);
           await guard(async () => binding.resizeBuilder?.(id, image.resources), id);
           for (const step of [{ command: PREPARE_BASE, root: true }, ...image.steps, { command: `rm -rf ${NPM_CACHE}`, root: true }]) {
             const lines = lineReader(onLog);

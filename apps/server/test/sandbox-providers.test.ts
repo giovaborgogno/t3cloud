@@ -486,8 +486,9 @@ describe("the bridge to the SDK", () => {
     }, images);
     return { fake, gate: open(), open };
   };
+  const BUILDER_LABELS = { t3cloudSandbox: "builder-row" };
   const prepare = (gate: ReturnType<typeof sandboxGate>, base = "base-1", builders: string[] = []) =>
-    gate.prepare(account, base, "0.1.0", size, () => undefined, async (ref) => builders.push(ref));
+    gate.prepare(account, base, "0.1.0", size, () => undefined, async () => ({ labels: BUILDER_LABELS, made: async (ref) => builders.push(ref) }));
   const refusal = (work: Promise<unknown>) => work.then(() => { throw new Error("it worked"); }, (error: unknown) => error as SandboxError);
 
   const machine = mkdtempSync(join(tmpdir(), "t3cloud-bridge-"));
@@ -517,6 +518,7 @@ describe("the bridge to the SDK", () => {
     const builders: string[] = [];
     const name = await prepare(gate, undefined, builders);
     expect(builders).toEqual(["box-1"]);
+    expect(fake.created[0]).toMatchObject({ labels: { t3cloud: "image", ...BUILDER_LABELS } });
     expect(fake.sandboxes.size).toBe(0);
     expect(fake.snapshots.size).toBe(1);
     expect(await prepare(open())).toBe(name);
@@ -631,7 +633,7 @@ describe("the bridge to the SDK", () => {
   test("a build that waits for another build's image says so", async () => {
     const { gate } = start();
     const lines: string[][] = [[], []];
-    await Promise.all(lines.map((log) => gate.prepare(account, "base-1", "0.1.0", size, (line) => log.push(line), async () => undefined)));
+    await Promise.all(lines.map((log) => gate.prepare(account, "base-1", "0.1.0", size, (line) => log.push(line), async () => ({ labels: BUILDER_LABELS, made: async () => undefined }))));
     expect(lines[0]!.join("\n")).toContain("once per size and T3 version");
     expect(lines[1]!).toEqual([expect.stringContaining("Waiting for the Fake template")]);
   });

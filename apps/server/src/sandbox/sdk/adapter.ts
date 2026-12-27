@@ -42,13 +42,18 @@ export interface ListedSandbox {
   readonly state: SandboxState;
 }
 
-export type OnBuilder = (ref: string) => Promise<unknown>;
+export interface PlannedBuilder {
+  readonly labels: Record<string, string>;
+  readonly made: (ref: string) => Promise<unknown>;
+}
+
+export type PlanBuilder = () => Promise<PlannedBuilder>;
 
 export interface SandboxAdapter {
   readonly inputChars?: number;
   limits(): Promise<SandboxResources>;
   hasImage(name: string): Promise<boolean>;
-  buildImage(image: SandboxImage, onLog: (line: string) => void, onBuilder: OnBuilder): Promise<void>;
+  buildImage(image: SandboxImage, onLog: (line: string) => void, planBuilder: PlanBuilder): Promise<void>;
   create(input: CreateSandboxInput): Promise<string>;
   run(id: string, input: CommandInput): Promise<number>;
   start(id: string, command: string): Promise<void>;
