@@ -2,7 +2,7 @@ import * as Effect from "effect/Effect";
 import * as PubSub from "effect/PubSub";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import type { ServerSettingsPatch } from "@t3tools/contracts/settings";
@@ -156,6 +156,15 @@ type ThreadOwnership = {
   organizationId: string; ownerUserId: string; environmentId: string; projectId: string; linkId: string | null; root: string | null;
 };
 
+const OWNERSHIP = {
+  organizationId: schema.thread.organizationId,
+  ownerUserId: schema.thread.ownerUserId,
+  environmentId: schema.thread.environmentId,
+  projectId: schema.thread.projectId,
+  linkId: schema.thread.linkId,
+  root: schema.sandbox.root,
+};
+
 export function normalizedPath(path: string) {
   const collapsed = path.replace(/\/{2,}/g, "/");
   return collapsed.length > 1 ? collapsed.replace(/\/$/, "") : collapsed;
@@ -267,14 +276,7 @@ export class Gateway {
     const cached = this.owners.get(threadId);
     if (cached && Date.now() - cached.checked < MEMBERSHIP_TTL_MS) return cached;
     const [row] = await this.svc.db
-      .select({
-        organizationId: schema.thread.organizationId,
-        ownerUserId: schema.thread.ownerUserId,
-        environmentId: schema.thread.environmentId,
-        projectId: schema.thread.projectId,
-        linkId: schema.thread.linkId,
-        root: schema.sandbox.root,
-      })
+      .select(OWNERSHIP)
       .from(schema.thread)
       .leftJoin(schema.sandbox, eq(schema.sandbox.threadId, schema.thread.id))
       .where(eq(schema.thread.id, threadId));
@@ -300,6 +302,22 @@ export class Gateway {
     if (!starting) return own;
     await starting;
     return this.ownThread(session, threadId);
+  }
+
+  async reachThread(session: GatewaySession, threadId: string) {
+    const own = await this.ownThreadInSandbox(session, threadId);
+    if (own) return { ...own, sandboxThreadId: threadId, isInner: false };
+    if (await this.threadOwnership(threadId)) return null;
+    const { innerThread, sandbox, thread } = schema;
+    const [outer] = await this.svc.db
+      .select({ ...OWNERSHIP, sandboxThreadId: thread.id })
+      .from(innerThread)
+      .innerJoin(thread, eq(thread.id, innerThread.sandboxThreadId))
+      .leftJoin(sandbox, eq(sandbox.threadId, thread.id))
+      .where(and(eq(innerThread.id, threadId), eq(thread.organizationId, session.organizationId), eq(thread.ownerUserId, session.userId)))
+      .orderBy(desc(thread.lastActiveAt))
+      .limit(1);
+    return outer ? { ...outer, isInner: true } : null;
   }
 
   private configStream(session: GatewaySession) {
@@ -722,7 +740,7 @@ export class Gateway {
   private threadSignIn(session: GatewaySession, threadId: string, method: string, payload: Record<string, unknown>) {
     return Effect.gen({ self: this }, function* () {
       const member = yield* Effect.promise(() => this.stillMember(session));
-      const own = member ? yield* Effect.promise(() => this.ownThread(session, threadId)) : null;
+      const own = member ? yield* Effect.promise(() => this.reachThread(session, threadId)) : null;
       if (!own) return yield* Effect.fail(denied("t3cloud: that thread is not yours."));
       const answer = yield* this.signIn(payload, ({ server, callbackUrl }) => method === "provider.mcpSignIn.start"
         ? this.mcp.startInThread(session, own.projectId, server)
@@ -811,11 +829,12 @@ export class Gateway {
     }
     if (!threadId) return this.deny(false, "t3cloud needs a thread for that asset.");
     const key = this.svc.config.masterKey ?? "";
-    const owner = threadId;
-    return (this.guardThread(session, owner, method, payload, false, path) as Effect.Effect<unknown, unknown>).pipe(
-      Effect.flatMap((result) => {
+    const holder = threadId;
+    return (this.guardThread(session, holder, method, payload, false, path) as Effect.Effect<unknown, unknown>).pipe(
+      Effect.zip(Effect.promise(() => this.reachThread(session, holder))),
+      Effect.flatMap(([result, own]) => {
         const value = result as { relativeUrl?: unknown };
-        const wrapped = typeof value?.relativeUrl === "string" ? wrapAssetUrl(key, owner, value.relativeUrl) : null;
+        const wrapped = own && typeof value?.relativeUrl === "string" ? wrapAssetUrl(key, own.sandboxThreadId, value.relativeUrl) : null;
         return wrapped ? Effect.succeed({ ...value, relativeUrl: wrapped }) : Effect.fail(denied("t3cloud could not serve that asset."));
       }),
     );
@@ -835,22 +854,22 @@ export class Gateway {
     return answer ? this.static(method, answer, stream) : this.deny(stream, `t3cloud needs a thread for ${method}.`);
   }
 
-  private async hearPerson(threadId: string, command: Record<string, unknown>) {
+  private async hearPerson(sandboxThreadId: string, threadId: string, command: Record<string, unknown>) {
     const reply = personReply(command);
     if (!reply) return;
     try {
-      const client = await this.fleet.clientFor(threadId);
+      const client = await this.fleet.clientFor(sandboxThreadId);
       const { messages, turnItems } = (await Effect.runPromise(
         client["orchestration.getThreadProjection"]!({ threadId }) as Effect.Effect<unknown, unknown>,
       )) as OrchestrationV2ThreadProjection;
       const request = turnItems.find((item) => "requestId" in item && item.requestId === reply.requestId);
       if (request?.type === "approval_request") {
-        if (reply.decision && request.prompt) this.approvals.answerCard(threadId, request.prompt, reply.decision.startsWith("accept"));
+        if (reply.decision && request.prompt) this.approvals.answerCard(sandboxThreadId, request.prompt, reply.decision.startsWith("accept"));
         return;
       }
       const sinceLastMessage = messages.slice(messages.findLastIndex(({ role }) => role === "user") + 1).map(({ text }) => text);
       const questions = request?.type === "user_input_request" ? request.questions.map(({ question }) => question) : [];
-      this.approvals.personWrote(threadId, [...sinceLastMessage, ...questions].join("\n"), reply.text);
+      this.approvals.personWrote(sandboxThreadId, [...sinceLastMessage, ...questions].join("\n"), reply.text);
     } catch (error) {
       console.error("[t3cloud] could not read what the person answered", errorText(error));
     }
@@ -872,7 +891,7 @@ export class Gateway {
   ) {
     const check = Effect.promise(async () => {
       if (!(await this.stillMember(session))) return { own: null, refusal: null };
-      const own = await this.ownThreadInSandbox(session, threadId);
+      const own = await this.reachThread(session, threadId);
       return { own, refusal: own ? await this.providerRefusal(own.environmentId, payload) : null };
     }).pipe(
       Effect.flatMap(({ own, refusal }) => {
@@ -884,33 +903,35 @@ export class Gateway {
           if (path !== workspace && !path.startsWith(`${workspace}/`))
             return Effect.fail(denied("t3cloud: that path is outside the thread's workspace."));
         }
-        if (method === "vcs.removeWorktree" && path !== undefined) return Effect.succeed("done" as const);
-        if (this.fleet.isAwake(threadId)) return Effect.succeed("forward" as const);
-        if (passive) return Effect.succeed("passive" as const);
-        return whileAsleep === undefined ? Effect.succeed("forward" as const) : Effect.succeed("asleep" as const);
+        const { sandboxThreadId, isInner } = own;
+        const decided = (decision: "done" | "forward" | "passive" | "asleep") => Effect.succeed({ decision, sandboxThreadId });
+        if (method === "vcs.removeWorktree" && path !== undefined) return decided("done");
+        if (this.fleet.isAwake(sandboxThreadId)) return decided("forward");
+        if (passive) return decided("passive");
+        return decided(whileAsleep === undefined || (isInner && whileAsleep === "saved") ? "forward" : "asleep");
       }),
     );
-    const withSaved = Effect.flatMap(check, (decision) =>
+    const withSaved = Effect.flatMap(check, (checked) =>
       Effect.promise(async () => ({
-        decision,
-        saved: decision === "asleep" && whileAsleep === "saved" ? await this.conversationAsleep(threadId, payload) : null,
+        ...checked,
+        saved: checked.decision === "asleep" && whileAsleep === "saved" ? await this.conversationAsleep(threadId, payload) : null,
       })),
     );
     if (stream)
       return Stream.unwrap(
-        Effect.map(withSaved, ({ decision, saved }) => {
+        Effect.map(withSaved, ({ decision, sandboxThreadId, saved }) => {
           if (saved) return this.readAsleep(session, threadId, payload, saved);
-          if (decision === "asleep" && whileAsleep === "wait") return this.onceAwake(session, threadId, method, payload, false);
+          if (decision === "asleep" && whileAsleep === "wait") return this.onceAwake(session, sandboxThreadId, method, payload, false);
           if (decision === "passive") {
             const seen = this.remembered(session, threadId, method, payload);
             const later = this.onceAwake(session, threadId, method, payload, true);
             return seen === undefined ? later : Stream.concat(Stream.make(seen), later);
           }
-          return this.forward(session, threadId, method, payload, true, Boolean(passive)) as Stream.Stream<unknown, unknown>;
+          return this.forward(session, sandboxThreadId, method, payload, true, Boolean(passive)) as Stream.Stream<unknown, unknown>;
         }),
       );
     const remember = Boolean(passive) || (whileAsleep === "remembered" && payload.metadataOnly === true);
-    const call = Effect.flatMap(check, (decision) => {
+    const call = Effect.flatMap(check, ({ decision, sandboxThreadId }) => {
       if (decision === "done") return Effect.succeed(null);
       if (decision === "passive") {
         const seen = this.remembered(session, threadId, method, payload);
@@ -918,7 +939,7 @@ export class Gateway {
         const answer = beforeThreadAnswer(method, payload);
         return Effect.sync(() => fromJson(method, answer && "answer" in answer ? answer.answer : null));
       }
-      const onward = () => this.forward(session, threadId, method, payload, false, remember) as Effect.Effect<unknown, unknown>;
+      const onward = () => this.forward(session, sandboxThreadId, method, payload, false, remember) as Effect.Effect<unknown, unknown>;
       if (decision === "asleep") {
         if (typeof whileAsleep === "object") return Effect.sync(() => fromJson(method, whileAsleep.answer));
         if (whileAsleep === "remembered") {
@@ -930,13 +951,13 @@ export class Gateway {
         );
       }
       if (method !== "orchestration.dispatchCommand") return onward();
-      if (payload.type === "thread.visit" && typeof payload.visitedAt === "string" && !this.fleet.isAwake(threadId))
+      if (payload.type === "thread.visit" && typeof payload.visitedAt === "string" && !this.fleet.isAwake(sandboxThreadId))
         return Effect.promise(() => this.visitAsleep(threadId, payload.visitedAt as string));
-      const forward = Effect.tryPromise({ try: () => this.attachments.deliver(session, threadId, payload), catch: toDenied }).pipe(
-        Effect.flatMap((delivered) => this.forward(session, threadId, method, delivered, false) as Effect.Effect<unknown, unknown>),
+      const forward = Effect.tryPromise({ try: () => this.attachments.deliver(session, sandboxThreadId, payload), catch: toDenied }).pipe(
+        Effect.flatMap((delivered) => this.forward(session, sandboxThreadId, method, delivered, false) as Effect.Effect<unknown, unknown>),
       );
-      return this.approvals.waits(threadId)
-        ? Effect.andThen(Effect.promise(() => this.hearPerson(threadId, payload)), forward)
+      return this.approvals.waits(sandboxThreadId)
+        ? Effect.andThen(Effect.promise(() => this.hearPerson(sandboxThreadId, threadId, payload)), forward)
         : forward;
     });
     return keepsOrder(method) ? this.lane(session, threadId).withPermits(1)(call) : call;
