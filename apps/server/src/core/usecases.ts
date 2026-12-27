@@ -12,8 +12,10 @@ import {
   SANDBOX_PROVIDER_IDS,
   SANDBOX_PROVIDERS,
   sizeProblem,
+  systemProblem,
   type InputOf,
   type SandboxProviderId,
+  type SandboxSystem,
 } from "@t3cloud/contract";
 import type * as Ops from "@t3cloud/contract";
 import { createHash, randomBytes } from "node:crypto";
@@ -52,12 +54,14 @@ type EnvironmentInput = {
   readonly network?: { readonly mode: "full" | "limited"; readonly packageManagers: boolean; readonly hosts: readonly string[] };
   readonly providers?: readonly ProviderKind[];
   readonly idleMinutes?: number;
+  readonly system?: SandboxSystem;
   readonly sandboxProvider?: SandboxProviderId | null;
 };
 
 const environmentColumns = (input: EnvironmentInput) => ({
   ...(input.network ? { network: { ...input.network, hosts: [...input.network.hosts] } } : {}),
   ...(input.providers ? { providers: { enabled: [...new Set(input.providers)] } } : {}),
+  ...(input.system ? { system: input.system } : {}),
   ...(input.idleMinutes ? { idleMs: input.idleMinutes * 60_000 } : {}),
   ...(input.sandboxProvider !== undefined ? { sandboxProvider: input.sandboxProvider } : {}),
 });
@@ -186,10 +190,13 @@ export class UseCases {
     if (refusal) throw new T3CloudError("invalid_input", refusal);
   }
 
-  private async checkNetwork(organizationId: string, chosen: SandboxProviderId | null, network: EnvironmentInput["network"]) {
-    if (!network) return;
+  private async checkSupport(
+    organizationId: string, chosen: SandboxProviderId | null, { network, system }: Pick<EnvironmentInput, "network" | "system">,
+  ) {
+    if (!network && !system) return;
     const provider = chosen ?? (await this.fleet.sandboxAccounts(organizationId)).active;
-    const refusal = provider && networkProblem(provider, network);
+    if (!provider) return;
+    const refusal = (network && networkProblem(provider, network)) ?? (system && systemProblem(provider, system));
     if (refusal) throw new T3CloudError("invalid_input", refusal);
   }
 
@@ -218,9 +225,9 @@ export class UseCases {
     return SANDBOX_PROVIDER_IDS
       .filter((id) => !SANDBOX_PROVIDERS[id].operatorOnly || this.svc.config.sandboxProvider === id)
       .map((id) => {
-        const { name, website, keyUrl, credentials, tested, limits, sizes, network, preview, sleep, notes } = SANDBOX_PROVIDERS[id];
+        const { name, website, keyUrl, credentials, tested, limits, sizes, systems, network, preview, sleep, notes } = SANDBOX_PROVIDERS[id];
         return {
-          id, name, website, keyUrl, tested, sizes, network, preview, sleep, notes,
+          id, name, website, keyUrl, tested, sizes, systems, network, preview, sleep, notes,
           credentials: credentials.map((field) => ({ name: field.name, label: field.label })),
           configured: configured.has(id),
           active: active === id,
@@ -420,6 +427,7 @@ export class UseCases {
     return {
       ...summary!,
       setupScript: environment.setupScript,
+      system: environment.system,
       network: { ...environment.network, hosts: [...environment.network.hosts] },
       providers: environment.providers.enabled.filter(isProviderKind),
       variables: variables.map((variable) => ({
@@ -542,7 +550,7 @@ export class UseCases {
     const chosen = input.sandboxProvider ?? null;
     if (chosen) await this.checkConfigured(actor.organizationId, chosen);
     await this.checkSize(actor.organizationId, chosen, input.resources);
-    await this.checkNetwork(actor.organizationId, chosen, input.network);
+    await this.checkSupport(actor.organizationId, chosen, input);
     await this.assertNameFree(actor, input.name);
     const [environment] = await this.svc.db
       .insert(schema.environment)
@@ -568,7 +576,7 @@ export class UseCases {
     const moves = chosen !== environment.sandboxProvider;
     if (moves && chosen) await this.checkConfigured(actor.organizationId, chosen);
     await this.checkSize(actor.organizationId, chosen, input.resources);
-    await this.checkNetwork(actor.organizationId, chosen, input.network ?? (moves ? environment.network : undefined));
+    await this.checkSupport(actor.organizationId, chosen, moves ? { network: environment.network, system: environment.system, ...input } : input);
     const resources = input.resources ?? (moves ? await this.movedResources(actor.organizationId, environment, chosen) : null);
     if (input.name && input.name !== environment.name) {
       if (input.name === DEFAULT_ENVIRONMENT && !environment.isDefault)
@@ -599,6 +607,7 @@ export class UseCases {
       input.setupScript !== undefined ||
       input.network !== undefined ||
       input.providers !== undefined ||
+      input.system !== undefined ||
       input.resources !== undefined ||
       input.sandboxProvider !== undefined ||
       input.variables !== undefined;

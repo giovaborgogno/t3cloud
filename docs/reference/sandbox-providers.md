@@ -1,21 +1,21 @@
 # Sandbox provider comparison
 
-| Provider | ID | Largest sandbox | You choose | Can limit the internet | Sandbox URLs | Sleep keeps | Status | Variables |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [E2B](https://e2b.dev) | `e2b` | 8 vCPUs, 8 GB, 25 GB of disk | vCPUs, memory and disk | Yes, with wildcards | Private | Processes and files | Tested | `E2B_API_KEY` |
-| [Daytona](https://www.daytona.io) | `daytona` | 4 vCPUs, 8 GB, 10 GB of disk | vCPUs, memory and disk | Exact names only | Private | Files | Tested | `DAYTONA_API_KEY` |
-| [Freestyle](https://www.freestyle.sh) | `freestyle` | 32 vCPUs, 64 GB, 256 GB of disk | 6 sizes, disk of your choice | No | Public | Processes and files | Tested | `FREESTYLE_API_KEY` |
-| [Upstash Box](https://upstash.com/box) | `upstash` | 8 vCPUs, 16 GB, 30 GB of disk | 3 sizes, each with its disk | Exact names only | Public | Files | Tested | `UPSTASH_BOX_API_KEY` |
-| [Vercel Sandbox](https://vercel.com/sandbox) | `vercel` | 32 vCPUs, 64 GB, 64 GB of disk | 5 sizes, each with its disk | Yes, with wildcards | Public | Files | Tested | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` |
-| [Superserve](https://www.superserve.ai) | `superserve` | 16 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | Yes, with wildcards | Private | Processes and files | Tested | `SUPERSERVE_API_KEY` |
-| [Luxor](https://luxor.ai) | `tenki` | 16 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | Yes, with wildcards | Public | Processes and files | Experimental | `TENKI_API_KEY` |
-| [Agent37](https://www.agent37.com) | `agent37` | 8 vCPUs, 64 GB, 100 GB of disk | 6 sizes, disk of your choice | No | Private | Processes and files | Tested | `AGENT37_API_KEY` |
-| [Styne](https://styne.ai) | `styne` | 16 vCPUs, 32 GB, 251 GB of disk | 4 sizes, each with its disk | No | Private | Processes and files | Experimental | `STYNE_API_KEY` |
-| [Maritime](https://maritime.sh) | `maritime` | 16 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | No | Private | Files | Experimental | `MARITIME_API_KEY` |
-| [Instabox](https://instabox.sh) | `instabox` | 32 vCPUs, 64 GB, 200 GB of disk | 5 sizes, disk of your choice | No | Public | Processes and files | Tested | `INSTABOX_API_KEY` |
-| [Buddy](https://buddy.works) | `buddy` | 12 vCPUs, 24 GB, 50 GB of disk | 4 sizes, each with its disk | No | Public | Files | Experimental | `BUDDY_TOKEN`, `BUDDY_WORKSPACE` |
-| [Boat](https://boat.dev) | `boat` | 16 vCPUs, 32 GB, 251 GB of disk | 4 sizes, each with its disk | No | Private | Files | Experimental | `BOAT_API_KEY` |
-| [Docker](https://www.docker.com) | `docker` | 32 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | No | Private | Processes and files | Tested | None |
+| Provider | ID | Largest sandbox | You choose | t3os | Can limit the internet | Sandbox URLs | Sleep keeps | Status | Variables |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [E2B](https://e2b.dev) | `e2b` | 8 vCPUs, 8 GB, 25 GB of disk | vCPUs, memory and disk | No | Yes, with wildcards | Private | Processes and files | Tested | `E2B_API_KEY` |
+| [Daytona](https://www.daytona.io) | `daytona` | 4 vCPUs, 8 GB, 10 GB of disk | vCPUs, memory and disk | No | Exact names only | Private | Files | Tested | `DAYTONA_API_KEY` |
+| [Freestyle](https://www.freestyle.sh) | `freestyle` | 32 vCPUs, 64 GB, 256 GB of disk | 6 sizes, disk of your choice | No | No | Public | Processes and files | Tested | `FREESTYLE_API_KEY` |
+| [Upstash Box](https://upstash.com/box) | `upstash` | 8 vCPUs, 16 GB, 30 GB of disk | 3 sizes, each with its disk | No | Exact names only | Public | Files | Tested | `UPSTASH_BOX_API_KEY` |
+| [Vercel Sandbox](https://vercel.com/sandbox) | `vercel` | 32 vCPUs, 64 GB, 64 GB of disk | 5 sizes, each with its disk | No | Yes, with wildcards | Public | Files | Tested | `VERCEL_TOKEN`, `VERCEL_TEAM_ID`, `VERCEL_PROJECT_ID` |
+| [Superserve](https://www.superserve.ai) | `superserve` | 16 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | No | Yes, with wildcards | Private | Processes and files | Tested | `SUPERSERVE_API_KEY` |
+| [Luxor](https://luxor.ai) | `tenki` | 16 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | No | Yes, with wildcards | Public | Processes and files | Experimental | `TENKI_API_KEY` |
+| [Agent37](https://www.agent37.com) | `agent37` | 8 vCPUs, 64 GB, 100 GB of disk | 6 sizes, disk of your choice | No | No | Private | Processes and files | Tested | `AGENT37_API_KEY` |
+| [Styne](https://styne.ai) | `styne` | 16 vCPUs, 32 GB, 251 GB of disk | 4 sizes, each with its disk | No | No | Private | Processes and files | Experimental | `STYNE_API_KEY` |
+| [Maritime](https://maritime.sh) | `maritime` | 16 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | No | No | Private | Files | Experimental | `MARITIME_API_KEY` |
+| [Instabox](https://instabox.sh) | `instabox` | 32 vCPUs, 64 GB, 200 GB of disk | 5 sizes, disk of your choice | Yes | No | Public | Processes and files | Tested | `INSTABOX_API_KEY` |
+| [Buddy](https://buddy.works) | `buddy` | 12 vCPUs, 24 GB, 50 GB of disk | 4 sizes, each with its disk | No | No | Public | Files | Experimental | `BUDDY_TOKEN`, `BUDDY_WORKSPACE` |
+| [Boat](https://boat.dev) | `boat` | 16 vCPUs, 32 GB, 251 GB of disk | 4 sizes, each with its disk | No | No | Private | Files | Experimental | `BOAT_API_KEY` |
+| [Docker](https://www.docker.com) | `docker` | 32 vCPUs, 64 GB, 100 GB of disk | vCPUs, memory and disk | No | No | Private | Processes and files | Tested | None |
 
 - **E2B**: More than 8 GB of memory needs E2B's Pro plan.
 - **Daytona**: The key needs the sandboxes and snapshots permissions, and read:limits to show your real limits. Limiting the internet to some hosts needs Daytona's Tier 3 or higher.

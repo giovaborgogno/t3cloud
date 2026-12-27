@@ -1,0 +1,1 @@
+ALTER TABLE "environment" ADD COLUMN "system" text DEFAULT 'linux' NOT NULL;

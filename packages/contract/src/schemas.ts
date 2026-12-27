@@ -128,6 +128,14 @@ export const SandboxProviderChoice = Schema.NullOr(SandboxProvider).annotate({
   description: "The sandbox provider this environment's builds and new threads run on, or null to follow the organization's default.",
 });
 
+export const SANDBOX_SYSTEMS = ["linux", "t3os"] as const;
+export type SandboxSystem = (typeof SANDBOX_SYSTEMS)[number];
+
+export const System = Schema.Literals(SANDBOX_SYSTEMS).annotate({
+  description:
+    "What each sandbox of the environment runs. linux gives agents a shell. t3os is the provider's t3os template, where every agent session also gets its own screen with a mouse, a keyboard and Chrome, and tools to use them.",
+});
+
 export const EnvironmentSummary = Schema.Struct({
   id: Id,
   isDefault: Schema.optionalKey(Schema.Boolean),
@@ -156,6 +164,7 @@ export const Environment = Schema.Struct({
   providers: Schema.Array(ProviderKind),
   variables: Schema.Array(Variable),
   idleMinutes: Schema.Int,
+  system: System,
   resources: Resources,
   readyBuild: Schema.NullOr(BuildSummary),
 });
@@ -218,6 +227,7 @@ export const SandboxProviderOut = Schema.Struct({
   limits: Schema.NullOr(SandboxLimits),
   largest: SandboxSizeOut.annotate({ description: "The largest sandbox the provider offers on any plan." }),
   sizes: Schema.NullOr(Schema.Array(SandboxSizeOut)).annotate({ description: "The only sizes it offers, or null when vCPUs, memory and disk are chosen separately." }),
+  systems: Schema.Array(System).annotate({ description: "The systems an environment can run there." }),
   network: Schema.Literals(["wildcards", "names", "open"]).annotate({
     description: "Whether an environment can limit the internet: with host names and wildcards, with exact host names, or not at all.",
   }),

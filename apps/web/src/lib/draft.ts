@@ -3,6 +3,7 @@ import {
   movedSize,
   type SandboxLimitsValue,
   type SandboxProviderId,
+  type SandboxSystem,
   type SizeOffer,
   environmentsCreate,
   environmentsUpdate,
@@ -28,6 +29,11 @@ export const providerLabels: Record<ProviderKind, { name: string; detail: string
   opencode: { name: "OpenCode", detail: "Uses the keys of the models you pick in it" },
 };
 
+export const systemLabels: Record<SandboxSystem, { name: string; detail: string }> = {
+  linux: { name: "Linux", detail: "A shell and the agents. The lightest and quickest to build." },
+  t3os: { name: "t3os", detail: "Ubuntu set up for agents: each one gets its own screen with Chrome." },
+};
+
 export interface RepositoryDraft {
   readonly key: string;
   readonly url: string;
@@ -50,6 +56,7 @@ export interface Draft {
   readonly network: { readonly mode: "full" | "limited"; readonly hosts: string; readonly packageManagers: boolean };
   readonly variables: readonly VariableDraft[];
   readonly providers: readonly ProviderKind[];
+  readonly system: SandboxSystem;
   readonly resources: { readonly cpus: number; readonly memoryGb: number; readonly diskGb: number };
   readonly sandboxProvider: SandboxProviderId | null;
 }
@@ -65,6 +72,7 @@ export function emptyDraft(limits: SandboxLimitsValue | null = null, provider?: 
     network: { mode: "full", hosts: "", packageManagers: true },
     variables: [],
     providers: ["claudeAgent", "codex"],
+    system: "linux",
     resources: initialResources(limits, provider),
     sandboxProvider: null,
   };
@@ -97,6 +105,7 @@ export function draftFrom(environment: EnvironmentValue): Draft {
       stored: variable.secret,
     })),
     providers: [...environment.providers],
+    system: environment.system,
     resources: { ...environment.resources },
     sandboxProvider: environment.sandboxProvider,
   };
@@ -124,6 +133,7 @@ function recipe(draft: Draft) {
         : { name: variable.name.trim(), secret: variable.secret, value: variable.value },
     ),
     providers: [...draft.providers],
+    system: draft.system,
     resources: { ...draft.resources },
     sandboxProvider: draft.sandboxProvider,
   };

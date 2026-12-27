@@ -52,13 +52,14 @@ the environment follow the default again.
   you choose a large one.
 - **Internet access.** Some providers can’t limit which hosts a sandbox reaches. There
   t3cloud refuses an environment with a host allowlist instead of running it without one.
+- **t3os.** Only providers with a t3os template of their own can run it. For now that is Instabox.
 - **Sandbox URLs.** With public URLs, only T3 Code’s own sign-in protects a sandbox.
 - **Sleep.** Every provider keeps files. Some also keep running processes.
 - **Status.** A *tested* provider has passed the [live test](development.md#contributing)
   from build through sleep, wake and deletion. We haven’t verified a full thread on
   *experimental* providers yet.
 
-The first build for each size prepares an image in your provider account. Replacing a key
+The first build for each system and size prepares an image in your provider account. Replacing a key
 makes t3cloud prepare it again. The previous image stays at the provider until you delete it.
 
 ## One key for the whole deployment

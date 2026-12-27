@@ -96,7 +96,7 @@ export function e2bProvider(options: { domain?: string } = {}): SandboxProvider 
       value.catch(() => limits.delete(key));
       return value;
     },
-    prepare(account, base, t3Version, resources, log) {
+    prepare(account, base, t3Version, resources, _system, log) {
       const template = templateName(base, resources);
       const key = `${createHash("sha256").update(account.credentials.apiKey!).digest("hex")}:${template}`;
       const known = templates.get(key);

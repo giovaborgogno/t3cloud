@@ -1,3 +1,5 @@
+import type { SandboxSystem } from "./schemas.ts";
+
 export const SANDBOX_PROVIDER_IDS = [
   "e2b", "daytona", "freestyle", "upstash", "vercel", "superserve", "tenki",
   "agent37", "styne", "maritime", "instabox", "buddy", "boat", "docker",
@@ -40,6 +42,7 @@ export interface SandboxProviderInfo {
   readonly limits: SandboxSize;
   readonly sizes: readonly SandboxSize[] | null;
   readonly startsAt?: SandboxSize;
+  readonly systems: readonly SandboxSystem[];
   readonly network: "wildcards" | "names" | "open";
   readonly preview: "private" | "public";
   readonly sleep: "memory" | "disk";
@@ -69,6 +72,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     credentials: [key("API key", "E2B_API_KEY")],
     limits: { cpus: 8, memoryGb: 8, diskGb: 25 },
     sizes: null,
+    systems: ["linux"],
     network: "wildcards",
     preview: "private",
     sleep: "memory",
@@ -83,6 +87,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     credentials: [key("API key", "DAYTONA_API_KEY")],
     limits: { cpus: 4, memoryGb: 8, diskGb: 10 },
     sizes: null,
+    systems: ["linux"],
     network: "names",
     preview: "private",
     sleep: "disk",
@@ -100,6 +105,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     credentials: [key("API key", "FREESTYLE_API_KEY")],
     ...fixed([2, 4, 16, 32, 64], [4, 8, 32, 64, 128], [4, 16, 32, 64, 128], [8, 16, 64, 128, 256], [16, 32, 128, 256], [32, 64, 128, 256]),
     startsAt: { cpus: 4, memoryGb: 8, diskGb: 32 },
+    systems: ["linux"],
     network: "open",
     preview: "public",
     sleep: "memory",
@@ -113,6 +119,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     keyUrl: "https://console.upstash.com/box?tab=settings&section=api-keys",
     credentials: [key("Box API key", "UPSTASH_BOX_API_KEY")],
     ...fixed([2, 4, 10], [4, 8, 20], [8, 16, 30]),
+    systems: ["linux"],
     network: "names",
     preview: "public",
     sleep: "disk",
@@ -131,6 +138,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     ],
     ...fixed([2, 4, 64], [4, 8, 64], [8, 16, 64], [16, 32, 64], [32, 64, 64]),
     startsAt: { cpus: 4, memoryGb: 8, diskGb: 64 },
+    systems: ["linux"],
     network: "wildcards",
     preview: "public",
     sleep: "disk",
@@ -146,6 +154,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     limits: { cpus: 16, memoryGb: 64, diskGb: 100 },
     sizes: null,
     startsAt: { cpus: 2, memoryGb: 4, diskGb: 5 },
+    systems: ["linux"],
     network: "wildcards",
     preview: "private",
     sleep: "memory",
@@ -160,6 +169,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     credentials: [key("API key", "TENKI_API_KEY")],
     limits: { cpus: 16, memoryGb: 64, diskGb: 100 },
     sizes: null,
+    systems: ["linux"],
     network: "wildcards",
     preview: "public",
     sleep: "memory",
@@ -173,6 +183,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     keyUrl: "https://www.agent37.com/dashboard/cloud/api-keys",
     credentials: [key("API key", "AGENT37_API_KEY")],
     ...fixed([2, 4, 20, 30, 50], [4, 8, 20, 30, 50, 100], [4, 16, 20, 30, 50, 100], [4, 32, 30, 50, 100], [8, 32, 30, 50, 100], [8, 64, 50, 100]),
+    systems: ["linux"],
     network: "open",
     preview: "private",
     sleep: "memory",
@@ -186,6 +197,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     keyUrl: "https://app.styne.ai/keys",
     credentials: [key("API key", "STYNE_API_KEY")],
     ...fixed([2, 4, 51], [4, 8, 51], [8, 16, 111], [16, 32, 251]),
+    systems: ["linux"],
     network: "open",
     preview: "private",
     sleep: "memory",
@@ -200,6 +212,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     credentials: [key("API key", "MARITIME_API_KEY")],
     limits: { cpus: 16, memoryGb: 64, diskGb: 100 },
     sizes: null,
+    systems: ["linux"],
     network: "open",
     preview: "private",
     sleep: "disk",
@@ -216,6 +229,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
       [2, 4, 20, 30, 50, 100, 200], [4, 8, 20, 30, 50, 100, 200], [8, 16, 20, 30, 50, 100, 200],
       [16, 32, 20, 30, 50, 100, 200], [32, 64, 20, 30, 50, 100, 200],
     ),
+    systems: ["linux", "t3os"],
     network: "open",
     preview: "public",
     sleep: "memory",
@@ -232,6 +246,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
       { name: "workspace", label: "Workspace domain", env: "BUDDY_WORKSPACE" },
     ],
     ...fixed([2, 4, 50], [4, 8, 50], [8, 16, 50], [12, 24, 50]),
+    systems: ["linux"],
     network: "open",
     preview: "public",
     sleep: "disk",
@@ -245,6 +260,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     keyUrl: "https://boat.dev/dashboard?tab=api-keys",
     credentials: [key("API key", "BOAT_API_KEY")],
     ...fixed([2, 4, 51], [4, 8, 51], [8, 16, 111], [16, 32, 251]),
+    systems: ["linux"],
     network: "open",
     preview: "private",
     sleep: "disk",
@@ -264,6 +280,7 @@ export const SANDBOX_PROVIDERS: Readonly<Record<SandboxProviderId, SandboxProvid
     credentials: [],
     limits: { cpus: 32, memoryGb: 64, diskGb: 100 },
     sizes: null,
+    systems: ["linux"],
     network: "open",
     preview: "private",
     sleep: "memory",
@@ -286,4 +303,11 @@ export function networkProblem(
     return `${name} cannot limit which hosts a sandbox reaches. Give the environment full internet access, or use another sandbox provider.`;
   const wildcard = support === "names" ? network.hosts.find((host) => host.includes("*")) : undefined;
   return wildcard ? `${name} only allows exact host names, not ${wildcard}.` : null;
+}
+
+export function systemProblem(provider: SandboxProviderId, system: SandboxSystem) {
+  const { name, systems } = SANDBOX_PROVIDERS[provider];
+  if (systems.includes(system)) return null;
+  const others = Object.values(SANDBOX_PROVIDERS).filter((other) => !other.operatorOnly && other.systems.includes(system));
+  return `${name} cannot run ${system}. Use ${new Intl.ListFormat("en", { type: "disjunction" }).format(others.map((other) => other.name))} for this environment.`;
 }

@@ -20,14 +20,16 @@ import {
   ProviderKinds,
   repositoriesAvailable,
   SANDBOX_PROVIDERS,
+  SANDBOX_SYSTEMS,
   sameSize,
   shapesOf,
   sizeProblem,
+  systemProblem,
   withShape,
   type SandboxProviderId,
   type SizeOffer,
 } from "@t3cloud/contract";
-import { BookMarked, Bot, ChevronRight, Cpu, Globe, Lock, Plus, Server, SquareTerminal, Variable, X, type LucideIcon } from "lucide-react";
+import { BookMarked, Bot, ChevronRight, Cpu, Globe, Lock, Monitor, Plus, Server, SquareTerminal, Variable, X, type LucideIcon } from "lucide-react";
 import { useId, useMemo, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
 import { useOp } from "../lib/api.ts";
 import { cn } from "../lib/cn.ts";
@@ -40,6 +42,7 @@ import {
   parseDotEnv,
   providerLabels,
   summaries,
+  systemLabels,
   updateInput,
   type Draft,
   type DraftProblems,
@@ -59,7 +62,7 @@ import { Segmented } from "./ui/segmented.tsx";
 import { ErrorState } from "./ui/states.tsx";
 import { Switch } from "./ui/switch.tsx";
 
-type Section = "sandboxProvider" | "network" | "setupScript" | "variables" | "providers" | "resources";
+type Section = "sandboxProvider" | "network" | "setupScript" | "variables" | "providers" | "system" | "resources";
 
 export function EnvironmentForm({
   initial,
@@ -87,6 +90,7 @@ export function EnvironmentForm({
       : { provider: account.data?.sandboxAccount.provider ?? "e2b", limits: account.data?.sandboxAccount.limits ?? null };
   const offer = offerOf(draft.sandboxProvider);
   const refusedNetwork = networkProblem(offer.provider, { mode: draft.network.mode, hosts: hostsOf(draft) });
+  const refusedSystem = systemProblem(offer.provider, draft.system);
   const recipe = useMemo(() => ({
     ...draft,
     name: environmentId ? initial.name : draft.name,
@@ -223,6 +227,33 @@ export function EnvironmentForm({
           invalid={Boolean(shown?.providers)}
         >
           <ProvidersPanel draft={draft} error={shown?.providers ?? null} onChange={(providers) => setDraft({ ...draft, providers })} />
+        </Row>
+        <Row
+          icon={Monitor}
+          title="System"
+          summary={systemLabels[draft.system].name}
+          open={open === "system"}
+          onOpenChange={toggle("system")}
+          invalid={refusedSystem !== null}
+        >
+          <div className="grid gap-4">
+            <Choices
+              label="System"
+              options={SANDBOX_SYSTEMS.map((system) => ({
+                value: system,
+                title: systemLabels[system].name,
+                detail: systemLabels[system].detail,
+                disabled: system !== draft.system && systemProblem(offer.provider, system) !== null,
+              }))}
+              value={draft.system}
+              onChange={(system) => setDraft({ ...draft, system })}
+            />
+            {refusedSystem
+              ? <FieldError>{refusedSystem}</FieldError>
+              : SANDBOX_SYSTEMS.map((system) => systemProblem(offer.provider, system)).filter((problem) => problem !== null).map((problem) => (
+                <p key={problem} className="text-xs text-muted-foreground">{problem}</p>
+              ))}
+          </div>
         </Row>
         <Row
           icon={Cpu}
@@ -464,6 +495,35 @@ function SandboxProviderPanel({ chosen, byDefault, providers, loading, problem, 
   );
 }
 
+function Choices<T extends string>({ label, options, value, onChange }: {
+  readonly label: string;
+  readonly options: ReadonlyArray<{ readonly value: T; readonly title: string; readonly detail: string; readonly disabled?: boolean }>;
+  readonly value: T;
+  readonly onChange: (value: T) => void;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="grid gap-2 sm:grid-cols-2">
+      {options.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          role="radio"
+          aria-checked={value === option.value}
+          disabled={option.disabled}
+          onClick={() => onChange(option.value)}
+          className={cn(
+            "grid gap-0.5 rounded-lg px-3 py-2.5 text-left shadow-[inset_0_0_0_1px_var(--border)] outline-none transition-[box-shadow,background-color] duration-150 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-60",
+            value === option.value && "bg-muted/40 shadow-[inset_0_0_0_1.5px_var(--foreground)]",
+          )}
+        >
+          <span className="text-[13px] font-medium">{option.title}</span>
+          <span className="text-xs text-muted-foreground">{option.detail}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function NetworkPanel({ draft, provider, refusal, error, onChange }: {
   readonly draft: Draft;
   readonly provider: SandboxProviderId;
@@ -471,32 +531,19 @@ function NetworkPanel({ draft, provider, refusal, error, onChange }: {
   readonly error: string | null;
   readonly onChange: (network: Draft["network"]) => void;
 }) {
-  const options = [
-    { mode: "full" as const, title: "Full internet", detail: "Sandboxes can reach any host." },
-    { mode: "limited" as const, title: "Limited", detail: "Allow listed hosts, agent APIs and repository hosts." },
-  ];
   const support = SANDBOX_PROVIDERS[provider].network;
+  const { mode } = draft.network;
   return (
     <div className="grid gap-4">
-      <div role="radiogroup" aria-label="Network access" className="grid gap-2 sm:grid-cols-2">
-        {options.map((option) => (
-          <button
-            key={option.mode}
-            type="button"
-            role="radio"
-            aria-checked={draft.network.mode === option.mode}
-            disabled={option.mode === "limited" && support === "open" && draft.network.mode === "full"}
-            onClick={() => onChange({ ...draft.network, mode: option.mode })}
-            className={cn(
-              "grid gap-0.5 rounded-lg px-3 py-2.5 text-left shadow-[inset_0_0_0_1px_var(--border)] outline-none transition-[box-shadow,background-color] duration-150 hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring/60 disabled:cursor-not-allowed disabled:opacity-60",
-              draft.network.mode === option.mode && "bg-muted/40 shadow-[inset_0_0_0_1.5px_var(--foreground)]",
-            )}
-          >
-            <span className="text-[13px] font-medium">{option.title}</span>
-            <span className="text-xs text-muted-foreground">{option.detail}</span>
-          </button>
-        ))}
-      </div>
+      <Choices
+        label="Network access"
+        options={[
+          { value: "full", title: "Full internet", detail: "Sandboxes can reach any host." },
+          { value: "limited", title: "Limited", detail: "Allow listed hosts, agent APIs and repository hosts.", disabled: support === "open" && mode === "full" },
+        ]}
+        value={mode}
+        onChange={(next) => onChange({ ...draft.network, mode: next })}
+      />
       {support === "open" && draft.network.mode === "full" ? (
         <p className="text-xs text-muted-foreground">{SANDBOX_PROVIDERS[provider].name} cannot limit which hosts a sandbox reaches.</p>
       ) : null}

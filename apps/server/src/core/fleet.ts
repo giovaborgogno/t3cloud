@@ -1,5 +1,5 @@
 import {
-  DEFAULT_RESOURCES, describeSize, errorText, networkProblem, offeredSize, sameSize, SANDBOX_PROVIDERS, type SandboxProviderId,
+  DEFAULT_RESOURCES, describeSize, errorText, networkProblem, offeredSize, sameSize, SANDBOX_PROVIDERS, systemProblem, type SandboxProviderId,
 } from "@t3cloud/contract";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
@@ -18,6 +18,7 @@ import { ignoreMissing, isNotFound, mayHaveMadeIt } from "../sandbox/sdk/errors.
 import { SANDBOX_USER } from "../sandbox/sdk/user.ts";
 import { KILL_RATHER_THAN_STALL_AGENTS } from "../sandbox/out-of-memory.ts";
 import { shellQuote } from "../sandbox/shell-quote.ts";
+import { HAS_SCREENS, SCREEN_TOOLS } from "../sandbox/t3os.ts";
 import { askT3, connectUpstream, untilT3Answers, type T3Client, type Upstream } from "../sandbox/upstream.ts";
 import { purpose } from "../vault/vault.ts";
 import { Conversations } from "./conversations.ts";
@@ -569,7 +570,7 @@ export class Fleet {
   private async resourcesFor(account: SandboxAccount, settings: BuildSettings, log: (line: string) => void) {
     const wanted = settings.resources ?? DEFAULT_RESOURCES;
     if (account.provider === "local") return wanted;
-    const refusal = networkProblem(account.provider, settings.network);
+    const refusal = networkProblem(account.provider, settings.network) ?? systemProblem(account.provider, settings.system ?? "linux");
     if (refusal) throw new T3CloudError("invalid_input", refusal);
     const limits = await this.svc.provider.limits(account).catch(() => null);
     const offered = offeredSize(account.provider, limits, wanted);
@@ -607,6 +608,7 @@ export class Fleet {
     return {
       name: environment.name,
       setupScript: environment.setupScript,
+      system: environment.system,
       network: environment.network,
       providers: environment.providers,
       resources: environment.resources,
@@ -763,6 +765,9 @@ export class Fleet {
         .where(eq(schema.build.id, build.id));
       const resources = await this.resourcesFor(account, settings, log);
       settings = { ...settings, resources };
+      const system = settings.system ?? "linux";
+      if (system !== "linux" && account.provider === "local")
+        log(`Local sandboxes run on this machine as it is, so t3cloud doesn't set up ${system}`);
       const plan = async () => {
         const id = crypto.randomUUID();
         slot.sandboxIds.add(id);
@@ -806,7 +811,7 @@ export class Fleet {
           return builder;
         };
         try {
-          const name = await provider.prepare(account, this.svc.config.imageBase, this.svc.config.t3Version, resources, log, planBuilder);
+          const name = await provider.prepare(account, this.svc.config.imageBase, this.svc.config.t3Version, resources, system, log, planBuilder);
           for (const { row } of builders) this.removeInBackground(row);
           return name;
         } catch (error) {
@@ -1025,7 +1030,10 @@ export class Fleet {
 
   private syncMcp(upstream: Upstream, thread: ThreadOwner, settings: ServerSettings, { ref, mcp }: Pick<Connected, "ref" | "mcp">, account: SandboxAccount) {
     const provider = this.svc.provider;
-    return syncMcp(this.mcp, { organizationId: thread.organizationId, userId: thread.ownerUserId }, settings, thread.projectId, mcp, mcp.reachesServer ? threadToolsServer(this.svc, thread.id) : null, {
+    return syncMcp(this.mcp, { organizationId: thread.organizationId, userId: thread.ownerUserId }, settings, thread.projectId, mcp, [
+      ...(mcp.reachesServer ? [threadToolsServer(this.svc, thread.id)] : []),
+      ...(mcp.hasScreens ? [SCREEN_TOOLS] : []),
+    ], {
       provider, account, ref, root: provider.root(account, ref), push: (patch) => this.pushSettings(upstream, patch),
     });
   }
@@ -1078,10 +1086,11 @@ export class Fleet {
   private async installed(account: SandboxAccount, ref: string, root: string) {
     const names = Object.keys(LAUNCHER_INSTANCES);
     const result = await this.svc.provider.exec(account, ref,
-      `for name in ${names.join(" ")}; do for path in ${shellQuote(root + "/agents")}/$name ${shellQuote(relayDir(root))}/$name; do [ ! -x "$path" ] || { echo "$name $path"; break; }; done; done; echo --; ${readMcpNames(root)}`);
-    const [launchers = "", servers = ""] = result.stdout.split("--\n");
+      `for name in ${names.join(" ")}; do for path in ${shellQuote(root + "/agents")}/$name ${shellQuote(relayDir(root))}/$name; do [ ! -x "$path" ] || { echo "$name $path"; break; }; done; done; echo --; ${HAS_SCREENS} && echo yes; echo --; ${readMcpNames(root)}`);
+    const [launchers = "", screens = "", servers = ""] = result.stdout.split("--\n");
     return {
       launchers: launchers.split("\n").map((line) => line.split(" ")).filter((found): found is Launcher => found[0]! in LAUNCHER_INSTANCES),
+      hasScreens: account.provider !== "local" && screens.trim() === "yes",
       names: servers.split("\n"),
     };
   }
@@ -1245,12 +1254,12 @@ export class Fleet {
     { reaches, installed } = this.inspect(account, ref, root),
   ) {
     const upstream = await connectUpstream(endpoint, token);
-    const { launchers, names } = await installed.catch(async (error) => {
+    const { launchers, hasScreens, names } = await installed.catch(async (error) => {
       await upstream.close().catch(() => undefined);
       throw error;
     });
     await this.configureProviders(upstream, launchers, enabled);
-    return { upstream, mcp: newMcpBinding(names, await reaches) };
+    return { upstream, mcp: newMcpBinding(names, await reaches, hasScreens) };
   }
 
   offersThreadTools() {

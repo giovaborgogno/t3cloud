@@ -15,6 +15,7 @@ const LONGEST_COMMAND_MS = 9 * 60_000;
 const OPERATION_MS = 15 * 60_000;
 const REQUEST_MS = 60_000;
 const DISK_AT_CREATE_GB = 20;
+const T3OS_TEMPLATE = "t3os";
 const SNAPSHOT_POLL_MS = 1_000;
 const OPERATION_POLL_MS = 100;
 const REFUSALS = new Set<unknown>(["auth", "not_found"]);
@@ -61,8 +62,10 @@ export const instabox: OpenSdk = ({ apiKey }) => {
     }
     throw new SandboxError(`${LABEL} did not finish copying a sandbox's disk in time.`, { code: "timeout", provider: LABEL, sandboxId });
   };
+  const t3os = provider({ ...connection, operationTimeoutMs: OPERATION_MS, template: T3OS_TEMPLATE });
   return {
     sandboxes,
+    base: (_, system) => (system === "t3os" ? t3os : sandboxes),
     forking: {
       async start(id) {
         const snapshot = await request<Snapshot>(id, "POST", `${machine(id)}/snapshots`, { name: `t3cloud-${crypto.randomUUID()}` });

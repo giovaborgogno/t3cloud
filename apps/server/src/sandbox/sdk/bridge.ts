@@ -1,6 +1,6 @@
 import type { CreateInput, Provider } from "@opencoredev/sandbox-sdk/provider";
-import { networkProblem, SANDBOX_PROVIDERS, type SandboxProviderId } from "@t3cloud/contract";
-import { sizeOfImage } from "../image.ts";
+import { networkProblem, SANDBOX_PROVIDERS, type SandboxProviderId, type SandboxSystem } from "@t3cloud/contract";
+import { kindOfImage } from "../image.ts";
 import { shellQuote } from "../shell-quote.ts";
 import { whileActive } from "./activity.ts";
 import type {
@@ -34,7 +34,7 @@ export interface ForkingSnapshots {
 
 export interface SdkBinding {
   readonly sandboxes: SdkProvider;
-  readonly base?: (resources: SandboxResources) => SdkProvider;
+  readonly base?: (resources: SandboxResources, system: SandboxSystem) => SdkProvider;
   readonly limits?: () => Promise<SandboxResources>;
   readonly size?: (resources: SandboxResources) => CreateInput["size"];
   readonly sizeOnRestore?: boolean;
@@ -271,9 +271,9 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
       unsavedImages.get(name) ?? (await options.images.list()).find((image) => image.name === name) ?? null;
 
     const dropReplacedImages = async (name: string) => {
-      const size = sizeOfImage(name);
+      const kind = kindOfImage(name);
       for (const image of await options.images.list()) {
-        if (image.name === name || !size || sizeOfImage(image.name) !== size) continue;
+        if (image.name === name || !kind || kindOfImage(image.name) !== kind) continue;
         await deleteSnapshot(image.snapshotId).then(() => options.images.forget(image.name)).catch(() => undefined);
       }
     };
@@ -289,7 +289,7 @@ export function bridge(providerId: SandboxProviderId, open: OpenSdk) {
       hasImage: async (name) => (binding.images ? guard(() => binding.images!.has(name)) : (await findImage(name)) !== null),
       async buildImage(image, onLog, planBuilder) {
         if (binding.images) return guard(() => binding.images!.build(image, onLog));
-        const bases = base(image.resources);
+        const bases = base(image.resources, image.system);
         const { labels, made: recordBuilder } = await planBuilder();
         const id = await start(bases, { labels: { t3cloud: "image", ...labels }, network: "all", size: size(image.resources) }, image.resources);
         let uploading: Promise<boolean> | undefined;
