@@ -3,8 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  disksOf, fixedSizes, initialResources, movedSize, networkProblem, offeredSize, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, shapesOf, sizeProblem,
-  withShape, type SandboxProviderId,
+  disksOf, fixedSizes, initialResources, movedSize, networkProblem, offeredSize, SANDBOX_PROVIDER_IDS, SANDBOX_PROVIDERS, shapesOf, sizeProblem, systemProblem,
+  withShape, type SandboxProviderId, type SandboxSystem,
 } from "@t3cloud/contract";
 import { readConfig } from "../src/config.ts";
 import { endpointUrl, socketUrl } from "../src/sandbox/endpoint.ts";
@@ -349,13 +349,35 @@ describe("the provider registry", () => {
   });
 
   test("the image moves the home folders to the disk that holds the workspace, and only where that is another disk", () => {
-    const steps = (root?: string) => sandboxImage("base", "0.1.0", { cpus: 4, memoryGb: 16, diskGb: 30 }, root).steps.map(({ command }) => command);
+    const steps = (root?: string) => sandboxImage("base", "0.1.0", { cpus: 4, memoryGb: 16, diskGb: 30 }, "linux", root).steps.map(({ command }) => command);
     expect(steps()).toContain("mkdir -p /t3cloud && chmod 777 /t3cloud");
     expect(steps().join()).not.toContain("ln -s");
     expect(PREPARE_BASE).toContain('ln -s "$home" /home/user');
     const step = steps("/data/t3cloud").find((command) => command.includes("ln -s"));
     expect(step).toContain("for home in /root /home/user;");
     expect(step).toContain("ln -s /data/t3cloud-homes$home $home");
+  });
+
+  test("t3os starts from Instabox's own template, and Linux from its default one", async () => {
+    const size = { cpus: 4, memoryGb: 8, diskGb: 20 };
+    const linux = sandboxImage("base", "0.1.0", size);
+    const t3os = sandboxImage("base", "0.1.0", size, "t3os");
+    expect([linux.system, t3os.system]).toEqual(["linux", "t3os"]);
+    expect(t3os.name).toBe(`${linux.name}-t3os`);
+    expect(t3os.steps).toEqual(linux.steps);
+    const { sandboxes, base } = SDK_PROVIDERS.instabox(dummy, 600_000);
+    const templateOf = async (provider: Pick<typeof sandboxes, "create">) => {
+      const { sent } = await answering(() => ({ error: { code: "invalid_key" } }), () => provider.create({ ports: [] } as never).catch(() => undefined));
+      return /"templateId":"([^"]+)"/.exec(sent.join())?.[1];
+    };
+    expect(await templateOf(base!(size, "t3os"))).toBe("t3os");
+    expect(await templateOf(base!(size, "linux"))).toBeUndefined();
+  });
+
+  test("t3os is offered only where the provider has it", () => {
+    expect(SANDBOX_PROVIDER_IDS.filter((id) => !systemProblem(id, "t3os"))).toEqual(["instabox"]);
+    expect(SANDBOX_PROVIDER_IDS.filter((id) => systemProblem(id, "linux"))).toEqual([]);
+    expect(systemProblem("agent37", "t3os")).toBe("Agent37 cannot run t3os. Use Instabox for this environment.");
   });
 
   test("workspaces live on the disk a person pays for", () => {
@@ -487,8 +509,8 @@ describe("the bridge to the SDK", () => {
     return { fake, gate: open(), open };
   };
   const BUILDER_LABELS = { t3cloudSandbox: "builder-row" };
-  const prepare = (gate: ReturnType<typeof sandboxGate>, base = "base-1", builders: string[] = []) =>
-    gate.prepare(account, base, "0.1.0", size, () => undefined, async () => ({ labels: BUILDER_LABELS, made: async (ref) => builders.push(ref) }));
+  const prepare = (gate: ReturnType<typeof sandboxGate>, base = "base-1", builders: string[] = [], system: SandboxSystem = "linux") =>
+    gate.prepare(account, base, "0.1.0", size, system, () => undefined, async () => ({ labels: BUILDER_LABELS, made: async (ref) => builders.push(ref) }));
   const refusal = (work: Promise<unknown>) => work.then(() => { throw new Error("it worked"); }, (error: unknown) => error as SandboxError);
 
   const machine = mkdtempSync(join(tmpdir(), "t3cloud-bridge-"));
@@ -633,8 +655,8 @@ describe("the bridge to the SDK", () => {
   test("a build that waits for another build's image says so", async () => {
     const { gate } = start();
     const lines: string[][] = [[], []];
-    await Promise.all(lines.map((log) => gate.prepare(account, "base-1", "0.1.0", size, (line) => log.push(line), async () => ({ labels: BUILDER_LABELS, made: async () => undefined }))));
-    expect(lines[0]!.join("\n")).toContain("once per size and T3 version");
+    await Promise.all(lines.map((log) => gate.prepare(account, "base-1", "0.1.0", size, "linux", (line) => log.push(line), async () => ({ labels: BUILDER_LABELS, made: async () => undefined }))));
+    expect(lines[0]!.join("\n")).toContain("once per system, size and T3 version");
     expect(lines[1]!).toEqual([expect.stringContaining("Waiting for the Fake template")]);
   });
 

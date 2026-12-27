@@ -1,4 +1,4 @@
-import type { SandboxSize } from "@t3cloud/contract";
+import type { SandboxSize, SandboxSystem } from "@t3cloud/contract";
 
 export type SandboxResources = SandboxSize;
 
@@ -7,6 +7,7 @@ export type SandboxState = "running" | "paused" | "gone";
 export interface SandboxImage {
   readonly name: string;
   readonly from: string;
+  readonly system: SandboxSystem;
   readonly steps: readonly { readonly command: string; readonly root: boolean }[];
   readonly resources: SandboxResources;
 }

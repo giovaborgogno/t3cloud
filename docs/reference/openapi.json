@@ -628,6 +628,18 @@
                         ],
                         "description": "The only sizes it offers, or null when vCPUs, memory and disk are chosen separately."
                       },
+                      "systems": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "linux",
+                            "t3os"
+                          ],
+                          "description": "What each sandbox of the environment runs. linux gives agents a shell. t3os is the provider's t3os template, where every agent session also gets its own screen with a mouse, a keyboard and Chrome, and tools to use them."
+                        },
+                        "description": "The systems an environment can run there."
+                      },
                       "network": {
                         "type": "string",
                         "enum": [
@@ -672,6 +684,7 @@
                       "limits",
                       "largest",
                       "sizes",
+                      "systems",
                       "network",
                       "preview",
                       "sleep",
@@ -2090,6 +2103,14 @@
                     "minimum": 1,
                     "maximum": 1440
                   },
+                  "system": {
+                    "type": "string",
+                    "enum": [
+                      "linux",
+                      "t3os"
+                    ],
+                    "description": "What each sandbox of the environment runs. linux gives agents a shell. t3os is the provider's t3os template, where every agent session also gets its own screen with a mouse, a keyboard and Chrome, and tools to use them."
+                  },
                   "resources": {
                     "type": "object",
                     "properties": {
@@ -2390,6 +2411,14 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "system": {
+                      "type": "string",
+                      "enum": [
+                        "linux",
+                        "t3os"
+                      ],
+                      "description": "What each sandbox of the environment runs. linux gives agents a shell. t3os is the provider's t3os template, where every agent session also gets its own screen with a mouse, a keyboard and Chrome, and tools to use them."
+                    },
                     "resources": {
                       "type": "object",
                       "properties": {
@@ -2496,6 +2525,7 @@
                     "providers",
                     "variables",
                     "idleMinutes",
+                    "system",
                     "resources",
                     "readyBuild"
                   ],
@@ -2842,6 +2872,14 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "system": {
+                      "type": "string",
+                      "enum": [
+                        "linux",
+                        "t3os"
+                      ],
+                      "description": "What each sandbox of the environment runs. linux gives agents a shell. t3os is the provider's t3os template, where every agent session also gets its own screen with a mouse, a keyboard and Chrome, and tools to use them."
+                    },
                     "resources": {
                       "type": "object",
                       "properties": {
@@ -2948,6 +2986,7 @@
                     "providers",
                     "variables",
                     "idleMinutes",
+                    "system",
                     "resources",
                     "readyBuild"
                   ],
@@ -3169,6 +3208,14 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 1440
+                  },
+                  "system": {
+                    "type": "string",
+                    "enum": [
+                      "linux",
+                      "t3os"
+                    ],
+                    "description": "What each sandbox of the environment runs. linux gives agents a shell. t3os is the provider's t3os template, where every agent session also gets its own screen with a mouse, a keyboard and Chrome, and tools to use them."
                   },
                   "resources": {
                     "type": "object",
@@ -3468,6 +3515,14 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "system": {
+                      "type": "string",
+                      "enum": [
+                        "linux",
+                        "t3os"
+                      ],
+                      "description": "What each sandbox of the environment runs. linux gives agents a shell. t3os is the provider's t3os template, where every agent session also gets its own screen with a mouse, a keyboard and Chrome, and tools to use them."
+                    },
                     "resources": {
                       "type": "object",
                       "properties": {
@@ -3574,6 +3629,7 @@
                     "providers",
                     "variables",
                     "idleMinutes",
+                    "system",
                     "resources",
                     "readyBuild"
                   ],

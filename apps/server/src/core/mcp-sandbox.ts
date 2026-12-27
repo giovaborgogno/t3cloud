@@ -13,6 +13,7 @@ type Sent = { readonly transport: McpServerTransport; readonly file: { name: str
 
 export interface McpBinding {
   readonly reachesServer: boolean;
+  readonly hasScreens: boolean;
   renewAt: number;
   names: ReadonlySet<string>;
   sent: ReadonlyMap<string, Sent>;
@@ -32,8 +33,8 @@ const namesFile = (root: string) => `${root}/mcp-servers`;
 
 export const readMcpNames = (root: string) => `head -c 65536 ${shellQuote(namesFile(root))} 2>/dev/null || true`;
 
-export const newMcpBinding = (names: readonly string[], reachesServer = false): McpBinding =>
-  ({ reachesServer, renewAt: Infinity, names: new Set(names.filter((name) => SERVER_NAME.test(name))), sent: new Map(), files: "[]", patch: "" });
+export const newMcpBinding = (names: readonly string[], reachesServer = false, hasScreens = false): McpBinding =>
+  ({ reachesServer, hasScreens, renewAt: Infinity, names: new Set(names.filter((name) => SERVER_NAME.test(name))), sent: new Map(), files: "[]", patch: "" });
 
 function signedIn(name: string, transport: McpServerTransport, lease: McpLease): Sent {
   const { accessToken, expiresAt, tokenEndpoint, clientId, issuer, url } = lease;
@@ -56,16 +57,17 @@ export async function syncMcp(
   settings: ServerSettings,
   projectId: string,
   binding: McpBinding,
-  ownServer: McpServer | null,
+  ownServers: readonly McpServer[],
   { provider, account, ref, root, push }: McpTarget,
 ) {
   const chosen = serversIn(settings, projectId);
-  const servers = ownServer && !chosen.some(({ name }) => name === ownServer.name) ? [...chosen, ownServer] : chosen;
+  const added = ownServers.filter((own) => !chosen.some(({ name }) => name === own.name));
+  const servers = [...chosen, ...added];
   if (!servers.length && !binding.names.size) return;
   let renewAt = Infinity;
   const sent = new Map(await Promise.all(servers.map(async (server): Promise<[string, Sent]> => {
     const { name, transport } = server;
-    if (server === ownServer || !signIns.handles(server)) return [name, { transport, file: null }];
+    if (added.includes(server) || !signIns.handles(server)) return [name, { transport, file: null }];
     try {
       const lease = await signIns.lease(owner, server);
       if (!lease) return [name, signedOut(transport)];

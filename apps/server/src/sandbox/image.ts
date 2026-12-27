@@ -1,4 +1,5 @@
 import { posix } from "node:path";
+import type { SandboxSystem } from "@t3cloud/contract";
 import type { SandboxImage, SandboxResources } from "./sdk/adapter.ts";
 import { SANDBOX_USER } from "./sdk/user.ts";
 
@@ -16,11 +17,15 @@ const installGitHubCli = [
   "gh --version",
 ].join(" && ");
 
-export function imageName(base: string, resources: SandboxResources) {
-  return `${base}-r${RECIPE_VERSION}-${resources.cpus}cpu-${resources.memoryGb}gb-${resources.diskGb}gbdisk`;
+export function imageName(base: string, resources: SandboxResources, system: SandboxSystem = "linux") {
+  const size = `${resources.cpus}cpu-${resources.memoryGb}gb-${resources.diskGb}gbdisk`;
+  return `${base}-r${RECIPE_VERSION}-${size}${system === "t3os" ? "-t3os" : ""}`;
 }
 
-export const sizeOfImage = (name: string) => /-r\d+(-\d+cpu-\d+gb-\d+gbdisk)$/.exec(name)?.[1] ?? null;
+export function kindOfImage(name: string) {
+  const [, size, system = ""] = /-r\d+(-\d+cpu-\d+gb-\d+gbdisk)(-t3os)?$/.exec(name) ?? [];
+  return size ? size + system : null;
+}
 
 const HOMES = ["/root", `/home/${SANDBOX_USER}`];
 
@@ -33,11 +38,12 @@ function rootStep(root: string) {
   return `${make} && chmod a+x ${disk} && mkdir -p ${homes}/home && ${move}`;
 }
 
-export function sandboxImage(base: string, t3Version: string, resources: SandboxResources, root = SANDBOX_ROOT): SandboxImage {
+export function sandboxImage(base: string, t3Version: string, resources: SandboxResources, system: SandboxSystem = "linux", root = SANDBOX_ROOT): SandboxImage {
   const asRoot = (command: string) => ({ command, root: true });
   return {
-    name: imageName(base, resources),
+    name: imageName(base, resources, system),
     from: "node:24",
+    system,
     resources,
     steps: [
       asRoot(

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import type { SandboxProviderId, SandboxRate } from "@t3cloud/contract";
+import type { SandboxProviderId, SandboxRate, SandboxSystem } from "@t3cloud/contract";
 import { DEFAULT_RESOURCES } from "@t3cloud/contract/sizes";
 import {
   bigserial,
@@ -52,6 +52,7 @@ export interface Resources {
 }
 
 export interface BuildSettings {
+  readonly system?: SandboxSystem;
   readonly resources?: Resources;
   readonly name: string;
   readonly setupScript: string;
@@ -136,6 +137,7 @@ export const environment = pgTable(
       .default({ mode: "full", hosts: [], packageManagers: true }),
     providers: jsonb("providers").$type<ProviderSettings>().notNull().default({ enabled: ["claudeAgent", "codex"] }),
     idleMs: integer("idle_ms").notNull().default(300_000),
+    system: text("system").$type<SandboxSystem>().notNull().default("linux"),
     resources: jsonb("resources").$type<Resources>().notNull().default(DEFAULT_RESOURCES),
     sandboxProvider: text("sandbox_provider").$type<SandboxProviderId>(),
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),

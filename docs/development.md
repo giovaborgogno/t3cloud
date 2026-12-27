@@ -82,6 +82,7 @@ its variables and run this from `apps/server`. It spends that account's credit a
 
 ```sh
 T3CLOUD_LIVE_SANDBOX=daytona T3CLOUD_LIVE_SIZE=2,4,10 bun test test/sandbox.live.test.ts
+T3CLOUD_LIVE_SANDBOX=instabox T3CLOUD_LIVE_SYSTEM=t3os T3CLOUD_LIVE_SIZE=4,8,20 bun test test/sandbox.live.test.ts
 ```
 
 When it passes, set `tested: true`.

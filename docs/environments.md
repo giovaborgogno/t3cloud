@@ -164,6 +164,32 @@ An environment runs at your default [sandbox provider](sandbox-providers.md). Ch
 you have a key for in **Sandbox provider**. The next build runs there, and so do the threads
 that start from it. Threads you already have stay where they are.
 
+## System
+
+**System** chooses what each sandbox runs:
+
+- **Linux** has a shell and the agents. It is the default.
+- **t3os** is [t3os](https://github.com/pingdotgg/t3os), Ubuntu set up for agents. Each agent gets
+  its own screen with a mouse, a keyboard and Chrome, so several can use apps at once without
+  getting in each other’s way.
+
+Only [Instabox](sandbox-providers.md) offers t3os for now. Its template is an unofficial build, so
+Instabox decides which version of t3os you get and what comes installed. t3cloud adds its own
+versions of T3 Code, Claude Code, Codex and OpenCode.
+
+Ask the agent to open the app and try it. It sees the screen through its `desktop` tools and can put
+pictures in its answer. T3 Code doesn’t show the screen itself. To watch it, open the machine’s
+**Computer** tab in the Instabox dashboard, click **t3os** and pick the screen; the agent tells you
+which one is its own. A screen and its apps close when the agent’s session ends.
+
+Changing the system builds the environment again; threads you already have keep theirs.
+
+From the command line:
+
+```sh
+bun run t3cloud environments update my-app --system t3os
+```
+
 ## Sandbox size
 
 Choose **Sandbox size** before building. New environments default to 4 vCPUs,
@@ -171,7 +197,7 @@ Choose **Sandbox size** before building. New environments default to 4 vCPUs,
 [providers](sandbox-providers.md) don't report your plan, so there the default is what their
 free plan allows and you can raise it. A large monorepo usually needs 8 vCPUs and 50 GB.
 
-The first build for each size prepares an image in your provider account. Later builds
+The first build for each system and size prepares an image in your provider account. Later builds
 reuse it until its name or version changes.
 
 ## Model API keys

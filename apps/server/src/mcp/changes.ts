@@ -7,7 +7,7 @@ import type { Actor } from "../core/services.ts";
 
 type Environment = OutputOf<typeof environmentsGet>;
 type Recipe = Pick<Environment, "name" | "setupScript" | "repositories" | "network" | "variables">
-  & Partial<Pick<Environment, "providers" | "resources" | "idleMinutes" | "sandboxProvider">>;
+  & Partial<Pick<Environment, "providers" | "system" | "resources" | "idleMinutes" | "sandboxProvider">>;
 type Change = Partial<InputOf<typeof environmentsCreate>> & Partial<InputOf<typeof environmentsUpdate>>;
 
 const EMPTY: Recipe = { name: "", setupScript: "", repositories: [], network: { mode: "full", hosts: [], packageManagers: true }, variables: [] };
@@ -69,6 +69,7 @@ function recipeChanges(before: Recipe, change: Change) {
     ] : []),
     ...setting("Agents", before.providers, change.providers),
     ...setting("Sandbox provider", hostName(before.sandboxProvider), hostName(change.sandboxProvider)),
+    ...setting("System", before.system, change.system),
     ...setting("Size", before.resources, change.resources),
     ...setting("Minutes before sleeping", before.idleMinutes, change.idleMinutes),
   ];

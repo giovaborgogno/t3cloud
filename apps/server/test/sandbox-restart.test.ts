@@ -40,7 +40,7 @@ beforeAll(async () => {
     },
     create: async (_: SandboxAccount, spec: CreateSandbox) => create!(spec),
     limits: async () => ({ cpus: 8, memoryGb: 16, diskGb: 30 }),
-    prepare: async (account: SandboxAccount, ...[, , , , planBuilder]: [unknown, unknown, unknown, unknown, PlanBuilder]) => {
+    prepare: async (account: SandboxAccount, ...[, , , , , planBuilder]: [unknown, unknown, unknown, unknown, unknown, PlanBuilder]) => {
       prepared.push(account);
       if (create) return "template";
       if (builder) await (await planBuilder()).made(builder);

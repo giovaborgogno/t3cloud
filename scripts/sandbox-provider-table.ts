@@ -4,12 +4,13 @@ const NETWORK = { wildcards: "Yes, with wildcards", names: "Exact names only", o
 
 export function sandboxProviderTable() {
   const rows = SANDBOX_PROVIDER_IDS.map((id) => {
-    const { name, website, limits, sizes, network, preview, sleep, tested, credentials } = SANDBOX_PROVIDERS[id];
+    const { name, website, limits, sizes, systems, network, preview, sleep, tested, credentials } = SANDBOX_PROVIDERS[id];
     return [
       `[${name}](${website})`,
       `\`${id}\``,
       `${limits.cpus} vCPUs, ${limits.memoryGb} GB, ${limits.diskGb} GB of disk`,
       sizes ? `${shapesOf(sizes).length} sizes, ${shapesOf(sizes).length < sizes.length ? "disk of your choice" : "each with its disk"}` : "vCPUs, memory and disk",
+      systems.includes("t3os") ? "Yes" : "No",
       NETWORK[network],
       preview === "private" ? "Private" : "Public",
       sleep === "memory" ? "Processes and files" : "Files",
@@ -28,7 +29,7 @@ export function sandboxProviderTable() {
       : [name, "Unknown", "Unknown", "Unknown", ""];
   });
   const line = (cells: readonly string[]) => `| ${cells.join(" | ")} |`;
-  const header = ["Provider", "ID", "Largest sandbox", "You choose", "Can limit the internet", "Sandbox URLs", "Sleep keeps", "Status", "Variables"];
+  const header = ["Provider", "ID", "Largest sandbox", "You choose", "t3os", "Can limit the internet", "Sandbox URLs", "Sleep keeps", "Status", "Variables"];
   const priceHeader = ["Provider", "vCPU", "GB of memory", "GB of disk", "Last checked"];
   return `${["# Sandbox provider comparison", "", line(header), line(header.map(() => "---")), ...rows.map(line), "", ...notes, "",
     "## List prices", "", "Hourly rates in USD per unit while a sandbox runs. [Usage](../usage.md) uses these rates unless you set your own. Unknown rates leave hours out of the cost estimate.", "",

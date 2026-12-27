@@ -33,8 +33,8 @@ type Step = readonly [name: string, run: (provider: SandboxProvider, log: (line:
 
 const steps: readonly Step[] = [
   ["limits", (p) => p.limits(account)],
-  ["prepare", (p, log) => p.prepare(account, "base", "0.1.0", size, log, async () => ({ labels: {}, made: async () => undefined }))],
-  ["prepare again", (p, log) => p.prepare(account, "base", "0.1.0", size, log, async () => ({ labels: {}, made: async () => undefined }))],
+  ["prepare", (p, log) => p.prepare(account, "base", "0.1.0", size, "linux", log, async () => ({ labels: {}, made: async () => undefined }))],
+  ["prepare again", (p, log) => p.prepare(account, "base", "0.1.0", size, "linux", log, async () => ({ labels: {}, made: async () => undefined }))],
   ["create from a template", (p) => p.create(account, template)],
   ["create from a snapshot with a closed network", (p) =>
     p.create(account, { source: { kind: "snapshot", id: "snap" }, metadata: {}, network: { allowOut: ["github.com", "*.npmjs.org"] }, resources: size })],

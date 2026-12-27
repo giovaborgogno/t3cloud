@@ -23,6 +23,7 @@ import {
   ProviderRates,
   RepositoryInput,
   Resources,
+  System,
   SandboxProvider,
   SandboxProviderChoice,
   SandboxProviderOut,
@@ -219,6 +220,7 @@ const EnvironmentFields = {
   providers: Schema.optionalKey(Schema.Array(ProviderKind)),
   variables: Schema.optionalKey(Schema.Array(VariableInput).check(Schema.isMaxLength(200))),
   idleMinutes: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 1440 }))),
+  system: Schema.optionalKey(System),
   resources: Schema.optionalKey(Resources),
   sandboxProvider: Schema.optionalKey(SandboxProviderChoice),
 };
