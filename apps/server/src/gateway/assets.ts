@@ -17,7 +17,7 @@ export const isPendingAttachment = (id: string) => ATTACHMENT_ID.exec(id)?.[1]?.
 
 export function threadOfAttachment(id: string) {
   const thread = ATTACHMENT_ID.exec(id)?.[1];
-  return thread?.replace(/^thread-import-(?=[0-9a-f]{32}$)/, "thread:import:") ?? null;
+  return thread?.replace(/^thread-(?:import-(?=[0-9a-f]{32}$)|subagent-(?=[0-9a-f]{16}$))/, (prefix) => prefix.replaceAll("-", ":")) ?? null;
 }
 const VERSION = "b1";
 

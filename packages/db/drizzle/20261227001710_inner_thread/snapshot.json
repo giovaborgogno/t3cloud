@@ -1,0 +1,175 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "ff8c2009-8ff7-4e12-adc9-78186332260b",
+  "prevIds": [
+    "ea113c83-5cda-4d96-9454-a55e26cbd0dc",
+    "65872d71-4fc8-4884-b100-b6fd40e2d202",
+    "27dfa2bd-1bb0-400b-b99e-066b332b93a6"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "inner_thread"
+      ],
+      "writes": [
+        "s|tbl|public.inner_thread",
+        "n|tbl|public.inner_thread",
+        "e|tbl|public.inner_thread",
+        "n|rel|public.inner_thread",
+        "n|type|public.inner_thread",
+        "n|rel|public.inner_thread_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "inner_thread",
+        "inner_thread_sandbox_idx"
+      ],
+      "writes": [
+        "s|idx|public.inner_thread_sandbox_idx",
+        "n|idx|public.inner_thread_sandbox_idx",
+        "e|idx|public.inner_thread_sandbox_idx",
+        "n|rel|public.inner_thread_sandbox_idx"
+      ],
+      "reads": [
+        "n|tbl|public.inner_thread",
+        "n|sch|public",
+        "n|col|public.inner_thread.sandbox_thread_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "inner_thread"
+      ],
+      "writes": [
+        "s|fk|public.inner_thread.inner_thread_sandbox_thread_id_thread_id_fkey",
+        "n|fk|public.inner_thread.inner_thread_sandbox_thread_id_thread_id_fkey",
+        "e|fk|public.inner_thread.inner_thread_sandbox_thread_id_thread_id_fkey",
+        "n|con|public.inner_thread.inner_thread_sandbox_thread_id_thread_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.inner_thread",
+        "n|sch|public",
+        "n|tbl|public.thread",
+        "n|sch|public",
+        "n|col|public.inner_thread.sandbox_thread_id",
+        "n|col|public.thread.id",
+        "e|uniqueness|public.thread.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "inner_thread",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inner_thread",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inner_thread",
+        "name": "sandbox_thread_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inner_thread",
+        "name": "inner_thread_sandbox_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "sandbox_thread_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inner_thread",
+        "name": "inner_thread_sandbox_thread_id_thread_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "sandbox_thread_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "thread",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "inner_thread",
+        "name": "inner_thread_pkey",
+        "columns": [
+          "id",
+          "sandbox_thread_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

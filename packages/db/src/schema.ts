@@ -276,6 +276,17 @@ export const thread = pgTable(
   (table) => [index("thread_environment_idx").on(table.organizationId, table.environmentId)],
 );
 
+export const innerThread = pgTable(
+  "inner_thread",
+  {
+    id: text("id").notNull(),
+    sandboxThreadId: text("sandbox_thread_id")
+      .notNull()
+      .references(() => thread.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.id, table.sandboxThreadId] }), index("inner_thread_sandbox_idx").on(table.sandboxThreadId)],
+);
+
 export const conversation = pgTable("conversation", {
   threadId: text("thread_id")
     .primaryKey()
