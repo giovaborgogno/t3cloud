@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-26
+
 ### Added
 
 #### Working in T3 Code
@@ -40,8 +42,9 @@ and [Semantic Versioning](https://semver.org/).
 - Build a snapshot from repositories, a setup script, variables and secrets.
   New threads use the latest successful build. Existing threads keep their files.
 - Ask an agent to set up the project and approve environment changes in the chat.
-- Choose a provider and size for each environment. Eight providers have passed
+- Choose a provider and size for each environment. Nine providers have passed
   the live test and five are experimental. Limit outbound traffic where supported.
+- Run t3os on Instabox, so each agent gets its own screen with Chrome.
 - Start preparing a sandbox as you type. Turn this off to avoid paying for
   unused sandboxes.
 
