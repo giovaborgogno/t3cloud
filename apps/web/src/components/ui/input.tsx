@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import type { ComponentProps } from "react";
 import { cn } from "../../lib/cn.ts";
 
@@ -9,7 +10,12 @@ export function Input({ className, ...props }: ComponentProps<"input">) {
 }
 
 export function Select({ className, ...props }: ComponentProps<"select">) {
-  return <select className={cn(fieldClass, "h-8", className)} {...props} />;
+  return (
+    <div className={cn("relative w-full min-w-0", className)}>
+      <select className={cn(fieldClass, "peer h-8 appearance-none truncate pr-8")} {...props} />
+      <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-2.5 size-3.5 -translate-y-1/2 text-muted-foreground peer-disabled:opacity-60" />
+    </div>
+  );
 }
 
 export function Textarea({ className, ...props }: ComponentProps<"textarea">) {
