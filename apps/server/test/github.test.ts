@@ -48,7 +48,7 @@ test("private app registration, one personal login, read-only clone and personal
     const manifest = JSON.parse(registration.manifest!);
     expect(manifest).not.toHaveProperty("hook_attributes");
     expect(manifest).toMatchObject({
-      url: h.url, redirect_url: h.url + "/github",
+      url: "https://t3cloud.dev", redirect_url: h.url + "/github",
       public: false, setup_url: h.url + "/github", callback_urls: [h.url + "/github"],
       default_permissions: { pull_requests: "write", actions: "write", workflows: "write", checks: "read", members: "read" },
     });

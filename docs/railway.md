@@ -53,7 +53,7 @@ yourself, the same way as the OAuth App.
 
 | GitHub field | Value |
 | --- | --- |
-| Homepage URL | `https://YOUR-DOMAIN` |
+| Homepage URL | `https://t3cloud.dev`. Anyone can see it, so don’t use your own domain |
 | Callback URL | `https://YOUR-DOMAIN/github` |
 | Expire user authorization tokens | On |
 | Setup URL | `https://YOUR-DOMAIN/github`, with **Redirect on update** on |

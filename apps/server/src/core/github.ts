@@ -38,6 +38,7 @@ type AvailableRepository = { fullName: string; url: string; private: boolean; de
 const queueKey = (owner: Owner) => JSON.stringify(["github", owner.organizationId, owner.userId]);
 const owned = (owner: Owner) => and(eq(table.organizationId, owner.organizationId), eq(table.userId, owner.userId));
 const github = "https://github.com";
+const HOMEPAGE = "https://t3cloud.dev";
 const api = "https://api.github.com";
 const fail = (message = "GitHub could not complete this request. Check the app installation and try again.") =>
   new T3CloudError("provider_error", message);
@@ -295,7 +296,7 @@ export class GitHub {
           url: github + path + "/settings/apps/new?state=" + flow.state,
           manifest: JSON.stringify({
             name: "t3cloud " + crypto.randomUUID().slice(0, 8),
-            url: this.svc.config.publicUrl,
+            url: HOMEPAGE,
             public: this.svc.config.githubAppVisibility === "public",
             redirect_url: this.callback,
             setup_url: this.callback,

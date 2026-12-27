@@ -289,7 +289,7 @@ one, disconnect, connect again and delete the old app on GitHub.
 
 | Visibility | Where you can install the app |
 | --- | --- |
-| `public` (default) | Choose a personal account or organization on GitHub at installation. Other users can see the app’s homepage URL and install it, but that gives them no access to your repositories. |
+| `public` (default) | Choose a personal account or organization on GitHub at installation. Other users can see the app and install it, but that gives them no access to your repositories. |
 | `private` | Only on the account that owns it. Registration uses your personal account. To register under an organization, start in **Credentials → GitHub → Advanced**. |
 
 With a public app, choose **Add another account or organization** in the repository
