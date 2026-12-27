@@ -68,7 +68,7 @@ Connect accounts during setup or in **Credentials → Personal accounts**.
 
 ## Local development
 
-[Local setup](../README.md#run-locally) uses Bash and OpenSSL. It installs dependencies,
+[Local setup](../CONTRIBUTING.md#set-up) uses Bash and OpenSSL. It installs dependencies,
 creates `.env` with a new master key if the file is missing, and starts Postgres.
 Build the web app before starting the server so it can serve `apps/web/dist`.
 

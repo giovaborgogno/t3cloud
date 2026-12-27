@@ -4,6 +4,14 @@
 same process as authentication and the T3 Code gateway. The gateway speaks the
 T3 Code protocol directly. Each sandbox runs its own T3 server.
 
+```mermaid
+flowchart LR
+    Apps["T3 Code apps"] --> Gateway["t3cloud gateway"]
+    Gateway --> DB[("Postgres")]
+    Gateway --> A["Sandbox A · Thread A"]
+    Gateway --> B["Sandbox B · Thread B"]
+```
+
 The pinned T3 Code version has [283 RPC methods](../apps/server/src/gateway/inventory.json)
 and [72 HTTP routes](../apps/server/src/gateway/http-routes.json). Each has a gateway
 policy. The gateway handles some requests itself. It checks thread ownership before
@@ -67,7 +75,7 @@ available over MCP.
 
 ## Contributing
 
-Start with the [local setup](../README.md#run-locally) and [project rules](../AGENTS.md).
+Start with the [local setup](../CONTRIBUTING.md#set-up) and [project rules](../AGENTS.md).
 
 For a new REST operation, declare it in [operations.ts](../packages/contract/src/operations.ts).
 Implement it in [usecases.ts](../apps/server/src/core/usecases.ts) and register it in

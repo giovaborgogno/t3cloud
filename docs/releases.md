@@ -39,8 +39,30 @@ Check `/healthz` at your server’s address, sign in and open a thread. If the
 update fails, check the logs before changing versions. Reverting an image
 doesn’t undo database migrations.
 
-To update the CLI, [run the installer again](../README.md#install-the-cli) or
-download the new Windows executable.
+## Install the CLI
+
+On Linux or macOS (x64 or arm64), the installer checks the binary’s checksum and
+puts `t3cloud` in `~/.local/bin`. Make sure that directory is on your `PATH`.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/giovaborgogno/t3cloud/main/scripts/install-cli.sh | sh
+```
+
+To choose a release or install directory, export `T3CLOUD_CLI_VERSION` or
+`T3CLOUD_INSTALL_DIR` before running the installer.
+
+On Windows x64, download the `.exe` from the [latest release](https://github.com/giovaborgogno/t3cloud/releases/latest).
+
+Replace the URL with your server’s address. Enter the code from the terminal in your browser.
+
+```sh
+t3cloud login --url https://t3cloud.example.com
+t3cloud help
+```
+
+To update, run the installer again or download the new Windows executable.
+
+For source commands and MCP setup, see [CLI and MCP](development.md#cli-and-mcp).
 
 ## Verify a CLI download
 
