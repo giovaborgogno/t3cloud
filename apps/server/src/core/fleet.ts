@@ -157,6 +157,7 @@ interface Awake extends Connected {
   shell: Record<string, unknown> | null;
   stored: string | null;
   readonly listed: PromiseWithResolvers<void>;
+  readonly innerThreads: Set<string>;
   unsaved: boolean;
   saving: Promise<void> | null;
   lastSave: number;
@@ -1655,6 +1656,7 @@ export class Fleet {
       shell: connected.thread.shell,
       stored: null,
       listed: Promise.withResolvers(),
+      innerThreads: new Set(),
       unsaved: true,
       saving: null,
       lastSave: Date.now(),
@@ -1672,15 +1674,25 @@ export class Fleet {
     const shell = upstream.client["orchestration.subscribeShell"]!({}) as Stream.Stream<Record<string, unknown>>;
     Effect.runFork(
       Stream.runForEach(shell, (item) =>
-        Effect.promise(() =>
-          this.applyShell(awake, toJson("orchestration.subscribeShell", item) as Record<string, unknown>).catch((error) =>
-            console.error("[t3cloud] shell update failed", error),
-          ),
-        ),
+        Effect.promise(async () => {
+          const update = toJson("orchestration.subscribeShell", item) as Record<string, unknown>;
+          await this.recordInnerThreads(awake, update).catch((error) => console.error("[t3cloud] could not record a thread's subagents", error));
+          await this.applyShell(awake, update).catch((error) => console.error("[t3cloud] shell update failed", error));
+        }),
       ).pipe(
         Effect.catchCause(() => Effect.void),
       ) as Effect.Effect<void>,
     );
+  }
+
+  private async recordInnerThreads(awake: Awake, item: Record<string, unknown>) {
+    if (this.awake.get(awake.threadId) !== awake) return;
+    const threads = item.kind === "snapshot" ? (item.snapshot as { threads: { id: string }[] }).threads
+      : item.kind === "thread.updated" ? [item.thread as { id: string }] : [];
+    const found = threads.map(({ id }) => id).filter((id) => id !== awake.threadId && !awake.innerThreads.has(id));
+    if (!found.length) return;
+    await this.svc.db.insert(schema.innerThread).values(found.map((id) => ({ id, sandboxThreadId: awake.threadId }))).onConflictDoNothing();
+    for (const id of found) awake.innerThreads.add(id);
   }
 
   private async applyShell(awake: Awake, item: Record<string, unknown>) {

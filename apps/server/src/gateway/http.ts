@@ -67,7 +67,7 @@ interface Ticket {
   readonly expiresAt: number;
 }
 
-const THREAD_ROUTE = /^\/api\/orchestration\/threads\/([A-Za-z0-9_-]{1,80}|thread(?::|%3A)import(?::|%3A)[0-9a-f]{32})(\/bounded|\/history|\/transcript)?$/i;
+const THREAD_ROUTE = /^\/api\/orchestration\/threads\/((?:[\w:.~!*'()-]|%(?!00)[0-9a-f]{2}){1,400})(\/bounded|\/history|\/transcript)?$/i;
 const MAX_OPEN_TICKETS = 20;
 const THREAD_ROUTE_TIMEOUT_MS = 60_000;
 const MAX_THREAD_ROUTE_BYTES = 64 * 1024 * 1024;
@@ -183,11 +183,11 @@ export class T3Http {
   private async threadRoute(request: Request, threadId: string, rest: string) {
     const session = await this.requireSession(request, true);
     if (session instanceof Response) return session;
-    const own = await this.gateway.ownThreadInSandbox(session, threadId);
+    const own = await this.gateway.reachThread(session, threadId);
     if (!own) return notFound();
-    const saved = await this.gateway.threadBodyAsleep(threadId, rest);
+    const saved = own.isInner ? null : await this.gateway.threadBodyAsleep(threadId, rest);
     if (saved) return json(saved);
-    const { endpoint, token } = await this.fleet.endpointFor(threadId);
+    const { endpoint, token } = await this.fleet.endpointFor(own.sandboxThreadId);
     const search = new URL(request.url).search;
     const upstream = await askSandbox(endpointUrl(endpoint, `/api/orchestration/threads/${encodeURIComponent(threadId)}${rest}${search}`), {
       headers: {
