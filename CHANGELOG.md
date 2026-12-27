@@ -30,6 +30,8 @@ and [Semantic Versioning](https://semver.org/).
 - Idle sandboxes sleep automatically. t3cloud keeps threads awake for background
   work and reconnects to running sandboxes after a server restart. A server that
   restarts first finishes the threads it is starting.
+- When a thread's agents run out of memory, one of their commands is killed
+  instead of every agent stalling.
 
 #### Setting up environments
 
