@@ -16,6 +16,7 @@ import { accountFingerprint, LOCAL_ACCOUNT, SandboxCommandFailed, type SandboxAc
 import { T3_PORT } from "../sandbox/sdk/bridge.ts";
 import { ignoreMissing, isNotFound } from "../sandbox/sdk/errors.ts";
 import { SANDBOX_USER } from "../sandbox/sdk/user.ts";
+import { KILL_RATHER_THAN_STALL_AGENTS } from "../sandbox/out-of-memory.ts";
 import { shellQuote } from "../sandbox/shell-quote.ts";
 import { askT3, connectUpstream, untilT3Answers, type T3Client, type Upstream } from "../sandbox/upstream.ts";
 import { purpose } from "../vault/vault.ts";
@@ -1034,7 +1035,7 @@ export class Fleet {
       account,
       ref,
       `bash -c ${shellQuote(
-        `{ [ ! -f ${root}/env ] || . ${root}/env; }; cd ${cwd} && exec t3 serve --host "\${T3CLOUD_T3_HOST:-0.0.0.0}" --port "\${T3CLOUD_T3_PORT:-${T3_PORT}}" --base-dir ${root}/home --no-browser >>${root}/t3.log 2>&1`,
+        `{ ${KILL_RATHER_THAN_STALL_AGENTS}; } >>${root}/t3.log 2>&1; { [ ! -f ${root}/env ] || . ${root}/env; }; cd ${cwd} && exec t3 serve --host "\${T3CLOUD_T3_HOST:-0.0.0.0}" --port "\${T3CLOUD_T3_PORT:-${T3_PORT}}" --base-dir ${root}/home --no-browser >>${root}/t3.log 2>&1`,
       )}`,
     );
     const endpoint = await provider.endpoint(account, ref, T3_PORT);
