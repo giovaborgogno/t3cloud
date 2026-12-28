@@ -47,7 +47,7 @@ export function Hero({ children }: { children: ReactNode }) {
         <p aria-hidden="true">{text.slice(0, turn.typed)}{!turn.sent && <b />}</p>
         <div>
           <Cloud fill={turn.sent ? COLORS.green : COLORS.sky} eyes={COLORS.white} mood={turn.sent ? "happy" : "prompt"} />
-          <span aria-hidden="true">Run on t3cloud</span>
+          <span aria-hidden="true">Run on threadcloud</span>
           <button type="button" aria-label="Send the prompt" onClick={() => setTurn((now) => ({ ...now, typed: 99, sent: true }))}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20V4M5 11l7-7 7 7" /></svg>
           </button>

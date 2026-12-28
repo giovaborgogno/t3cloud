@@ -17,17 +17,17 @@ export const metadata: Metadata = {
 const structuredData = {
   "@context": "https://schema.org",
   "@type": "WebSite",
-  name: "t3cloud",
+  name: "threadcloud",
   url: site.href,
   inLanguage: "en",
   description,
   about: {
     "@type": "SoftwareApplication",
-    name: "t3cloud",
+    name: "threadcloud",
     applicationCategory: "DeveloperApplication",
     url: site.href,
     description,
-    image: new URL("/t3cloud-vm-card.png", site).href,
+    image: new URL("/threadcloud-card.png", site).href,
     softwareRequirements: "T3 Code",
   },
 };
@@ -35,12 +35,13 @@ const structuredData = {
 const steps = [
   ["Deploy the server", <>Use the Railway button or <a href={`${repoUrl}/blob/main/docs/self-hosting.md`} target="_blank" rel="noopener">Docker Compose</a>. It needs to stay online while your agents work.</>],
   ["Add a sandbox provider", "Paste an API key from E2B, Daytona or another provider. If you run the server yourself, Docker can run the sandboxes on it."],
-  ["Connect T3 Code", "Set up Claude or Codex, connect GitHub and pair T3 Code. Then choose t3cloud below the message box."],
+  ["Connect T3 Code", "Set up Claude or Codex, connect GitHub and pair T3 Code. Then choose threadcloud below the message box."],
 ] as const;
 
 const questions = [
+  ["Is this made by the T3 Code team?", "No. threadcloud is an independent project that works with T3 Code. It isn’t affiliated with or endorsed by T3 Tools, Inc."],
   ["Does each agent really get its own machine?", "Each thread gets a separate sandbox, so five threads run in five sandboxes. If you choose Docker, those sandboxes share the host’s disk."],
-  ["What does it cost?", "t3cloud is free and open source. Your host and your sandbox provider bill separately, and your usual subscription or API charges still apply."],
+  ["What does it cost?", "threadcloud is free and open source. Your host and your sandbox provider bill separately, and your usual subscription or API charges still apply."],
   ["Which sandbox providers can I use?", "We’ve tested E2B, Daytona, Freestyle, Upstash Box, Vercel Sandbox, Superserve, Agent37, Instabox and Docker. Support for Luxor, Styne, Maritime, Buddy and Boat is experimental."],
   ["What happens to my files when a sandbox sleeps?", "Your files survive sleep, and some providers also keep running processes. Push work you want to keep to a remote repo in case your provider deletes the sandbox."],
 ] as const;
@@ -57,7 +58,7 @@ export default function Home() {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <Live />
       <nav className="top" aria-label="Main">
-        <a href="#top"><Cloud fill="var(--bg)" eyes="var(--ink)" />t3cloud</a>
+        <a href="#top"><Cloud fill="var(--bg)" eyes="var(--ink)" />threadcloud</a>
         <div><a href={repoUrl} target="_blank" rel="noopener">GitHub</a><a href={deployUrl} target="_blank" rel="noopener" className="deploy">Deploy</a></div>
       </nav>
       <main>
@@ -88,7 +89,7 @@ export default function Home() {
           </Section>
         </div>
         <Section bg={COLORS.white} ink={COLORS.ink} className="host" id="install">
-          <h2>host your own t3cloud</h2>
+          <h2>host your own threadcloud</h2>
           {actions}
           <ol>
             {steps.map(([name, text], i) => (
@@ -110,7 +111,7 @@ export default function Home() {
         </Section>
         <Section bg={COLORS.white} ink={COLORS.ink} className="end">
           <Dots />
-          <p>Cloud environments for T3&nbsp;Code</p>
+          <p>Cloud environments for T3&nbsp;Code<small>Unofficial. Not affiliated with T3 Tools, Inc.</small></p>
         </Section>
       </main>
     </>

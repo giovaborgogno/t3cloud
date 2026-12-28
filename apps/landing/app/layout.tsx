@@ -6,10 +6,10 @@ import "./globals.css";
 
 const geist = localFont({ src: "../public/geist.woff2", weight: "100 900" });
 const card = {
-  url: "/t3cloud-vm-card.png",
+  url: "/threadcloud-card.png",
   width: 1200,
   height: 630,
-  alt: "t3cloud. Each T3 Code thread gets its own VM. Three computers with faces sit on clouds.",
+  alt: "threadcloud. Each T3 Code thread gets its own VM. Three computers with faces sit on clouds.",
 };
 
 export const metadata: Metadata = {
@@ -19,7 +19,7 @@ export const metadata: Metadata = {
   icons: { icon: { url: "/favicon.svg", type: "image/svg+xml", sizes: "any" } },
   openGraph: {
     type: "website",
-    siteName: "t3cloud",
+    siteName: "threadcloud",
     url: site,
     locale: "en_US",
     title,
