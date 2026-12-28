@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
-import { Scene } from "./scene";
+import { Cloud, Cloudy, COLORS, Section } from "./cloud";
+import { Dots } from "./dots";
+import { Hero } from "./hero";
+import { Live } from "./live";
+import { Sandboxes } from "./sandboxes";
+import { Setup, Sleepers } from "./setup";
 import { deployUrl, description, indexable, repoUrl, site } from "./site";
+import { Wall } from "./wall";
+import { Yours } from "./yours";
 
 export const metadata: Metadata = {
   alternates: { canonical: site },
@@ -25,19 +32,8 @@ const structuredData = {
   },
 };
 
-function Brand() {
-  return (
-    <div className="brand">
-      <svg viewBox="0 0 100 100" width="32" height="32" fill="currentColor" aria-hidden="true">
-        <path fillRule="evenodd" d="M24 86A23 23 0 0 1 20 40A31 31 0 0 1 81 43A22 22 0 0 1 77 86ZM23 44L38 57 23 69 32 77 55 57 32 36ZM55 66H77V76H55Z" />
-      </svg>
-      t3cloud
-    </div>
-  );
-}
-
 const steps = [
-  ["Deploy the server", <>Use the Railway button or <a href={`${repoUrl}/blob/main/docs/self-hosting.md`}>Docker Compose</a>. It needs to stay online while your agents work.</>],
+  ["Deploy the server", <>Use the Railway button or <a href={`${repoUrl}/blob/main/docs/self-hosting.md`} target="_blank" rel="noopener">Docker Compose</a>. It needs to stay online while your agents work.</>],
   ["Add a sandbox provider", "Paste an API key from E2B, Daytona or another provider. If you run the server yourself, Docker can run the sandboxes on it."],
   ["Connect T3 Code", "Set up Claude or Codex, connect GitHub and pair T3 Code. Then choose t3cloud below the message box."],
 ] as const;
@@ -52,37 +48,70 @@ const questions = [
 export default function Home() {
   const actions = (
     <div className="actions">
-      <a href={deployUrl}>Deploy on Railway</a>
-      <a href={repoUrl}>View on GitHub</a>
+      <a href={deployUrl} target="_blank" rel="noopener">Deploy on Railway</a>
+      <a href={repoUrl} target="_blank" rel="noopener">View on GitHub</a>
     </div>
   );
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
+      <Live />
+      <nav className="top" aria-label="Main">
+        <a href="#top"><Cloud fill="var(--bg)" eyes="var(--ink)" />t3cloud</a>
+        <div><a href={repoUrl} target="_blank" rel="noopener">GitHub</a><a href={deployUrl} target="_blank" rel="noopener" className="deploy">Deploy</a></div>
+      </nav>
       <main>
-        <Scene brand={<Brand />} actions={actions} deploy={deployUrl} repo={repoUrl}>
-          <div className="panel">
-            <h2>Host your own t3cloud.</h2>
-            <p>t3cloud is free and open source. You pay for hosting, sandbox usage and your usual Claude or Codex plan.</p>
-            {actions}
-            <ol>
-              {steps.map(([name, text]) => <li key={name}><h3>{name}</h3><p>{text}</p></li>)}
-            </ol>
-            <div className="faq">
-              {questions.map(([question, answer]) => (
-                <details key={question} name="faq">
-                  <summary>{question}</summary>
-                  <p>{answer}</p>
-                </details>
-              ))}
-            </div>
-            <footer>
-              <p>Cloud environments for T3&nbsp;Code.</p>
-              <div className="sleeper" aria-hidden="true" />
-              <div className="wordmark" aria-hidden="true">t3cloud</div>
-            </footer>
+        <Hero>{actions}</Hero>
+        <Wall />
+        <Yours />
+        <Sandboxes />
+        <Setup />
+        <Sleepers />
+        <Section bg={COLORS.sky} className="phone">
+          <div className="handset" aria-hidden="true">
+            <div><Cloud fill={COLORS.white} eyes={COLORS.pink} mood="wide" /></div>
+            <p><Cloud fill={COLORS.green} eyes={COLORS.white} mood="happy" /><span><b>Agent finished</b>delete half the code</span></p>
           </div>
-        </Scene>
+          <div>
+            <h2>get notified on your phone</h2>
+            <p>You can close your laptop. Hear when your agent finishes or needs you, then open the same thread.</p>
+          </div>
+        </Section>
+        <div className="pair">
+          <Section bg={COLORS.yellow} ink={COLORS.ink} className="free">
+            <h2>Free.</h2>
+            <p>You pay for hosting, sandbox usage and your usual Claude or Codex plan.</p>
+          </Section>
+          <Section bg={COLORS.pink} className="source">
+            <h2><Cloudy looks={[[COLORS.yellow, COLORS.ink, "happy"]]}>Open source.</Cloudy></h2>
+            <p>Read it, change it and run it on your own server.</p>
+          </Section>
+        </div>
+        <Section bg={COLORS.white} ink={COLORS.ink} className="host" id="install">
+          <h2>host your own t3cloud</h2>
+          {actions}
+          <ol>
+            {steps.map(([name, text], i) => (
+              <li key={name}>
+                <Cloud fill={[COLORS.orange, COLORS.pink, COLORS.sky][i]}><text x={500} y={610} textAnchor="middle" fill="#fff">{i + 1}</text></Cloud>
+                <h3>{name}</h3>
+                <p>{text}</p>
+              </li>
+            ))}
+          </ol>
+          <div className="faq">
+            {questions.map(([question, answer]) => (
+              <details key={question} name="faq">
+                <summary>{question}<svg viewBox="200 180 390 480" aria-hidden="true"><polygon points="328,207 563,422 328,627 236,545 389,422 236,289" fill="currentColor" /></svg></summary>
+                <p>{answer}</p>
+              </details>
+            ))}
+          </div>
+        </Section>
+        <Section bg={COLORS.white} ink={COLORS.ink} className="end">
+          <Dots />
+          <p>Cloud environments for T3&nbsp;Code</p>
+        </Section>
       </main>
     </>
   );

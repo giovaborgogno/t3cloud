@@ -1,6 +1,6 @@
 # t3cloud landing
 
-Next.js App Router workspace with strict TypeScript and Bun. The build exports a static site. `app/world.ts` draws the pixel scene on one canvas, driven by scroll, from the art in `public/scene/`.
+Next.js App Router workspace with strict TypeScript and Bun. The build exports a static site. `app/cloud.tsx` has the cloud and computer characters, `app/live.tsx` moves their eyes, and `app/wall.tsx` and `app/dots.tsx` draw on canvas. The server's sign-in page uses `clouds.png`, `computers.png` and `desk.png` from `public/`.
 
 ## Develop
 
