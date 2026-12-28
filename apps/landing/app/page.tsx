@@ -20,7 +20,7 @@ const structuredData = {
     applicationCategory: "DeveloperApplication",
     url: site.href,
     description,
-    image: new URL("/t3cloud-card.png", site).href,
+    image: new URL("/t3cloud-vm-card.png", site).href,
     softwareRequirements: "T3 Code",
   },
 };

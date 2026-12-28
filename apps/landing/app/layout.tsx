@@ -1,14 +1,15 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { description, site, title } from "./site";
+import { Visits } from "./visits";
 import "./globals.css";
 
 const geist = localFont({ src: "../public/geist.woff2", weight: "100 900" });
 const card = {
-  url: "/t3cloud-card.png",
+  url: "/t3cloud-vm-card.png",
   width: 1200,
   height: 630,
-  alt: "t3cloud — Cloud environments for T3 Code. Three computers, each running its own terminal, sit on clouds at sunset.",
+  alt: "t3cloud. Each T3 Code thread gets its own VM. Three computers with faces sit on clouds.",
 };
 
 export const metadata: Metadata = {
@@ -31,7 +32,7 @@ export const metadata: Metadata = {
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className={geist.className}>{children}</body>
+      <body className={geist.className}>{children}<Visits /></body>
     </html>
   );
 }

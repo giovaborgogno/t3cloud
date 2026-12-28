@@ -99,8 +99,8 @@ export function Scene({ brand, actions, deploy, repo, children }: { brand: React
         <div className="stage">
           <div className="cue hero" data-cue="0 0.055" data-on="true">
             <h1>
-              <Words>Every</Words><span className="word" style={{ "--i": 1 } as CSSProperties}><Highlight options={APPS} /></span> <Words from={2}>thread</Words><br />
-              <Words from={3}>gets its own cloud computer.</Words>
+              <Words>Each</Words><span className="word" style={{ "--i": 1 } as CSSProperties}><Highlight options={APPS} /></span> <Words from={2}>thread</Words><br />
+              <Words from={3}>gets its own VM.</Words>
             </h1>
             <p>Cloud environments you host yourself. Free and open source.</p>
             {actions}
