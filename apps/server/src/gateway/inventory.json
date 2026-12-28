@@ -129,6 +129,11 @@
     "policy": "thread",
     "stream": false
   },
+  "guestShare.list": {
+    "key": "global",
+    "stream": false,
+    "policy": "deny"
+  },
   "homeWidgets.applyEdits": {
     "key": "global",
     "policy": "deny",

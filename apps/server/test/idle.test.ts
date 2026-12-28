@@ -12,7 +12,7 @@ let projectId: string;
 
 const sql = () => harness.t3cloud.services.db.$client;
 const heardFrom = (threadId: string, fleet = harness.t3cloud.fleet) =>
-  until(async () => fleet["awake"].get(threadId), (awake) => awake?.stored != null).then((awake) => awake!);
+  until(async () => fleet["awake"].get(threadId), (awake) => awake?.shell?.branch != null).then((awake) => awake!);
 const launch = async () => {
   const threadId = crypto.randomUUID();
   const { exit } = await rpc.call("orchestration.launchThread", launchPayload(projectId, threadId), 1, 60_000);
