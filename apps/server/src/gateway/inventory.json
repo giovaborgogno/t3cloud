@@ -38,6 +38,11 @@
     "policy": "native",
     "stream": false
   },
+  "captains.moveLinkedThread": {
+    "key": "thread",
+    "stream": false,
+    "policy": "deny"
+  },
   "cloud.getRelayClientStatus": {
     "key": "global",
     "policy": "deny",
